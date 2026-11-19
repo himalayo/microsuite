@@ -1,0 +1,94 @@
+// Big-endian packet reading and writing. A packet is [int32 length of the rest][int16 header][body].
+// Both classes keep a sticky error flag instead of throwing: check ok() after reading or writing.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <span>
+#include <string_view>
+
+namespace hotel {
+
+class Reader {
+public:
+    explicit Reader(std::span<const uint8_t> b) : buf_(b) {}
+    bool ok() const { return ok_; }
+
+    int32_t i32() {
+        if (!need(4)) return 0;
+        const uint8_t* p = &buf_[pos_];
+        pos_ += 4;
+        return int32_t(uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]);
+    }
+    int16_t i16() {
+        if (!need(2)) return 0;
+        const uint8_t* p = &buf_[pos_];
+        pos_ += 2;
+        return int16_t(p[0] << 8 | p[1]);
+    }
+    bool boolean() { return need(1) && buf_[pos_++] != 0; }
+    std::string_view str() {               // [int16 length][utf8]; points into the packet, no copy
+        const auto n = uint16_t(i16());
+        if (!need(n)) return {};
+        std::string_view s(reinterpret_cast<const char*>(&buf_[pos_]), n);
+        pos_ += n;
+        return s;
+    }
+
+private:
+    bool need(size_t n) { ok_ = ok_ && n <= buf_.size() - pos_; return ok_; }
+
+    std::span<const uint8_t> buf_;
+    size_t pos_ = 0;
+    bool ok_ = true;
+};
+
+class Writer {
+public:
+    explicit Writer(std::span<uint8_t> b) : buf_(b) {}
+    bool ok() const { return ok_; }
+
+    Writer& begin(uint16_t header) {
+        start_ = pos_;
+        if (need(4)) pos_ += 4;                 // the length goes here in end()
+        return i16(int16_t(header));
+    }
+    Writer& i32(int32_t v) {
+        if (need(4)) { put32_at(pos_, uint32_t(v)); pos_ += 4; }
+        return *this;
+    }
+    Writer& i16(int16_t v) {
+        if (need(2)) { buf_[pos_++] = uint16_t(v) >> 8; buf_[pos_++] = uint8_t(v); }
+        return *this;
+    }
+    Writer& boolean(bool b) {
+        if (need(1)) buf_[pos_++] = b;
+        return *this;
+    }
+    Writer& str(std::string_view s) {
+        if (s.size() > 0xFFFF) { ok_ = false; return *this; }
+        i16(int16_t(s.size()));
+        if (need(s.size())) { std::memcpy(&buf_[pos_], s.data(), s.size()); pos_ += s.size(); }
+        return *this;
+    }
+    Writer& end() {
+        if (ok_) put32_at(start_, uint32_t(pos_ - start_ - 4));   // header + body
+        return *this;
+    }
+
+    size_t size() const { return pos_; }
+    std::span<const uint8_t> bytes() const { return buf_.first(pos_); }
+
+private:
+    bool need(size_t n) { ok_ = ok_ && n <= buf_.size() - pos_; return ok_; }
+    void put32_at(size_t at, uint32_t v) {
+        buf_[at] = v >> 24; buf_[at + 1] = v >> 16; buf_[at + 2] = v >> 8; buf_[at + 3] = v;
+    }
+
+    std::span<uint8_t> buf_;
+    size_t pos_ = 0, start_ = 0;
+    bool ok_ = true;
+};
+
+}  // namespace hotel
