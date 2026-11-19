@@ -16,19 +16,27 @@ namespace {
 
 constexpr size_t MAX_PACKET = 512;
 
-core::ClientTable g_clients;
+core::ClientTable<Connection> g_clients;
+
+// The connection is gone. The user goes offline, unless they have another connection (a newer login).
+void release_user(Connection& c) {
+    User* usr = c.user;
+    if (!usr) return;
+    c.user = nullptr;
+    if (!connection_of(*usr)) usr->online = false;
+}
 
 // Closed without a message: the protocol has no packet for this yet.
 void on_session_end(uint32_t id, const char*) {
-    for (core::Client& c : g_clients)
-        if (c.fd >= 0 && c.authed && !c.closing && c.session_id == id) core::client_close(c);
+    for (Connection& c : g_clients)
+        if (c.fd >= 0 && c.authed && !c.closing && c.session_id == id) disconnect(c);
 }
 
 esp_err_t handler(httpd_req_t* req) {
     const int fd = httpd_req_to_sockfd(req);
     if (req->method == HTTP_GET) return g_clients.add(fd) ? ESP_OK : ESP_FAIL;   // the handshake has just completed
 
-    core::Client* c = g_clients.find(fd);
+    Connection* c = g_clients.find(fd);
     if (!c) return ESP_FAIL;
 
     httpd_ws_frame_t frame{};
@@ -52,7 +60,7 @@ esp_err_t handler(httpd_req_t* req) {
 
 }  // namespace
 
-bool send(core::Client& c, const Composer& packet) {
+bool send(Connection& c, const Composer& packet) {
     std::array<uint8_t, MAX_PACKET> out;
     Writer w{out};
     if (!packet.compose(w)) return false;
@@ -62,20 +70,36 @@ bool send(core::Client& c, const Composer& packet) {
     frame.payload = out.data();
     frame.len = w.size();
     const esp_err_t err = httpd_ws_send_frame_async(core::g_server, c.fd, &frame);
-    if (err != ESP_OK) core::client_close(c);
+    if (err != ESP_OK) disconnect(c);
     return err == ESP_OK;
 }
+
+void broadcast(const Composer& packet) {
+    for (Connection& c : g_clients)
+        if (c.fd >= 0 && c.user && !c.closing) send(c, packet);
+}
+
+Connection* connection_of(const User& u) {
+    for (Connection& c : g_clients)
+        if (c.fd >= 0 && c.user == &u && !c.closing) return &c;
+    return nullptr;
+}
+
+void disconnect(Connection& c) { core::client_close(c); }
 
 void start() {
     core::g_sessions.add_end_listener(on_session_end);
     core::register_uri("/hotel", HTTP_GET, handler, true);
 }
 
-void on_socket_closed(int fd) { g_clients.forget(fd); }
+void on_socket_closed(int fd) {
+    if (Connection* c = g_clients.find(fd)) release_user(*c);
+    g_clients.forget(fd);
+}
 
 void housekeeping(int64_t now_us) {
-    for (core::Client& c : g_clients)
-        if (c.fd >= 0 && !c.authed && !c.closing && now_us >= c.auth_deadline_us) core::client_close(c);
+    for (Connection& c : g_clients)
+        if (c.fd >= 0 && !c.authed && !c.closing && now_us >= c.auth_deadline_us) disconnect(c);
 }
 
 }  // namespace hotel

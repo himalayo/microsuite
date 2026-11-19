@@ -17,7 +17,7 @@ namespace {
 constexpr size_t MAX_FRAME = 512;
 constexpr int TICK_EVERY_S = 5;
 
-core::ClientTable g_clients;
+core::ClientTable<> g_clients;
 int g_seconds = 0;
 
 // Takes ownership of msg.

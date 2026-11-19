@@ -1,0 +1,63 @@
+#pragma once
+
+#include <array>
+#include <string>
+#include <string_view>
+#include <cstdint>
+
+#include "core/config.hpp"
+#include "core/crypto.hpp"
+
+#ifndef USERS_H_
+#define USERS_H_
+
+namespace hotel {
+    
+
+struct User {
+    int32_t id = -1;
+    std::string username = "";
+    std::string motto = "";
+    std::string look = "hr-115-42.hd-195-19.ch-3030-82.lg-275-1408.fa-1201.ca-1804-64";
+    core::Digest username_hash{};
+    int32_t home_room = 0;
+    bool online = false;                 // true while the user has a /hotel connection
+    int32_t credits = 2500;
+    int32_t pixels = 500;
+    int32_t points = 10;
+    char gender = 'M';
+    uint32_t respect_points_received = 0;
+    uint32_t respect_points_given = 0;
+    uint32_t respect_points_to_give = 3;
+    uint32_t pet_respect_points_to_give = 3;
+};
+    
+class UserStore {
+public:
+    User* find_by_id(int32_t id);
+    User* find_by_username(std::string_view username);
+    // The existing user, or a new one. nullptr when every slot is taken: users are never removed.
+    User* add(std::string_view username) {
+        User* usr = this->find_by_username(username);
+        if (usr) return usr;
+        usr = this->find_by_id(-1);
+        if (!usr) return nullptr;
+        usr->id = this->count_;
+        this->count_++;
+        usr->username_hash = core::sha256(username);
+        usr->username = std::string(username.data(), username.size());
+        return usr;
+    }
+
+    auto begin() { return slots_.begin(); }
+    auto end() { return slots_.end(); }
+
+private:
+    uint32_t count_ = 1;
+    std::array<User, core::MAX_SESSIONS> slots_{};
+};
+
+extern UserStore  g_users;
+} // namespace hotel
+
+#endif // USERS_H_

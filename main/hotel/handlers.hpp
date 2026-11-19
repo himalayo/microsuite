@@ -3,12 +3,12 @@
 
 #include <cstdint>
 
-#include "core/clients.hpp"
+#include "hotel/connection.hpp"
 #include "hotel/codec.hpp"
 
 namespace hotel {
 
 // r is positioned at the packet body. Returns false to close the connection.
-bool handle_packet(core::Client& c, uint16_t header, Reader& r);
+bool handle_packet(Connection& c, uint16_t header, Reader& r);
 
 }  // namespace hotel

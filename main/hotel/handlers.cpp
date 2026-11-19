@@ -6,30 +6,39 @@
 #include "hotel/composers.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/packets.hpp"
+#include "hotel/users.hpp"
 
 namespace hotel {
 
 namespace {
 
 // [str ticket], the session token from POST /api/login.
-bool on_secure_login(core::Client& c, Reader& r) {
+bool on_secure_login(Connection& c, Reader& r) {
     if (c.authed) return true;
     const std::string_view ticket = r.str();
     if (!r.ok()) return false;
     const core::Session* s = core::g_sessions.find_by_token(ticket);
     if (!s) return false;
+    User* usr = hotel::g_users.add(s->user);   // finds the existing user first
+    if (!usr) return false;                     // user list full
+    // One connection per user: a new login replaces the old one. The old socket closes later; the user stays online through this one.
+    if (Connection* old = connection_of(*usr)) disconnect(*old);
     c.authed = true;
     c.session_id = s->id;
+    c.user = usr;
+    usr->online = true;
+
     send(c, SecureLoginOKComposer{});
     return true;
 }
 
 }  // namespace
 
-bool handle_packet(core::Client& c, uint16_t header, Reader& r) {
+bool handle_packet(Connection& c, uint16_t header, Reader& r) {
     switch (header) {
         case packets::in::SECURE_LOGIN:
             return on_secure_login(c, r);
+
         default:
             return true;    // unknown packets, and anything sent before login, are ignored
     }

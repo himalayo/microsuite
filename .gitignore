@@ -4,3 +4,7 @@ build/
 sdkconfig
 sdkconfig.old
 __pycache__/
+compile_commands.json
+.clangd
+.lsp/
+.cache/

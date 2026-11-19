@@ -66,6 +66,9 @@ Needs Docker (image `espressif/idf:v5.5.1`) and `pip install esptool`.
     scripts/flash.sh /dev/ttyUSB0            # erases the whole board first
     python3 scripts/test_poc.py BOARD_IP
 
+For clangd (Emacs, VS Code, ...), run `scripts/lsp_setup.sh` once, and again after adding a component to `main/CMakeLists.txt`. It copies
+the ESP-IDF and toolchain headers out of docker and writes `compile_commands.json` and `.clangd`, which are not committed.
+
 The board prints `READY http://BOARD_IP/` on its serial port (115200 baud) once it is on the network.
 
 `main/secrets.h` and `firmware/` contain the passwords. Both are in `.gitignore`; do not share them.
