@@ -20,7 +20,7 @@ Session* SessionStore::create(const char* user, int ttl_s, char token[65]) {
     for (Session& s : slots_) {
         if (s.used && now < s.expires_us) continue;
         uint8_t raw[32];
-        esp_fill_random(raw, sizeof raw);   // hardware RNG; true random once the Wi-Fi radio is on
+        esp_fill_random(raw, sizeof raw);  // hardware RNG; true random once the Wi-Fi radio is on
         for (size_t i = 0; i < sizeof raw; i++) snprintf(token + 2 * i, 3, "%02x", raw[i]);
         s.used = true;
         s.id = next_id_++;

@@ -1,0 +1,23 @@
+# Matches the existing code and the Emacs doom-flat style: 4 spaces, no indentation inside namespaces, access labels in line with
+# `class`. Used by clangd (SPC c f in Emacs) and clang-format.
+BasedOnStyle: Google
+Standard: c++20
+IndentWidth: 4
+ColumnLimit: 140
+AccessModifierOffset: -4
+NamespaceIndentation: None
+PointerAlignment: Left
+DerivePointerAlignment: false
+IncludeBlocks: Preserve
+SortIncludes: Never
+AllowShortFunctionsOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+AllowShortBlocksOnASingleLine: Never
+SpacesBeforeTrailingComments: 2
+AlignTrailingComments: true
+ReflowComments: false
+FixNamespaceComments: true
+EmptyLineBeforeAccessModifier: Leave
+KeepEmptyLinesAtTheStartOfBlocks: false
+MaxEmptyLinesToKeep: 1

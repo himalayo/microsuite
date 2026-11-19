@@ -97,13 +97,13 @@ void dispatch(core::Client& c, const core::Session& s, const char* type, const c
 
 esp_err_t handler(httpd_req_t* req) {
     const int fd = httpd_req_to_sockfd(req);
-    if (req->method == HTTP_GET) return g_clients.add(fd) ? ESP_OK : ESP_FAIL;   // the handshake has just completed
+    if (req->method == HTTP_GET) return g_clients.add(fd) ? ESP_OK : ESP_FAIL;  // the handshake has just completed
 
     core::Client* c = g_clients.find(fd);
     if (!c) return ESP_FAIL;
 
     httpd_ws_frame_t frame{};
-    esp_err_t err = httpd_ws_recv_frame(req, &frame, 0);    // length and type only
+    esp_err_t err = httpd_ws_recv_frame(req, &frame, 0);  // length and type only
     if (err != ESP_OK) return err;
     if (frame.type != HTTPD_WS_TYPE_TEXT || !frame.final || frame.len == 0 || frame.len > MAX_FRAME) {
         core::ws_discard_payload(req, frame);

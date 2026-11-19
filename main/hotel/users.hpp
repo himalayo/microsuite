@@ -1,9 +1,9 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <string>
 #include <string_view>
-#include <cstdint>
 
 #include "core/config.hpp"
 #include "core/crypto.hpp"
@@ -12,7 +12,6 @@
 #define USERS_H_
 
 namespace hotel {
-    
 
 struct User {
     int32_t id = -1;
@@ -21,7 +20,7 @@ struct User {
     std::string look = "hr-115-42.hd-195-19.ch-3030-82.lg-275-1408.fa-1201.ca-1804-64";
     core::Digest username_hash{};
     int32_t home_room = 0;
-    bool online = false;                 // true while the user has a /hotel connection
+    bool online = false;  // true while the user has a /hotel connection
     int32_t credits = 2500;
     int32_t pixels = 500;
     int32_t points = 10;
@@ -31,7 +30,7 @@ struct User {
     uint32_t respect_points_to_give = 3;
     uint32_t pet_respect_points_to_give = 3;
 };
-    
+
 class UserStore {
 public:
     User* find_by_id(int32_t id);
@@ -57,7 +56,7 @@ private:
     std::array<User, core::MAX_SESSIONS> slots_{};
 };
 
-extern UserStore  g_users;
-} // namespace hotel
+extern UserStore g_users;
+}  // namespace hotel
 
-#endif // USERS_H_
+#endif  // USERS_H_

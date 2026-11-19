@@ -3,6 +3,6 @@
 
 namespace web {
 
-void start();   // registers / on core::g_server
+void start();  // registers / on core::g_server
 
 }  // namespace web

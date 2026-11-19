@@ -91,7 +91,7 @@ esp_err_t login_handler(httpd_req_t* req) {
 
     if (req->content_len >= MAX_BODY) {
         send_error(req, "413 Content Too Large", "body_too_large");
-        return ESP_FAIL;    // closes the socket instead of draining the body
+        return ESP_FAIL;  // closes the socket instead of draining the body
     }
     char body[MAX_BODY];
     if (!read_body(req, body, sizeof body)) return send_error(req, "400 Bad Request", "invalid_body");

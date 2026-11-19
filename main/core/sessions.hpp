@@ -13,7 +13,7 @@ namespace core {
 struct Session {
     bool used = false;
     uint32_t id = 0;
-    Digest token_hash{};      // only the hash is kept: a memory dump does not reveal usable tokens
+    Digest token_hash{};  // only the hash is kept: a memory dump does not reveal usable tokens
     int64_t expires_us = 0;
     char user[32] = "";
 

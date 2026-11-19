@@ -28,7 +28,7 @@ public:
         return int16_t(p[0] << 8 | p[1]);
     }
     bool boolean() { return need(1) && buf_[pos_++] != 0; }
-    std::string_view str() {               // [int16 length][utf8]; points into the packet, no copy
+    std::string_view str() {  // [int16 length][utf8]; points into the packet, no copy
         const auto n = uint16_t(i16());
         if (!need(n)) return {};
         std::string_view s(reinterpret_cast<const char*>(&buf_[pos_]), n);
@@ -37,7 +37,10 @@ public:
     }
 
 private:
-    bool need(size_t n) { ok_ = ok_ && n <= buf_.size() - pos_; return ok_; }
+    bool need(size_t n) {
+        ok_ = ok_ && n <= buf_.size() - pos_;
+        return ok_;
+    }
 
     std::span<const uint8_t> buf_;
     size_t pos_ = 0;
@@ -51,15 +54,21 @@ public:
 
     Writer& begin(uint16_t header) {
         start_ = pos_;
-        if (need(4)) pos_ += 4;                 // the length goes here in end()
+        if (need(4)) pos_ += 4;  // the length goes here in end()
         return i16(int16_t(header));
     }
     Writer& i32(int32_t v) {
-        if (need(4)) { put32_at(pos_, uint32_t(v)); pos_ += 4; }
+        if (need(4)) {
+            put32_at(pos_, uint32_t(v));
+            pos_ += 4;
+        }
         return *this;
     }
     Writer& i16(int16_t v) {
-        if (need(2)) { buf_[pos_++] = uint16_t(v) >> 8; buf_[pos_++] = uint8_t(v); }
+        if (need(2)) {
+            buf_[pos_++] = uint16_t(v) >> 8;
+            buf_[pos_++] = uint8_t(v);
+        }
         return *this;
     }
     Writer& boolean(bool b) {
@@ -67,13 +76,19 @@ public:
         return *this;
     }
     Writer& str(std::string_view s) {
-        if (s.size() > 0xFFFF) { ok_ = false; return *this; }
+        if (s.size() > 0xFFFF) {
+            ok_ = false;
+            return *this;
+        }
         i16(int16_t(s.size()));
-        if (need(s.size())) { std::memcpy(&buf_[pos_], s.data(), s.size()); pos_ += s.size(); }
+        if (need(s.size())) {
+            std::memcpy(&buf_[pos_], s.data(), s.size());
+            pos_ += s.size();
+        }
         return *this;
     }
     Writer& end() {
-        if (ok_) put32_at(start_, uint32_t(pos_ - start_ - 4));   // header + body
+        if (ok_) put32_at(start_, uint32_t(pos_ - start_ - 4));  // header + body
         return *this;
     }
 
@@ -81,9 +96,15 @@ public:
     std::span<const uint8_t> bytes() const { return buf_.first(pos_); }
 
 private:
-    bool need(size_t n) { ok_ = ok_ && n <= buf_.size() - pos_; return ok_; }
+    bool need(size_t n) {
+        ok_ = ok_ && n <= buf_.size() - pos_;
+        return ok_;
+    }
     void put32_at(size_t at, uint32_t v) {
-        buf_[at] = v >> 24; buf_[at + 1] = v >> 16; buf_[at + 2] = v >> 8; buf_[at + 3] = v;
+        buf_[at] = v >> 24;
+        buf_[at + 1] = v >> 16;
+        buf_[at + 2] = v >> 8;
+        buf_[at + 3] = v;
     }
 
     std::span<uint8_t> buf_;

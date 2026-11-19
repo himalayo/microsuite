@@ -10,7 +10,7 @@
 
 namespace ws {
 
-void start();                       // registers /ws on core::g_server
+void start();  // registers /ws on core::g_server
 void on_socket_closed(int fd);
 void housekeeping(int64_t now_us);  // once a second: authentication timeouts, and the tick every 5 s
 

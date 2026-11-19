@@ -19,8 +19,8 @@ bool on_secure_login(Connection& c, Reader& r) {
     if (!r.ok()) return false;
     const core::Session* s = core::g_sessions.find_by_token(ticket);
     if (!s) return false;
-    User* usr = hotel::g_users.add(s->user);   // finds the existing user first
-    if (!usr) return false;                     // user list full
+    User* usr = hotel::g_users.add(s->user);  // finds the existing user first
+    if (!usr) return false;                   // user list full
     // One connection per user: a new login replaces the old one. The old socket closes later; the user stays online through this one.
     if (Connection* old = connection_of(*usr)) disconnect(*old);
     c.authed = true;
@@ -40,7 +40,7 @@ bool handle_packet(Connection& c, uint16_t header, Reader& r) {
             return on_secure_login(c, r);
 
         default:
-            return true;    // unknown packets, and anything sent before login, are ignored
+            return true;  // unknown packets, and anything sent before login, are ignored
     }
 }
 

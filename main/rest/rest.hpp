@@ -3,6 +3,6 @@
 
 namespace rest {
 
-void start();   // registers the endpoints on core::g_server
+void start();  // registers the endpoints on core::g_server
 
 }  // namespace rest

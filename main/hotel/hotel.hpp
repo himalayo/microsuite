@@ -12,7 +12,7 @@ namespace hotel {
 
 class Composer;
 
-void start();                       // registers /hotel on core::g_server
+void start();  // registers /hotel on core::g_server
 void on_socket_closed(int fd);
 void housekeeping(int64_t now_us);  // once a second: authentication timeouts
 

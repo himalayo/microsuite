@@ -7,7 +7,7 @@
 namespace hotel {
 
 struct Connection : core::Client {
-    User* user = nullptr;   // set at login. Users are never removed from g_users, so this never dangles.
+    User* user = nullptr;  // set at login. Users are never removed from g_users, so this never dangles.
 };
 
 }  // namespace hotel
