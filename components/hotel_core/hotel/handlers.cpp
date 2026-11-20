@@ -33,7 +33,13 @@ bool on_secure_login(Connection& c, Reader& r) {
     send(c, UserHomeRoomComposer{usr->home_room, 0});
     send(c, UserEffectsListComposer{usr->inventory.effects.effects()});
     send_user_clothes(*usr);  // after a Redis round trip, unless the user owns no clothing
+    send(c, NewUserIdentityComposer{});
     return true;
+}
+
+bool on_user_data(Connection& c) {
+    if (!c.authed) return true;
+    return send(c, UserDataComposer{*c.user});
 }
 
 }  // namespace
@@ -42,7 +48,8 @@ bool handle_packet(Connection& c, uint16_t header, Reader& r) {
     switch (header) {
         case packets::in::SECURE_LOGIN:
             return on_secure_login(c, r);
-
+        case packets::in::USER_DATA_REQUEST:
+            return on_user_data(c);
         default:
             return true;  // unknown packets, and anything sent before login, are ignored
     }

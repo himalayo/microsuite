@@ -10,6 +10,7 @@
 #include "hotel/codec.hpp"
 #include "hotel/packets.hpp"
 #include "hotel/inventory/effects.hpp"
+#include "hotel/users.hpp"
 
 namespace hotel {
 
@@ -88,6 +89,28 @@ protected:
 private:
     std::span<const int32_t> set_ids_;
     std::span<const std::string> names_;
+};
+
+class NewUserIdentityComposer : public Composer {
+public:
+    NewUserIdentityComposer()
+        : Composer(packets::out::NEW_USER_IDENTITY){}
+protected:
+    void body(Writer& w) const override {
+        w.i32(1);
+    }
+};
+
+class UserDataComposer : public Composer {
+public:
+    UserDataComposer(User& usr)
+        : Composer(packets::out::USER_DATA), user_(usr) {}
+protected:
+    void body(Writer& w) const override {
+        w.i32(user_.id).str(user_.username).str(user_.look).str(user_.gender).str(user_.motto).str(user_.username).boolean(false).i32(user_.respect_points_received).i32(user_.respect_points_to_give).i32(user_.pet_respect_points_to_give).boolean(false).str("01-01-1970 00:00:00").boolean(user_.allow_name_change).boolean(false);
+    }
+private:
+    User& user_;
 };
 
 class EffectsListAddComposer : public Composer {

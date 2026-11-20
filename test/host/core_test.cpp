@@ -60,7 +60,8 @@ bool was_closed(int conn) {
     return false;
 }
 
-// A new session's token. Each test uses its own username, so users do not carry over between tests.
+// A new session's token. Users are never removed and there are only core::MAX_SESSIONS (8) of them, so later tests reuse the
+// usernames of earlier ones.
 std::string token_for(const char* user) {
     char token[65];
     CHECK(core::g_sessions.create(user, 60, token) != nullptr);
@@ -87,7 +88,40 @@ void end(std::initializer_list<int> conns) {
 }
 
 const std::vector<uint16_t> LOGIN_PACKETS = {hotel::packets::out::SECURE_LOGIN_OK, hotel::packets::out::USER_HOME_ROOM,
-                                             hotel::packets::out::USER_EFFECTS_LIST, hotel::packets::out::USER_CLOTHES};
+                                             hotel::packets::out::USER_EFFECTS_LIST, hotel::packets::out::USER_CLOTHES,
+                                             hotel::packets::out::NEW_USER_IDENTITY};
+
+std::vector<uint8_t> request_packet(uint16_t header) {
+    return {0, 0, 0, 2, uint8_t(header >> 8), uint8_t(header)};
+}
+
+// Reads a packet body the way Nitro does: big-endian int32, int16-prefixed strings, one-byte booleans.
+struct BodyReader {
+    const std::vector<uint8_t>& b;
+    size_t pos = 6;  // past [int32 length][int16 header]
+    bool ok = true;
+
+    int32_t i32() {
+        if (pos + 4 > b.size()) return ok = false, 0;
+        const int32_t v = int32_t(uint32_t(b[pos]) << 24 | uint32_t(b[pos + 1]) << 16 | uint32_t(b[pos + 2]) << 8 | b[pos + 3]);
+        pos += 4;
+        return v;
+    }
+    bool boolean() {
+        if (pos + 1 > b.size()) return ok = false, false;
+        return b[pos++] != 0;
+    }
+    std::string str() {
+        if (pos + 2 > b.size()) return ok = false, std::string();
+        const size_t n = size_t(b[pos]) << 8 | b[pos + 1];
+        pos += 2;
+        if (pos + n > b.size()) return ok = false, std::string();
+        std::string v(b.begin() + long(pos), b.begin() + long(pos + n));
+        pos += n;
+        return v;
+    }
+    bool at_end() const { return ok && pos == b.size(); }
+};
 
 // ---- tests ----
 
@@ -224,9 +258,81 @@ void owned_clothing_needs_redis() {
     fake::sent.clear();
     CHECK(login(22, token));
     fake::run_posted();
-    const std::vector<uint16_t> without_clothes(LOGIN_PACKETS.begin(), LOGIN_PACKETS.end() - 1);
+    const std::vector<uint16_t> without_clothes = {hotel::packets::out::SECURE_LOGIN_OK, hotel::packets::out::USER_HOME_ROOM,
+                                                   hotel::packets::out::USER_EFFECTS_LIST, hotel::packets::out::NEW_USER_IDENTITY};
     CHECK(headers_sent_to(22) == without_clothes);
     end({21, 22});
+}
+
+void new_user_identity_is_one() {
+    begin();
+    CHECK(login(23, token_for("ivan")));
+    fake::run_posted();
+    for (const fake::Sent& sent : fake::sent) {
+        if (header_of(sent) != hotel::packets::out::NEW_USER_IDENTITY) continue;
+        BodyReader r{sent.bytes};
+        CHECK(r.i32() == 1 && r.at_end());
+    }
+    end({23});
+}
+
+void user_data_request_before_login_is_ignored() {
+    begin();
+    CHECK(hotel::on_open(24));
+    CHECK(hotel::on_message(24, request_packet(hotel::packets::in::USER_DATA_REQUEST)));
+    fake::run_posted();
+    CHECK(fake::sent.empty() && fake::closed.empty());
+    end({24});
+}
+
+void user_data_request_sends_user_data() {
+    begin();
+    CHECK(login(25, token_for("alice")));
+    fake::run_posted();
+    fake::sent.clear();
+    CHECK(hotel::on_message(25, request_packet(hotel::packets::in::USER_DATA_REQUEST)));
+    fake::run_posted();
+    CHECK(headers_sent_to(25) == std::vector<uint16_t>{hotel::packets::out::USER_DATA});
+    const hotel::User* alice = hotel::g_users.find_by_username("alice");
+    CHECK(alice != nullptr);
+    if (fake::sent.size() != 1 || !alice) return end({25});
+
+    // Field order from Nitro's UserInfoDataParser.
+    const std::vector<uint8_t>& b = fake::sent[0].bytes;
+    CHECK(b.size() >= 4 && size_t(b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3]) == b.size() - 4);  // the length prefix
+    BodyReader r{b};
+    CHECK(r.i32() == alice->id && alice->id > 0);
+    CHECK(r.str() == "alice");                      // username
+    CHECK(r.str() == alice->look && !alice->look.empty());  // figure
+    CHECK(r.str() == "M");                         // gender
+    CHECK(r.str() == alice->motto);                 // motto
+    CHECK(r.str() == "alice");                      // real name
+    CHECK(r.boolean() == false);                   // direct mail
+    CHECK(r.i32() == 0);                           // respects received
+    CHECK(r.i32() == 3);                           // respects left to give
+    CHECK(r.i32() == 3);                           // pet respects left to give
+    CHECK(r.boolean() == false);                   // stream publishing allowed
+    CHECK(r.str() == "01-01-1970 00:00:00");       // last access
+    CHECK(r.boolean() == false);                   // can change name
+    CHECK(r.boolean() == false);                   // safety locked
+    CHECK(r.at_end());
+
+    // Asked again, the same user with the same id.
+    fake::sent.clear();
+    CHECK(hotel::on_message(25, request_packet(hotel::packets::in::USER_DATA_REQUEST)));
+    fake::run_posted();
+    CHECK(fake::sent.size() == 1 && BodyReader{fake::sent[0].bytes}.i32() == alice->id);
+    end({25});
+}
+
+void user_ids_differ() {
+    begin();
+    CHECK(login(26, token_for("carol")));
+    CHECK(login(27, token_for("dave")));
+    const hotel::User* carol = hotel::g_users.find_by_username("carol");
+    const hotel::User* dave = hotel::g_users.find_by_username("dave");
+    CHECK(carol && dave && carol->id > 0 && dave->id > 0 && carol->id != dave->id);
+    end({26, 27});
 }
 
 }  // namespace
@@ -250,6 +356,10 @@ int main() {
         {"send_failure_disconnects", send_failure_disconnects},
         {"table_full_refuses", table_full_refuses},
         {"owned_clothing_needs_redis", owned_clothing_needs_redis},
+        {"new_user_identity_is_one", new_user_identity_is_one},
+        {"user_data_request_before_login_is_ignored", user_data_request_before_login_is_ignored},
+        {"user_data_request_sends_user_data", user_data_request_sends_user_data},
+        {"user_ids_differ", user_ids_differ},
     };
     for (const Test& t : tests) {
         const int before = g_failures;

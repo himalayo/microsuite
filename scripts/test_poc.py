@@ -114,11 +114,14 @@ class WS:
 
 
 PKT_SECURE_LOGIN = 2419
-PKT_SECURE_LOGIN_OK = 2419
+PKT_SECURE_LOGIN_OK = 2491
 PKT_USER_HOME_ROOM = 2875
 PKT_USER_EFFECTS_LIST = 340
 PKT_EFFECTS_LIST_ADD = 2867
 PKT_USER_CLOTHES = 1450
+PKT_NEW_USER_IDENTITY = 3738
+PKT_USER_DATA_REQUEST = 357
+PKT_USER_DATA = 2725
 INT32_MAX = 2**31 - 1
 
 
@@ -132,10 +135,63 @@ def pstr(s):
     return struct.pack(">H", len(b)) + b
 
 
+def header_of(f):
+    return struct.unpack(">H", f[1][4:6])[0] if f is not None and f[0] == 2 and len(f[1]) >= 6 else None
+
+
+def read_login(h):
+    """The five packets a login sends, as {header: frame}, or None when they are not all there. SecureLoginOK, UserHomeRoom and
+    UserEffectsList come first, in that order. UserClothes waits for Redis when the user owns clothing, so it and NewUserIdentity
+    come in either order."""
+    frames = []
+    for _ in range(5):
+        f = h.raw()
+        if header_of(f) is None:
+            return None
+        frames.append(f)
+    order = [header_of(f) for f in frames]
+    if order[:3] != [PKT_SECURE_LOGIN_OK, PKT_USER_HOME_ROOM, PKT_USER_EFFECTS_LIST] or \
+            sorted(order[3:]) != sorted([PKT_USER_CLOTHES, PKT_NEW_USER_IDENTITY]):
+        return None
+    return dict(zip(order, frames))
+
+
+def login_ok(lp):
+    """Each login packet well-formed"""
+    return (lp is not None and lp[PKT_SECURE_LOGIN_OK] == (2, packet(PKT_SECURE_LOGIN_OK)) and is_home_room(lp[PKT_USER_HOME_ROOM])
+            and is_effects_list(lp[PKT_USER_EFFECTS_LIST]) and is_user_clothes(lp[PKT_USER_CLOTHES])
+            and lp[PKT_NEW_USER_IDENTITY] == (2, packet(PKT_NEW_USER_IDENTITY, struct.pack(">i", 1))))
+
+
 def hotel_login(token):
+    """A /hotel connection logged in with token, and its login packets (see read_login)"""
     h = WS("/hotel")
     h.frame(2, packet(PKT_SECURE_LOGIN, pstr(token)))
-    return h, h.raw()
+    return h, read_login(h)
+
+
+def user_data(f):
+    """UserData (2725) as a dict, or None when f is not one. The fields of Nitro's UserInfoDataParser, in its order."""
+    if header_of(f) != PKT_USER_DATA or struct.unpack(">i", f[1][:4])[0] != len(f[1]) - 4:
+        return None
+    b, pos, out = f[1], 6, {}
+    try:
+        for name, kind in (("id", "i"), ("username", "s"), ("figure", "s"), ("gender", "s"), ("motto", "s"), ("real_name", "s"),
+                           ("direct_mail", "b"), ("respects_received", "i"), ("respects_remaining", "i"),
+                           ("pet_respects_remaining", "i"), ("stream_publishing_allowed", "b"), ("last_access", "s"),
+                           ("can_change_name", "b"), ("safety_locked", "b")):
+            if kind == "i":
+                (out[name],), pos = struct.unpack(">i", b[pos:pos + 4]), pos + 4
+            elif kind == "b":
+                (out[name],), pos = struct.unpack(">?", b[pos:pos + 1]), pos + 1
+            else:
+                (k,), pos = struct.unpack(">H", b[pos:pos + 2]), pos + 2
+                if pos + k > len(b):
+                    return None
+                out[name], pos = b[pos:pos + k].decode(), pos + k
+    except struct.error:
+        return None
+    return out if pos == len(b) else None
 
 
 def is_home_room(f):
@@ -383,8 +439,22 @@ f = h.raw()
 check("  then UserHomeRoom with its two int32s", is_home_room(f), f)
 f = h.raw()
 check("  then UserEffectsList", is_effects_list(f), f)
+f, g = h.raw(), h.raw()
+by_header = {header_of(f): f, header_of(g): g}
+check("  then UserClothes and NewUserIdentity(1), in either order", set(by_header) == {PKT_USER_CLOTHES, PKT_NEW_USER_IDENTITY}
+      and is_user_clothes(by_header[PKT_USER_CLOTHES])
+      and by_header[PKT_NEW_USER_IDENTITY] == (2, packet(PKT_NEW_USER_IDENTITY, struct.pack(">i", 1))), (f, g))
+h.frame(2, packet(PKT_USER_DATA_REQUEST))
 f = h.raw()
-check("  then UserClothes", is_user_clothes(f), f)
+ud = user_data(f)
+check("UserData request gets UserData (2725), parsed as Nitro does", ud is not None, f)
+check("  with the user's name, figure and gender, and the defaults",
+      ud is not None and ud["id"] > 0 and ud["username"] == USER and ud["real_name"] == USER and ud["figure"] != ""
+      and ud["gender"] in ("M", "F") and ud["respects_remaining"] == 3 and ud["pet_respects_remaining"] == 3
+      and ud["last_access"] == "01-01-1970 00:00:00" and not ud["can_change_name"] and not ud["safety_locked"], ud)
+h.frame(2, packet(PKT_USER_DATA_REQUEST))
+ud2 = user_data(h.raw())
+check("  asked again, the same user id", ud2 is not None and ud is not None and ud2["id"] == ud["id"], (ud, ud2))
 w, m = authed_ws(ht)
 check("same token also works on /ws", m and m.get("type") == "auth_ok", m)
 w.send({"type": "broadcast", "data": "json only"})
@@ -394,17 +464,19 @@ check("/ws tick counts only /ws clients", m and m.get("type") == "tick" and m.ge
 check("hotel gets no ticks or broadcasts", nothing_arrives(h, 1))
 h.frame(2, packet(9999, b"\x01\x02"))
 check("unknown hotel packet is ignored, connection stays open", nothing_arrives(h, 1.5))
-h2, f = hotel_login(ht)
-check("second hotel login for the same user succeeds", f == (2, packet(PKT_SECURE_LOGIN_OK)) and is_home_room(h2.raw()) and is_effects_list(h2.raw()) and is_user_clothes(h2.raw()), f)
+h2, lp = hotel_login(ht)
+check("second hotel login for the same user succeeds", login_ok(lp), lp)
 check("  and closes the first one", h.raw() is None)
 check("  while the new one stays open", nothing_arrives(h2, 1.5))
-h3, f = hotel_login(ht)
-check("a third login replaces the second", f == (2, packet(PKT_SECURE_LOGIN_OK)) and is_home_room(h3.raw()) and is_effects_list(h3.raw()) and is_user_clothes(h3.raw()) and h2.raw() is None, f)
+h3, lp = hotel_login(ht)
+check("a third login replaces the second", login_ok(lp) and h2.raw() is None, lp)
 api("POST", "/api/logout", token=ht)
 check("logout closes the /ws client", (w.recv() or {}).get("type") == "session_ended" and w.closed())
 check("logout closes the hotel client without a message", h3.raw() is None)
 
-h, f = hotel_login("f" * 64)
+h = WS("/hotel")
+h.frame(2, packet(PKT_SECURE_LOGIN, pstr("f" * 64)))
+f = h.raw()
 check("hotel login with a bad ticket is closed", f is None, f)
 ht = login(60)
 for name, data in (("wrong length prefix", packet(PKT_SECURE_LOGIN, pstr(ht), length=99)),
@@ -414,6 +486,12 @@ for name, data in (("wrong length prefix", packet(PKT_SECURE_LOGIN, pstr(ht), le
     h.frame(2, data)
     f = h.raw()
     check(f"hotel {name} is closed", f is None, f)
+hp = WS("/hotel")
+hp.frame(2, packet(PKT_USER_DATA_REQUEST))
+check("UserData request before login is ignored", nothing_arrives(hp, 1))
+hp.frame(2, packet(PKT_SECURE_LOGIN, pstr(ht)))
+check("  and login still works after it", login_ok(read_login(hp)))
+hp.close()
 h = WS("/hotel")
 h.send({"type": "auth", "token": ht})
 f = h.raw()
@@ -435,9 +513,8 @@ check("expired token is rejected", api("GET", "/api/session", token=short)[0] ==
 if len(sys.argv) > 2:  # RCON on the serial port, or over TCP
     s = RconTcp(sys.argv[2][4:]) if sys.argv[2].startswith("tcp:") else Rcon(sys.argv[2])
     ht = login(60)
-    h, f = hotel_login(ht)
-    check("rcon: hotel login", f == (2, packet(PKT_SECURE_LOGIN_OK)) and is_home_room(h.raw()) and is_effects_list(h.raw())
-          and is_user_clothes(h.raw()), f)
+    h, lp = hotel_login(ht)
+    check("rcon: hotel login", login_ok(lp), lp)
     r = rcon(s, "giveeffect", {"username": USER, "effect_id": 7, "duration": 3600})
     check("rcon giveeffect succeeds", r == {"status": 0, "message": ""}, (r, s.skipped[-6:]))
     f = h.raw()
@@ -457,10 +534,9 @@ if len(sys.argv) > 2:  # RCON on the serial port, or over TCP
     check("rcon giveclothing again gives 'already owned'", r == {"status": 1, "message": "already owned"}, r)
     r = rcon(s, "giveclothing", {"username": USER})
     check("rcon giveclothing without clothing_id gives status 1", r == {"status": 1, "message": "clothing_id required"}, r)
-    h2, f = hotel_login(ht)
-    h2.raw()  # UserHomeRoom
-    effs = effects_list(h2.raw())
-    clothes = user_clothes(h2.raw())
+    h2, lp = hotel_login(ht)
+    effs = effects_list(lp and lp[PKT_USER_EFFECTS_LIST])
+    clothes = user_clothes(lp and lp[PKT_USER_CLOTHES])
     check("next login's UserClothes has the clothing", clothes is not None and 3356 in clothes[0] and "clothing_squid" in clothes[1],
           clothes)
     e7 = (effs or {}).get(7)
@@ -489,10 +565,8 @@ if len(sys.argv) > 2:  # RCON on the serial port, or over TCP
     check("rcon giveclothing x150 to the offline user", all(r and (r["status"] == 0 or r["message"] == "already owned") for r in replies),
           [r for r in replies if not r or (r["status"] != 0 and r["message"] != "already owned")][:3])
     ht = login(60)
-    h, f = hotel_login(ht)
-    h.raw()  # UserHomeRoom
-    h.raw()  # UserEffectsList
-    f = h.raw()
+    h, lp = hotel_login(ht)
+    f = lp and lp[PKT_USER_CLOTHES]
     clothes = user_clothes(f)
     check("UserClothes for 150 items arrives in one packet over 512 bytes",
           clothes is not None and len(clothes[1]) >= 100 and len(f[1]) > 2048, (len(f[1]) if f else f, clothes and len(clothes[1])))

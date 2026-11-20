@@ -27,11 +27,12 @@ struct User {
     int32_t credits = 2500;
     int32_t pixels = 500;
     int32_t points = 10;
-    char gender = 'M';
+    std::string gender = "M";
     uint32_t respect_points_received = 0;
     uint32_t respect_points_given = 0;
     uint32_t respect_points_to_give = 3;
     uint32_t pet_respect_points_to_give = 3;
+    bool allow_name_change = false;
     inventory::UserInventory inventory;
 };
 
