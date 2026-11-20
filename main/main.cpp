@@ -38,7 +38,10 @@ void on_socket_close(httpd_handle_t, int fd) {
 }
 
 // Runs once a second on the HTTP server's task.
-void housekeeping(void*) { app::housekeeping(); }
+void housekeeping(void*) {
+    esp::run_posted();  // in case a wake-up for posted work was lost (platform_esp.cpp)
+    app::housekeeping();
+}
 
 void housekeeping_timer(void*) { httpd_queue_work(esp::g_server, housekeeping, nullptr); }
 

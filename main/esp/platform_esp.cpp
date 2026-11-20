@@ -2,7 +2,9 @@
 // work queued with httpd_queue_work all run there.
 #include <cstdarg>
 #include <cstdio>
+#include <deque>
 #include <functional>
+#include <mutex>
 
 #include "esp/led.hpp"
 #include "esp/server.hpp"
@@ -47,25 +49,42 @@ void log(Level level, const char* tag, const char* fmt, ...) {
     }
 }
 
+// Posted work waits in g_posted, and one httpd_queue_work per burst wakes the server task to run it all. Not one httpd_queue_work per
+// item: each is a UDP datagram to the server's own loopback socket, whose mailbox holds only LWIP_UDP_RECVMBOX_SIZE (6), and a
+// datagram that arrives to a full mailbox is dropped while sendto still reports success. A login that replaced a connection queued
+// 7 and lost its last packet. A wake-up can still be lost that way, so housekeeping also runs the queue, once a second.
 namespace {
-void run_posted(void* arg) {
+constexpr size_t MAX_POSTED = 64;
+
+std::mutex g_posted_mutex;
+std::deque<std::function<void()>> g_posted;
+bool g_wake_queued = false;  // a run_posted_work is on its way through httpd_queue_work
+
+void run_posted_work(void*) { esp::run_posted(); }
+
+void run_task(void* arg) {
     auto* fn = static_cast<std::function<void()>*>(arg);
     (*fn)();
     delete fn;
-}
-
-void run_task(void* arg) {
-    run_posted(arg);
     vTaskDelete(nullptr);
 }
 }  // namespace
 
 bool post(std::function<void()> fn) {
     if (!esp::g_server) return false;
-    auto* heap_fn = new std::function<void()>(std::move(fn));
-    if (httpd_queue_work(esp::g_server, run_posted, heap_fn) == ESP_OK) return true;
-    delete heap_fn;
-    return false;
+    bool wake;
+    {
+        std::lock_guard lock(g_posted_mutex);
+        if (g_posted.size() >= MAX_POSTED) return false;
+        g_posted.push_back(std::move(fn));
+        wake = !g_wake_queued;
+        g_wake_queued = true;
+    }
+    if (wake && httpd_queue_work(esp::g_server, run_posted_work, nullptr) != ESP_OK) {
+        std::lock_guard lock(g_posted_mutex);
+        g_wake_queued = false;  // housekeeping runs it instead
+    }
+    return true;
 }
 
 bool spawn(const char* name, size_t stack_bytes, std::function<void()> fn) {
@@ -102,3 +121,23 @@ void close_connection(int conn) { httpd_sess_trigger_close(esp::g_server, conn);
 void activity_pulse() { esp::led_pulse(); }
 
 }  // namespace platform
+
+namespace esp {
+
+void run_posted() {
+    for (;;) {
+        std::function<void()> fn;
+        {
+            std::lock_guard lock(platform::g_posted_mutex);
+            if (platform::g_posted.empty()) {
+                platform::g_wake_queued = false;
+                return;
+            }
+            fn = std::move(platform::g_posted.front());
+            platform::g_posted.pop_front();
+        }
+        fn();  // may post more; they run in this same loop, in order
+    }
+}
+
+}  // namespace esp
