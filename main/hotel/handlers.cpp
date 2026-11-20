@@ -29,6 +29,7 @@ bool on_secure_login(Connection& c, Reader& r) {
     usr->online = true;
 
     send(c, SecureLoginOKComposer{});
+    send(c, UserHomeRoomComposer{usr->home_room, 0});
     return true;
 }
 

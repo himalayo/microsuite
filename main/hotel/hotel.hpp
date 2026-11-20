@@ -16,7 +16,9 @@ void start();  // registers /hotel on core::g_server
 void on_socket_closed(int fd);
 void housekeeping(int64_t now_us);  // once a second: authentication timeouts
 
-// Sends one packet. On a send error the connection is closed.
+// Queues one packet for the connection; the server task sends it, so this may be called from any task. The packet is serialized
+// immediately, so the composer can be a temporary. Packets queued for a connection go out in order. Dropped silently when the
+// connection has closed by then; on a send error the connection is closed. False when the packet does not fit or the queue is full.
 bool send(Connection& c, const Composer& packet);
 
 // Sends one packet to every logged-in connection.

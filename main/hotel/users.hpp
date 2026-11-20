@@ -7,13 +7,16 @@
 
 #include "core/config.hpp"
 #include "core/crypto.hpp"
-
-#ifndef USERS_H_
-#define USERS_H_
+#include "hotel/inventory/inventory.hpp"
 
 namespace hotel {
 
 struct User {
+    User() : inventory(*this) {}
+    // The inventory refers back to this User, so a copy would point at the original: users stay in place in UserStore.
+    User(const User&) = delete;
+    User& operator=(const User&) = delete;
+
     int32_t id = -1;
     std::string username = "";
     std::string motto = "";
@@ -29,6 +32,7 @@ struct User {
     uint32_t respect_points_given = 0;
     uint32_t respect_points_to_give = 3;
     uint32_t pet_respect_points_to_give = 3;
+    inventory::UserInventory inventory;
 };
 
 class UserStore {
@@ -58,5 +62,3 @@ private:
 
 extern UserStore g_users;
 }  // namespace hotel
-
-#endif  // USERS_H_
