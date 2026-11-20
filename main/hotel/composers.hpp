@@ -3,9 +3,12 @@
 
 #include <cstdint>
 #include <limits>
+#include <span>
 
+#include "core/clock.hpp"
 #include "hotel/codec.hpp"
 #include "hotel/packets.hpp"
+#include "hotel/inventory/effects.hpp"
 
 namespace hotel {
 
@@ -42,6 +45,31 @@ protected:
 private:
     int32_t home_room_ = -1;
     int32_t room_to_enter_ = 0;
+};
+
+class UserEffectsListComposer : public Composer {
+public:
+    UserEffectsListComposer(std::span<const inventory::UserEffect> effects)
+        : Composer(packets::out::USER_EFFECTS_LIST), effects_(effects) {}
+protected:
+    void body(Writer& w) const override {
+        if (effects_.empty())
+        {
+            w.i32(0);
+            return;
+        }
+        w.i32(effects_.size());
+        for (const inventory::UserEffect& eff : effects_) {
+            w.i32(eff.effect).i32(0).i32(eff.duration > 0 ? eff.duration : std::numeric_limits<int32_t>::max()).i32(eff.duration > 0 ? (eff.total - (eff.enabled ? 1 : 0)) : 0);
+            if (!eff.enabled && eff.duration > 0)
+                w.i32(0);
+            else
+                w.i32(eff.duration > 0 ? ((core::now_us() / 1000000) - eff.activation_timestamp) + eff.duration : 0);
+            w.boolean(eff.duration <= 0);
+        }
+    }
+private:
+    std::span<const inventory::UserEffect> effects_;
 };
 
 class EffectsListAddComposer : public Composer {

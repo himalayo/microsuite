@@ -30,6 +30,7 @@ bool on_secure_login(Connection& c, Reader& r) {
 
     send(c, SecureLoginOKComposer{});
     send(c, UserHomeRoomComposer{usr->home_room, 0});
+    send(c, UserEffectsListComposer{usr->inventory.effects.effects()});
     return true;
 }
 

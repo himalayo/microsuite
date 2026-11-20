@@ -110,6 +110,7 @@ class WS:
 PKT_SECURE_LOGIN = 2419
 PKT_SECURE_LOGIN_OK = 2419
 PKT_USER_HOME_ROOM = 2875
+PKT_USER_EFFECTS_LIST = 340
 
 
 def packet(header, body=b"", length=None):
@@ -131,6 +132,11 @@ def hotel_login(token):
 def is_home_room(f):
     """UserHomeRoom: [int32 home room][int32 room to enter]"""
     return f is not None and f[0] == 2 and f[1][:6] == packet(PKT_USER_HOME_ROOM, bytes(8))[:6] and len(f[1]) == 14
+
+
+def is_effects_list(f):
+    """UserEffectsList for a user with no effects: [int32 count = 0]"""
+    return f is not None and f == (2, packet(PKT_USER_EFFECTS_LIST, bytes(4)))
 
 
 def nothing_arrives(w, seconds):
@@ -238,6 +244,8 @@ f = h.raw()
 check("hotel login gets SecureLoginOK", f == (2, packet(PKT_SECURE_LOGIN_OK)), f)
 f = h.raw()
 check("  then UserHomeRoom with its two int32s", is_home_room(f), f)
+f = h.raw()
+check("  then an empty UserEffectsList", is_effects_list(f), f)
 w, m = authed_ws(ht)
 check("same token also works on /ws", m and m.get("type") == "auth_ok", m)
 w.send({"type": "broadcast", "data": "json only"})
@@ -248,11 +256,11 @@ check("hotel gets no ticks or broadcasts", nothing_arrives(h, 1))
 h.frame(2, packet(9999, b"\x01\x02"))
 check("unknown hotel packet is ignored, connection stays open", nothing_arrives(h, 1.5))
 h2, f = hotel_login(ht)
-check("second hotel login for the same user succeeds", f == (2, packet(PKT_SECURE_LOGIN_OK)) and is_home_room(h2.raw()), f)
+check("second hotel login for the same user succeeds", f == (2, packet(PKT_SECURE_LOGIN_OK)) and is_home_room(h2.raw()) and is_effects_list(h2.raw()), f)
 check("  and closes the first one", h.raw() is None)
 check("  while the new one stays open", nothing_arrives(h2, 1.5))
 h3, f = hotel_login(ht)
-check("a third login replaces the second", f == (2, packet(PKT_SECURE_LOGIN_OK)) and is_home_room(h3.raw()) and h2.raw() is None, f)
+check("a third login replaces the second", f == (2, packet(PKT_SECURE_LOGIN_OK)) and is_home_room(h3.raw()) and is_effects_list(h3.raw()) and h2.raw() is None, f)
 api("POST", "/api/logout", token=ht)
 check("logout closes the /ws client", (w.recv() or {}).get("type") == "session_ended" and w.closed())
 check("logout closes the hotel client without a message", h3.raw() is None)
