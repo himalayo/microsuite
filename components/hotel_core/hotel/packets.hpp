@@ -23,6 +23,18 @@ constexpr uint16_t USER_DATA = 2725;
 constexpr uint16_t USER_PERMISSIONS = 411;
 constexpr uint16_t AVAILABILITY_STATUS_MESSAGE = 2033;
 constexpr uint16_t PING = 3928;
+constexpr uint16_t ENABLE_NOTIFICATIONS = 3284;
+constexpr uint16_t USER_ACHIEVEMENT_SCORE = 1968;
+constexpr uint16_t IS_FIRST_LOGIN_OF_DAY = 793;
+constexpr uint16_t MYSTERY_BOX_KEYS = 2833;
+constexpr uint16_t BUILDERS_CLUB_EXPIRED = 1452;
+constexpr uint16_t CFH_TOPICS = 325;
+constexpr uint16_t FAVORITE_ROOMS_COUNT = 151;
+constexpr uint16_t GAME_CENTER_GAME_LIST = 222;
+constexpr uint16_t GAME_CENTER_ACCOUNT_INFO = 2893;
+constexpr uint16_t USER_CLUB = 954;
+constexpr uint16_t INVENTORY_ACHIEVEMENTS = 2501;
+constexpr uint16_t NAVIGATOR_SAVED_SEARCHES = 3984;
 }  // namespace out
 
 }  // namespace hotel::packets

@@ -88,10 +88,24 @@ void end(std::initializer_list<int> conns) {
     fake::run_posted();
 }
 
-const std::vector<uint16_t> LOGIN_PACKETS = {hotel::packets::out::SECURE_LOGIN_OK, hotel::packets::out::USER_HOME_ROOM,
-                                             hotel::packets::out::USER_EFFECTS_LIST, hotel::packets::out::USER_CLOTHES,
-                                             hotel::packets::out::NEW_USER_IDENTITY, hotel::packets::out::USER_PERMISSIONS,
-                                             hotel::packets::out::AVAILABILITY_STATUS_MESSAGE, hotel::packets::out::PING};
+namespace out = hotel::packets::out;
+
+// What every login sends after SecureLoginOK, UserHomeRoom, UserEffectsList and (when no Redis round trip is needed) UserClothes.
+const std::vector<uint16_t> LOGIN_TAIL = {out::NEW_USER_IDENTITY,      out::USER_PERMISSIONS,      out::AVAILABILITY_STATUS_MESSAGE,
+                                          out::PING,                   out::ENABLE_NOTIFICATIONS,  out::USER_ACHIEVEMENT_SCORE,
+                                          out::IS_FIRST_LOGIN_OF_DAY,  out::MYSTERY_BOX_KEYS,      out::BUILDERS_CLUB_EXPIRED,
+                                          out::CFH_TOPICS,             out::FAVORITE_ROOMS_COUNT,  out::GAME_CENTER_GAME_LIST,
+                                          out::GAME_CENTER_ACCOUNT_INFO, out::GAME_CENTER_ACCOUNT_INFO, out::USER_CLUB,
+                                          out::INVENTORY_ACHIEVEMENTS};
+
+std::vector<uint16_t> login_packets(bool with_clothes, bool first_login) {
+    std::vector<uint16_t> v = {out::SECURE_LOGIN_OK, out::USER_HOME_ROOM, out::USER_EFFECTS_LIST};
+    if (with_clothes) v.push_back(out::USER_CLOTHES);
+    v.insert(v.end(), LOGIN_TAIL.begin(), LOGIN_TAIL.end());
+    if (first_login) v.push_back(out::NAVIGATOR_SAVED_SEARCHES);
+    return v;
+}
+const std::vector<uint16_t> LOGIN_PACKETS = login_packets(true, true);
 
 std::vector<uint8_t> request_packet(uint16_t header) {
     return {0, 0, 0, 2, uint8_t(header >> 8), uint8_t(header)};
@@ -260,11 +274,7 @@ void owned_clothing_needs_redis() {
     fake::sent.clear();
     CHECK(login(22, token));
     fake::run_posted();
-    const std::vector<uint16_t> without_clothes = {hotel::packets::out::SECURE_LOGIN_OK, hotel::packets::out::USER_HOME_ROOM,
-                                                   hotel::packets::out::USER_EFFECTS_LIST, hotel::packets::out::NEW_USER_IDENTITY,
-                                                   hotel::packets::out::USER_PERMISSIONS,
-                                                   hotel::packets::out::AVAILABILITY_STATUS_MESSAGE, hotel::packets::out::PING};
-    CHECK(headers_sent_to(22) == without_clothes);
+    CHECK(headers_sent_to(22) == login_packets(false, false));  // and heidi's second login: no default searches
     end({21, 22});
 }
 
@@ -375,6 +385,95 @@ void availability_and_ping() {
     end({30});
 }
 
+// Every packet the login sends after Ping, decoded the way Nitro reads it.
+void rest_of_login_bodies() {
+    begin();
+    CHECK(login(31, token_for("alice")));  // not alice's first login
+    fake::run_posted();
+    CHECK(headers_sent_to(31) == login_packets(true, false));
+    int game_accounts = 0;
+    for (const fake::Sent& sent : fake::sent) {
+        BodyReader r{sent.bytes};
+        switch (header_of(sent)) {
+            case out::ENABLE_NOTIFICATIONS:
+            case out::IS_FIRST_LOGIN_OF_DAY: CHECK(r.boolean() == true && r.at_end()); break;
+            case out::USER_ACHIEVEMENT_SCORE: CHECK(r.i32() == 0 && r.at_end()); break;
+            case out::MYSTERY_BOX_KEYS: CHECK(r.str().empty() && r.str().empty() && r.at_end()); break;
+            case out::BUILDERS_CLUB_EXPIRED:
+                CHECK(r.i32() == INT32_MAX && r.i32() == 0 && r.i32() == 100 && r.i32() == INT32_MAX && r.i32() == 0 && r.at_end());
+                break;
+            case out::CFH_TOPICS: {
+                const int32_t categories = r.i32();
+                int topics = 0;
+                bool first_ok = false;
+                for (int32_t i = 0; i < categories && r.ok; i++) {
+                    const std::string category = r.str();
+                    const int32_t n = r.i32();
+                    for (int32_t j = 0; j < n && r.ok; j++, topics++) {
+                        const std::string name = r.str();
+                        const int32_t id = r.i32();
+                        const std::string action = r.str();
+                        CHECK(action == "mods" || action == "auto_reply" || action == "auto_ignore");
+                        CHECK(name.starts_with(category + ".") || name == "accunt.payment");  // sic, in the source data
+                        if (topics == 0) first_ok = category == "cyber" && name == "cyber.sextalk" && id == 1 && action == "auto_ignore";
+                    }
+                }
+                CHECK(categories == 6 && topics == 32 && first_ok && r.at_end());
+                break;
+            }
+            case out::FAVORITE_ROOMS_COUNT: CHECK(r.i32() == 30 && r.i32() == 0 && r.at_end()); break;
+            case out::GAME_CENTER_GAME_LIST: {
+                CHECK(r.i32() == 2);
+                for (auto [id, name] : {std::pair{0, "snowwar"}, std::pair{3, "basejump"}}) {
+                    CHECK(r.i32() == id && r.str() == name);
+                    for (int k = 0; k < 4; k++) r.str();  // colours and urls
+                }
+                CHECK(r.at_end());
+                break;
+            }
+            case out::GAME_CENTER_ACCOUNT_INFO:
+                CHECK(r.i32() == (game_accounts == 0 ? 3 : 0) && r.i32() == 100 && r.i32() == 1 && r.at_end());
+                game_accounts++;
+                break;
+            case out::USER_CLUB:
+                CHECK(r.str() == "habbo_club" && r.i32() == 0 && r.i32() == 0 && r.i32() == 0 && r.i32() == 1);
+                CHECK(r.boolean() == false && r.boolean() == true);
+                CHECK(r.i32() == 0 && r.i32() == 0 && r.i32() == 0 && r.i32() == 0 && r.at_end());
+                break;
+            case out::INVENTORY_ACHIEVEMENTS: CHECK(r.i32() == 0 && r.at_end()); break;
+            default: break;
+        }
+    }
+    CHECK(game_accounts == 2);
+    end({31});
+}
+
+void default_searches_on_first_login_only() {
+    begin();
+    // Every user slot is taken by now, so alice stands in for a new user.
+    hotel::User* alice = hotel::g_users.find_by_username("alice");
+    CHECK(alice != nullptr);
+    if (!alice) return;
+    alice->got_default_saved_searches = false;
+    CHECK(login(32, token_for("alice")));
+    fake::run_posted();
+    CHECK(headers_sent_to(32) == login_packets(true, true));
+    for (const fake::Sent& sent : fake::sent) {
+        if (header_of(sent) != out::NAVIGATOR_SAVED_SEARCHES) continue;
+        BodyReader r{sent.bytes};
+        CHECK(r.i32() == 3);
+        for (auto [id, code] : {std::pair{1, "official-root"}, std::pair{2, "my"}, std::pair{3, "favorites"}})
+            CHECK(r.i32() == id && r.str() == code && r.str().empty() && r.str().empty());
+        CHECK(r.at_end());
+    }
+    end({32});
+    fake::sent.clear();
+    CHECK(login(33, token_for("alice")));
+    fake::run_posted();
+    CHECK(headers_sent_to(33) == login_packets(true, false));
+    end({33});
+}
+
 void new_user_is_a_member() {
     begin();
     CHECK(login(28, token_for("alice")));
@@ -441,6 +540,8 @@ int main() {
         {"user_data_request_sends_user_data", user_data_request_sends_user_data},
         {"user_ids_differ", user_ids_differ},
         {"availability_and_ping", availability_and_ping},
+        {"rest_of_login_bodies", rest_of_login_bodies},
+        {"default_searches_on_first_login_only", default_searches_on_first_login_only},
         {"new_user_is_a_member", new_user_is_a_member},
         {"permissions_follow_the_rank", permissions_follow_the_rank},
         {"rank_table", rank_table},

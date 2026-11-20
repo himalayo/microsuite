@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "core/config.hpp"
 #include "core/crypto.hpp"
@@ -35,6 +36,9 @@ struct User {
     uint32_t pet_respect_points_to_give = 3;
     bool allow_name_change = false;
     const Rank* rank = &DEFAULT_RANK;  // an entry of RANKS, never null
+    int32_t achievement_score = 0;
+    std::vector<int32_t> favorite_rooms;  // room ids
+    bool got_default_saved_searches = false;  // the navigator's default searches have been sent, on the first login since boot
     inventory::UserInventory inventory;
 };
 

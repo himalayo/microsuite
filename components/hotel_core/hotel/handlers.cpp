@@ -37,6 +37,24 @@ bool on_secure_login(Connection& c, Reader& r) {
     send(c, UserPermissionsComposer{*usr});
     send(c, AvailabilityStatusMessageComposer{});
     send(c, PingComposer{});
+    send(c, EnableNotificationsComposer{});
+    send(c, UserAchievementScoreComposer{*usr});
+    send(c, IsFirstLoginOfDayComposer{});
+    send(c, MysteryBoxKeysComposer{});
+    send(c, BuildersClubExpiredComposer{});
+    send(c, CfhTopicsComposer{});
+    send(c, FavoriteRoomsCountComposer{*usr});
+    send(c, GameCenterGameListComposer{});
+    send(c, GameCenterAccountInfoComposer{3, 100});
+    send(c, GameCenterAccountInfoComposer{0, 100});
+    send(c, UserClubComposer{});
+    // Arcturus also sends ModTool here to staff with acc_supporttool. There is no mod tool yet, and no rank has that permission.
+    send(c, InventoryAchievementsComposer{});
+    // Arcturus adds the navigator's default searches to a user once and sends them then. Users last until reboot here.
+    if (!usr->got_default_saved_searches) {
+        usr->got_default_saved_searches = true;
+        send(c, NavigatorDefaultSavedSearchesComposer{});
+    }
     return true;
 }
 

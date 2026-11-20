@@ -21,4 +21,6 @@ constexpr size_t MAX_SESSIONS = HOTEL_MAX_SESSIONS;
 constexpr size_t MAX_SOCKETS = HOTEL_MAX_SOCKETS;  // the most WebSockets open at once on each endpoint
 constexpr int64_t AUTH_TIMEOUT_US = 5 * US_PER_S;  // a new WebSocket must authenticate within this
 
+constexpr int32_t MAX_FAVORITE_ROOMS = 30;  // Arcturus's hotel.rooms.max.favorite
+
 }  // namespace core

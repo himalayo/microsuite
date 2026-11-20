@@ -7,6 +7,8 @@
 #include <string>
 
 #include "core/clock.hpp"
+#include "core/config.hpp"
+#include "hotel/cfh.hpp"
 #include "hotel/codec.hpp"
 #include "hotel/packets.hpp"
 #include "hotel/inventory/effects.hpp"
@@ -148,6 +150,161 @@ class PingComposer : public Composer {
 public:
     PingComposer()
         : Composer(packets::out::PING) {}
+};
+
+// The rest of the login, in the order Arcturus sends it. Values Arcturus reads from its config or database are noted.
+
+class EnableNotificationsComposer : public Composer {
+public:
+    explicit EnableNotificationsComposer(bool enabled = true) : Composer(packets::out::ENABLE_NOTIFICATIONS), enabled_(enabled) {}
+
+protected:
+    void body(Writer& w) const override { w.boolean(enabled_); }  // bubblealerts.enabled
+
+private:
+    bool enabled_;
+};
+
+class UserAchievementScoreComposer : public Composer {
+public:
+    explicit UserAchievementScoreComposer(const User& usr) : Composer(packets::out::USER_ACHIEVEMENT_SCORE), user_(usr) {}
+
+protected:
+    void body(Writer& w) const override { w.i32(user_.achievement_score); }
+
+private:
+    const User& user_;
+};
+
+// Arcturus always sends true. Nitro does not handle it.
+class IsFirstLoginOfDayComposer : public Composer {
+public:
+    explicit IsFirstLoginOfDayComposer(bool first = true) : Composer(packets::out::IS_FIRST_LOGIN_OF_DAY), first_(first) {}
+
+protected:
+    void body(Writer& w) const override { w.boolean(first_); }
+
+private:
+    bool first_;
+};
+
+// [str box colour][str key colour]: no mystery box.
+class MysteryBoxKeysComposer : public Composer {
+public:
+    MysteryBoxKeysComposer() : Composer(packets::out::MYSTERY_BOX_KEYS) {}
+
+protected:
+    void body(Writer& w) const override { w.str("").str(""); }
+};
+
+// Arcturus's fixed values. Nitro reads the first four: seconds left, furni limit, maximum furni limit, seconds left with grace.
+class BuildersClubExpiredComposer : public Composer {
+public:
+    BuildersClubExpiredComposer() : Composer(packets::out::BUILDERS_CLUB_EXPIRED) {}
+
+protected:
+    void body(Writer& w) const override {
+        constexpr int32_t forever = std::numeric_limits<int32_t>::max();
+        w.i32(forever).i32(0).i32(100).i32(forever).i32(0);
+    }
+};
+
+// [int32 n] per category [str name][int32 m] per topic [str name][int32 id][str action]
+class CfhTopicsComposer : public Composer {
+public:
+    CfhTopicsComposer() : Composer(packets::out::CFH_TOPICS) {}
+
+protected:
+    void body(Writer& w) const override {
+        w.i32(int32_t(std::size(cfh::CATEGORIES)));
+        for (const cfh::Category& c : cfh::CATEGORIES) {
+            w.str(c.name).i32(int32_t(c.topics.size()));
+            for (const cfh::Topic& t : c.topics) w.str(t.name).i32(t.id).str(cfh::action_name(t.action));
+        }
+    }
+};
+
+// [int32 limit][int32 n][int32 room id]*n
+class FavoriteRoomsCountComposer : public Composer {
+public:
+    explicit FavoriteRoomsCountComposer(const User& usr) : Composer(packets::out::FAVORITE_ROOMS_COUNT), user_(usr) {}
+
+protected:
+    void body(Writer& w) const override {
+        w.i32(core::MAX_FAVORITE_ROOMS).i32(int32_t(user_.favorite_rooms.size()));
+        for (int32_t id : user_.favorite_rooms) w.i32(id);
+    }
+
+private:
+    const User& user_;
+};
+
+// Per game [int32 id][str name][str background colour][str text colour][str asset url][str support url]. Arcturus writes a
+// third game, slotcar, after a count of 2, so clients never read it; it is left out here. The asset urls are Arcturus's
+// images.gamecenter.* defaults.
+class GameCenterGameListComposer : public Composer {
+public:
+    GameCenterGameListComposer() : Composer(packets::out::GAME_CENTER_GAME_LIST) {}
+
+protected:
+    void body(Writer& w) const override {
+        w.i32(2);
+        w.i32(0).str("snowwar").str("93d4f3").str("").str("c_images/gamecenter_snowwar/").str("");
+        w.i32(3).str("basejump").str("68bbd2").str("").str("c_images/gamecenter_basejump/").str("");
+    }
+};
+
+// [int32 game id][int32 free games left][int32 games played]
+class GameCenterAccountInfoComposer : public Composer {
+public:
+    GameCenterAccountInfoComposer(int32_t game_id, int32_t games_left)
+        : Composer(packets::out::GAME_CENTER_ACCOUNT_INFO), game_id_(game_id), games_left_(games_left) {}
+
+protected:
+    void body(Writer& w) const override { w.i32(game_id_).i32(games_left_).i32(1); }
+
+private:
+    int32_t game_id_;
+    int32_t games_left_;
+};
+
+// Habbo Club status, as Arcturus sends it at login to a user without a subscription: no days left, response type 1 (login),
+// never a member, and VIP set, which Arcturus sends to everyone. Minutes since last modified is 0: there is no history to count from.
+class UserClubComposer : public Composer {
+public:
+    UserClubComposer() : Composer(packets::out::USER_CLUB) {}
+
+protected:
+    void body(Writer& w) const override {
+        w.str("habbo_club");
+        w.i32(0).i32(0).i32(0).i32(1);  // days to period end, member periods, periods subscribed ahead, response type
+        w.boolean(false).boolean(true);  // has ever been member, is VIP
+        w.i32(0).i32(0).i32(0).i32(0);   // past club days, past VIP days, minutes until expiration, minutes since last modified
+    }
+};
+
+// Achievement levels for the badge inventory: [int32 n] per achievement [str name][int32 m] per level [int32 level][int32 progress].
+// Empty: Arcturus builds it from its 1319-row achievements table, which does not fit on the board.
+class InventoryAchievementsComposer : public Composer {
+public:
+    InventoryAchievementsComposer() : Composer(packets::out::INVENTORY_ACHIEVEMENTS) {}
+
+protected:
+    void body(Writer& w) const override { w.i32(0); }
+};
+
+// The navigator's default saved searches. Per search [int32 id][str code][str filter][str localization].
+class NavigatorDefaultSavedSearchesComposer : public Composer {
+public:
+    NavigatorDefaultSavedSearchesComposer() : Composer(packets::out::NAVIGATOR_SAVED_SEARCHES) {}
+
+protected:
+    void body(Writer& w) const override {
+        w.i32(3);
+        w.i32(1).str("official-root").str("").str("");
+        w.i32(2).str("my").str("").str("");
+        w.i32(3).str("favorites").str("").str("");
+    }
 };
 
 class EffectsListAddComposer : public Composer {

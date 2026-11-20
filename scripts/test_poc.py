@@ -125,9 +125,24 @@ PKT_USER_DATA = 2725
 PKT_USER_PERMISSIONS = 411
 PKT_AVAILABILITY_STATUS = 2033
 PKT_PING = 3928
+PKT_ENABLE_NOTIFICATIONS = 3284
+PKT_USER_ACHIEVEMENT_SCORE = 1968
+PKT_IS_FIRST_LOGIN_OF_DAY = 793
+PKT_MYSTERY_BOX_KEYS = 2833
+PKT_BUILDERS_CLUB_EXPIRED = 1452
+PKT_CFH_TOPICS = 325
+PKT_FAVORITE_ROOMS_COUNT = 151
+PKT_GAME_CENTER_GAME_LIST = 222
+PKT_GAME_CENTER_ACCOUNT_INFO = 2893
+PKT_USER_CLUB = 954
+PKT_INVENTORY_ACHIEVEMENTS = 2501
+PKT_NAVIGATOR_SAVED_SEARCHES = 3984
 # After SecureLoginOK, UserHomeRoom and UserEffectsList, in this order. UserClothes, which waits for Redis when the user owns
-# clothing, can land anywhere among them.
-LOGIN_TAIL = [PKT_NEW_USER_IDENTITY, PKT_USER_PERMISSIONS, PKT_AVAILABILITY_STATUS, PKT_PING]
+# clothing, can land anywhere among them. On a user's first login since the server started, NavigatorSavedSearches comes last.
+LOGIN_TAIL = [PKT_NEW_USER_IDENTITY, PKT_USER_PERMISSIONS, PKT_AVAILABILITY_STATUS, PKT_PING, PKT_ENABLE_NOTIFICATIONS,
+              PKT_USER_ACHIEVEMENT_SCORE, PKT_IS_FIRST_LOGIN_OF_DAY, PKT_MYSTERY_BOX_KEYS, PKT_BUILDERS_CLUB_EXPIRED, PKT_CFH_TOPICS,
+              PKT_FAVORITE_ROOMS_COUNT, PKT_GAME_CENTER_GAME_LIST, PKT_GAME_CENTER_ACCOUNT_INFO, PKT_GAME_CENTER_ACCOUNT_INFO,
+              PKT_USER_CLUB, PKT_INVENTORY_ACHIEVEMENTS]
 INT32_MAX = 2**31 - 1
 
 
@@ -145,9 +160,88 @@ def header_of(f):
     return struct.unpack(">H", f[1][4:6])[0] if f is not None and f[0] == 2 and len(f[1]) >= 6 else None
 
 
+def tail_bodies():
+    """The fixed bodies of the LOGIN_TAIL packets, as Arcturus sends them: {header: [body, ...]} in order. UserPermissions and
+    CfhTopics are checked separately."""
+    i = lambda *v: struct.pack(f">{len(v)}i", *v)
+    game = lambda gid, name, bg, url: i(gid) + pstr(name) + pstr(bg) + pstr("") + pstr(url) + pstr("")
+    return {
+        PKT_NEW_USER_IDENTITY: [i(1)],
+        PKT_AVAILABILITY_STATUS: [b"\x01\x00\x01"],  # open, not shutting down, authentic
+        PKT_PING: [b""],
+        PKT_ENABLE_NOTIFICATIONS: [b"\x01"],
+        PKT_USER_ACHIEVEMENT_SCORE: [i(0)],
+        PKT_IS_FIRST_LOGIN_OF_DAY: [b"\x01"],
+        PKT_MYSTERY_BOX_KEYS: [pstr("") + pstr("")],
+        PKT_BUILDERS_CLUB_EXPIRED: [i(INT32_MAX, 0, 100, INT32_MAX, 0)],
+        PKT_FAVORITE_ROOMS_COUNT: [i(30, 0)],  # the limit, and no favourites
+        PKT_GAME_CENTER_GAME_LIST: [i(2) + game(0, "snowwar", "93d4f3", "c_images/gamecenter_snowwar/")
+                                    + game(3, "basejump", "68bbd2", "c_images/gamecenter_basejump/")],
+        PKT_GAME_CENTER_ACCOUNT_INFO: [i(3, 100, 1), i(0, 100, 1)],
+        PKT_USER_CLUB: [pstr("habbo_club") + i(0, 0, 0, 1) + b"\x00\x01" + i(0, 0, 0, 0)],
+        PKT_INVENTORY_ACHIEVEMENTS: [i(0)],
+    }
+
+
+def cfh_topics(f):
+    """CfhTopics (325) as [(category, [(topic, id, action), ...]), ...], or None. CfhTopicsInitMessageParser's order."""
+    if header_of(f) != PKT_CFH_TOPICS:
+        return None
+    b, pos = f[1], 6
+
+    def take(fmt):
+        nonlocal pos
+        v = struct.unpack_from(fmt, b, pos)[0]
+        pos += struct.calcsize(fmt)
+        return v
+
+    def text():
+        nonlocal pos
+        n = take(">H")
+        v = b[pos:pos + n].decode()
+        pos += n
+        return v
+
+    try:
+        out = []
+        for _ in range(take(">i")):
+            name = text()
+            out.append((name, [(text(), take(">i"), text()) for _ in range(take(">i"))]))
+    except struct.error:
+        return None
+    return out if pos == len(b) else None
+
+
+def login_tail_ok(frames):
+    """The LOGIN_TAIL packets among frames: fixed bodies exactly as Arcturus sends them, UserPermissions well-formed, and the 6
+    call-for-help categories with 32 topics"""
+    expected = tail_bodies()
+    for f in frames:
+        h = header_of(f)
+        if h in expected:
+            if not expected[h] or f != (2, packet(h, expected[h].pop(0))):
+                return False
+        elif h == PKT_USER_PERMISSIONS:
+            if user_permissions(f) is None:
+                return False
+        elif h == PKT_CFH_TOPICS:
+            cfh = cfh_topics(f)
+            if cfh is None or len(cfh) != 6 or sum(len(t) for _, t in cfh) != 32 or cfh[0][1][0] != ("cyber.sextalk", 1, "auto_ignore"):
+                return False
+    return all(not left for left in expected.values())
+
+
+def saved_searches_ok(f):
+    """The navigator's three default searches"""
+    i = lambda v: struct.pack(">i", v)
+    return f == (2, packet(PKT_NAVIGATOR_SAVED_SEARCHES, i(3) + b"".join(
+        i(n) + pstr(code) + pstr("") + pstr("") for n, code in ((1, "official-root"), (2, "my"), (3, "favorites")))))
+
+
 def read_login(h):
-    """The packets a login sends, as {header: frame}, or None when they are not all there, or out of order. SecureLoginOK,
-    UserHomeRoom and UserEffectsList come first, then LOGIN_TAIL in order, with UserClothes anywhere after the first three."""
+    """The packets a login sends, as {header: frame} plus "frames", all of them in order; None when they are not all there, or out
+    of order. SecureLoginOK, UserHomeRoom and UserEffectsList come first, then LOGIN_TAIL in order, with UserClothes anywhere after
+    the first three. Not the navigator's saved searches, which only a user's first login since the server started gets."""
     frames = []
     for _ in range(4 + len(LOGIN_TAIL)):
         f = h.raw()
@@ -158,17 +252,16 @@ def read_login(h):
     if order[:3] != [PKT_SECURE_LOGIN_OK, PKT_USER_HOME_ROOM, PKT_USER_EFFECTS_LIST] or \
             order[3:].count(PKT_USER_CLOTHES) != 1 or [x for x in order[3:] if x != PKT_USER_CLOTHES] != LOGIN_TAIL:
         return None
-    return dict(zip(order, frames))
+    out = dict(zip(reversed(order), reversed(frames)))  # the first of each header
+    out["frames"] = frames
+    return out
 
 
 def login_ok(lp):
     """Each login packet well-formed"""
     return (lp is not None and lp[PKT_SECURE_LOGIN_OK] == (2, packet(PKT_SECURE_LOGIN_OK)) and is_home_room(lp[PKT_USER_HOME_ROOM])
             and is_effects_list(lp[PKT_USER_EFFECTS_LIST]) and is_user_clothes(lp[PKT_USER_CLOTHES])
-            and lp[PKT_NEW_USER_IDENTITY] == (2, packet(PKT_NEW_USER_IDENTITY, struct.pack(">i", 1)))
-            and user_permissions(lp[PKT_USER_PERMISSIONS]) is not None
-            and lp[PKT_AVAILABILITY_STATUS] == (2, packet(PKT_AVAILABILITY_STATUS, b"\x01\x00\x01"))
-            and lp[PKT_PING] == (2, packet(PKT_PING)))
+            and login_tail_ok(lp["frames"]))
 
 
 def user_permissions(f):
@@ -455,16 +548,24 @@ check("  then UserHomeRoom with its two int32s", is_home_room(f), f)
 f = h.raw()
 check("  then UserEffectsList", is_effects_list(f), f)
 rest = [h.raw() for _ in range(1 + len(LOGIN_TAIL))]
-by_header = {header_of(f): f for f in rest}
-check("  then NewUserIdentity(1), UserPermissions, AvailabilityStatus and Ping in order, with UserClothes among them",
+by_header = {}
+for f in rest:
+    by_header.setdefault(header_of(f), f)
+check(f"  then the {len(LOGIN_TAIL)} packets from NewUserIdentity to InventoryAchievements in order, with UserClothes among them",
       [header_of(f) for f in rest if header_of(f) != PKT_USER_CLOTHES] == LOGIN_TAIL
-      and is_user_clothes(by_header.get(PKT_USER_CLOTHES))
-      and by_header[PKT_NEW_USER_IDENTITY] == (2, packet(PKT_NEW_USER_IDENTITY, struct.pack(">i", 1))), rest)
+      and is_user_clothes(by_header.get(PKT_USER_CLOTHES)), [header_of(f) for f in rest])
+check("  each with Arcturus's body, as Nitro parses it", login_tail_ok(rest), rest)
 perms = user_permissions(by_header.get(PKT_USER_PERMISSIONS))
 check("  UserPermissions: no club, a Member (security level 1), not an ambassador", perms == (0, 1, False), perms)
-check("  AvailabilityStatus: open, not shutting down, authentic",
-      by_header.get(PKT_AVAILABILITY_STATUS) == (2, packet(PKT_AVAILABILITY_STATUS, b"\x01\x00\x01")), by_header.get(PKT_AVAILABILITY_STATUS))
-check("  Ping, with no body", by_header.get(PKT_PING) == (2, packet(PKT_PING)), by_header.get(PKT_PING))
+cfh = cfh_topics(by_header.get(PKT_CFH_TOPICS))
+check("  CfhTopics: the 6 categories of base_database.sql, 32 topics",
+      cfh is not None and [c for c, _ in cfh] == ["cyber", "scamming", "badwords", "badbehavior", "account", "hacking"]
+      and sum(len(t) for _, t in cfh) == 32, cfh)
+try:
+    f = h.raw(1.5)  # only on the user's first login since the server started
+    check("  then NavigatorSavedSearches: the three defaults (first login since the server started)", saved_searches_ok(f), f)
+except TimeoutError:
+    pass
 h.frame(2, packet(PKT_USER_DATA_REQUEST))
 f = h.raw()
 ud = user_data(f)
