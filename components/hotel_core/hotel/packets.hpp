@@ -21,6 +21,8 @@ constexpr uint16_t USER_CLOTHES = 1450;
 constexpr uint16_t NEW_USER_IDENTITY = 3738;
 constexpr uint16_t USER_DATA = 2725;
 constexpr uint16_t USER_PERMISSIONS = 411;
+constexpr uint16_t AVAILABILITY_STATUS_MESSAGE = 2033;
+constexpr uint16_t PING = 3928;
 }  // namespace out
 
 }  // namespace hotel::packets

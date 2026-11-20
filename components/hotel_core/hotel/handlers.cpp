@@ -35,6 +35,8 @@ bool on_secure_login(Connection& c, Reader& r) {
     send_user_clothes(*usr);  // after a Redis round trip, unless the user owns no clothing
     send(c, NewUserIdentityComposer{});
     send(c, UserPermissionsComposer{*usr});
+    send(c, AvailabilityStatusMessageComposer{});
+    send(c, PingComposer{});
     return true;
 }
 

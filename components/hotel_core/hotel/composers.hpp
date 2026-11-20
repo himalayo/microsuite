@@ -128,6 +128,28 @@ private:
     const User& user_;
 };
 
+class AvailabilityStatusMessageComposer : public Composer {
+public:
+    AvailabilityStatusMessageComposer()
+        : Composer(packets::out::AVAILABILITY_STATUS_MESSAGE) {}
+    AvailabilityStatusMessageComposer(bool is_open, bool is_shutting_down, bool is_authentic_habbo)
+        : Composer(packets::out::AVAILABILITY_STATUS_MESSAGE), is_open_(is_open), is_shutting_down_(is_shutting_down), is_authentic_habbo_(is_authentic_habbo) {}
+protected:
+    void body(Writer& w) const override {
+        w.boolean(is_open_).boolean(is_shutting_down_).boolean(is_authentic_habbo_);
+    }
+private:
+    bool is_open_ = true;
+    bool is_shutting_down_ = false;
+    bool is_authentic_habbo_ = true;
+};
+
+class PingComposer : public Composer {
+public:
+    PingComposer()
+        : Composer(packets::out::PING) {}
+};
+
 class EffectsListAddComposer : public Composer {
 public:
     EffectsListAddComposer(int32_t effect_id, int32_t duration)

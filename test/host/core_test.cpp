@@ -90,7 +90,8 @@ void end(std::initializer_list<int> conns) {
 
 const std::vector<uint16_t> LOGIN_PACKETS = {hotel::packets::out::SECURE_LOGIN_OK, hotel::packets::out::USER_HOME_ROOM,
                                              hotel::packets::out::USER_EFFECTS_LIST, hotel::packets::out::USER_CLOTHES,
-                                             hotel::packets::out::NEW_USER_IDENTITY, hotel::packets::out::USER_PERMISSIONS};
+                                             hotel::packets::out::NEW_USER_IDENTITY, hotel::packets::out::USER_PERMISSIONS,
+                                             hotel::packets::out::AVAILABILITY_STATUS_MESSAGE, hotel::packets::out::PING};
 
 std::vector<uint8_t> request_packet(uint16_t header) {
     return {0, 0, 0, 2, uint8_t(header >> 8), uint8_t(header)};
@@ -261,7 +262,8 @@ void owned_clothing_needs_redis() {
     fake::run_posted();
     const std::vector<uint16_t> without_clothes = {hotel::packets::out::SECURE_LOGIN_OK, hotel::packets::out::USER_HOME_ROOM,
                                                    hotel::packets::out::USER_EFFECTS_LIST, hotel::packets::out::NEW_USER_IDENTITY,
-                                                   hotel::packets::out::USER_PERMISSIONS};
+                                                   hotel::packets::out::USER_PERMISSIONS,
+                                                   hotel::packets::out::AVAILABILITY_STATUS_MESSAGE, hotel::packets::out::PING};
     CHECK(headers_sent_to(22) == without_clothes);
     end({21, 22});
 }
@@ -353,6 +355,26 @@ Permissions permissions_sent_to(int conn) {
     return {-1, -1, false};
 }
 
+void availability_and_ping() {
+    begin();
+    CHECK(login(30, token_for("alice")));
+    fake::run_posted();
+    int seen = 0;
+    for (const fake::Sent& sent : fake::sent) {
+        BodyReader r{sent.bytes};
+        if (header_of(sent) == hotel::packets::out::AVAILABILITY_STATUS_MESSAGE) {
+            // open, not shutting down, authentic: what Arcturus sends at login
+            CHECK(r.boolean() == true && r.boolean() == false && r.boolean() == true && r.at_end());
+            seen++;
+        } else if (header_of(sent) == hotel::packets::out::PING) {
+            CHECK(r.at_end());  // no body
+            seen++;
+        }
+    }
+    CHECK(seen == 2);
+    end({30});
+}
+
 void new_user_is_a_member() {
     begin();
     CHECK(login(28, token_for("alice")));
@@ -418,6 +440,7 @@ int main() {
         {"user_data_request_before_login_is_ignored", user_data_request_before_login_is_ignored},
         {"user_data_request_sends_user_data", user_data_request_sends_user_data},
         {"user_ids_differ", user_ids_differ},
+        {"availability_and_ping", availability_and_ping},
         {"new_user_is_a_member", new_user_is_a_member},
         {"permissions_follow_the_rank", permissions_follow_the_rank},
         {"rank_table", rank_table},
