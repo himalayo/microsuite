@@ -8,8 +8,10 @@ CORE_DIR="$ROOT/components/hotel_core"
 CORE_SOURCES=$(ls "$CORE_DIR"/core/*.cpp "$CORE_DIR"/hotel/*.cpp "$CORE_DIR"/hotel/inventory/*.cpp)
 OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
+count=0
 for t in "$ROOT"/test/host/*_test.cpp; do
     name=$(basename "$t" .cpp)
+    count=$((count + 1))
     extra=""
     if head -1 "$t" | grep -q "^// host_test: link hotel_core"; then extra=$CORE_SOURCES; fi
     # shellcheck disable=SC2086
@@ -18,3 +20,4 @@ for t in "$ROOT"/test/host/*_test.cpp; do
     echo "== $name"
     "$OUT/$name"
 done
+echo "== all $count host tests built and passed"  # set -e: a test that fails to build or run stops the script before this line

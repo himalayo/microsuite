@@ -1,7 +1,7 @@
 // Host tests for UserEffectComponent and UserEffectsListComposer. Run with scripts/host_test.sh.
 //
 // effects.cpp is not linked: notify() is defined below so the tests can see what the client would be told, and choose whether the
-// user is online. User is only forward-declared by effects.hpp, so an empty one stands in for the real users.hpp.
+// user is online.
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
@@ -10,10 +10,6 @@
 #include "fake_platform.hpp"
 #include "hotel/composers.hpp"
 #include "hotel/inventory/effects.hpp"
-
-namespace hotel {
-struct User {};
-}  // namespace hotel
 
 using hotel::inventory::UserEffect;
 using hotel::inventory::UserEffectComponent;
