@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <limits>
 #include <span>
+#include <string>
 
 #include "core/clock.hpp"
 #include "hotel/codec.hpp"
@@ -70,6 +71,23 @@ protected:
     }
 private:
     std::span<const inventory::UserEffect> effects_;
+};
+
+// The figure sets the user may wear, and the names of the clothing they came from.
+class UserClothesComposer : public Composer {
+public:
+    UserClothesComposer(std::span<const int32_t> set_ids, std::span<const std::string> names)
+        : Composer(packets::out::USER_CLOTHES), set_ids_(set_ids), names_(names) {}
+protected:
+    void body(Writer& w) const override {
+        w.i32(int32_t(set_ids_.size()));
+        for (int32_t id : set_ids_) w.i32(id);
+        w.i32(int32_t(names_.size()));
+        for (const std::string& name : names_) w.str(name);
+    }
+private:
+    std::span<const int32_t> set_ids_;
+    std::span<const std::string> names_;
 };
 
 class EffectsListAddComposer : public Composer {

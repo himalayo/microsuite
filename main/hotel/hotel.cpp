@@ -1,7 +1,8 @@
 #include "hotel/hotel.hpp"
 
-#include <array>
+#include <cstdlib>
 #include <memory>
+#include <new>
 #include <span>
 #include <vector>
 
@@ -9,6 +10,7 @@
 #include "core/server.hpp"
 #include "core/sessions.hpp"
 #include "esp_http_server.h"
+#include "esp_log.h"
 #include "hotel/codec.hpp"
 #include "hotel/composers.hpp"
 #include "hotel/handlers.hpp"
@@ -17,7 +19,12 @@ namespace hotel {
 
 namespace {
 
-constexpr size_t MAX_PACKET = 512;
+const char* TAG = "hotel";
+
+constexpr size_t MAX_IN_PACKET = 512;  // clients only send small packets; this buffer is static RAM
+// Outgoing packets are allocated at their exact size, so this is only a ceiling. The real limit is the largest free block of heap
+// (see the /ws tick's largest_block), which a packet needs while it waits in the queue.
+constexpr size_t MAX_OUT_PACKET = 32 * 1024;
 
 core::ClientTable<Connection> g_clients;
 uint32_t g_next_serial = 0;
@@ -40,7 +47,10 @@ void on_session_end(uint32_t id, const char*) {
 struct Outgoing {
     int fd;
     uint32_t serial;
-    std::vector<uint8_t> bytes;
+    size_t size;
+    uint8_t* bytes;  // malloc'd: C++ exceptions are off, so a failed new would abort, where malloc returns nullptr
+
+    ~Outgoing() { std::free(bytes); }
 };
 
 // Runs on the server task. The connection may have closed, and its fd been reused, since the packet was queued.
@@ -51,8 +61,8 @@ void send_queued(void* arg) {
     httpd_ws_frame_t frame{};
     frame.final = true;
     frame.type = HTTPD_WS_TYPE_BINARY;
-    frame.payload = out->bytes.data();
-    frame.len = out->bytes.size();
+    frame.payload = out->bytes;
+    frame.len = out->size;
     if (httpd_ws_send_frame_async(core::g_server, c->fd, &frame) != ESP_OK)
         disconnect(*c);
     else
@@ -74,13 +84,13 @@ esp_err_t handler(httpd_req_t* req) {
     httpd_ws_frame_t frame{};
     esp_err_t err = httpd_ws_recv_frame(req, &frame, 0);  // length and type only
     if (err != ESP_OK) return err;
-    if (frame.type != HTTPD_WS_TYPE_BINARY || !frame.final || frame.len == 0 || frame.len > MAX_PACKET) {
+    if (frame.type != HTTPD_WS_TYPE_BINARY || !frame.final || frame.len == 0 || frame.len > MAX_IN_PACKET) {
         core::ws_discard_payload(req, frame);
         return ESP_FAIL;  // closes the connection
     }
-    static uint8_t buf[MAX_PACKET];  // only the server task uses it
+    static uint8_t buf[MAX_IN_PACKET];  // only the server task uses it
     frame.payload = buf;
-    err = httpd_ws_recv_frame(req, &frame, MAX_PACKET);
+    err = httpd_ws_recv_frame(req, &frame, MAX_IN_PACKET);
     if (err != ESP_OK) return err;
 
     Reader r{std::span<const uint8_t>(buf, frame.len)};
@@ -93,11 +103,22 @@ esp_err_t handler(httpd_req_t* req) {
 }  // namespace
 
 bool send(Connection& c, const Composer& packet) {
-    // Serialized now, while the real composer exists: copying a Composer would slice off its body().
-    std::array<uint8_t, MAX_PACKET> buf;
-    Writer w{buf};
-    if (!packet.compose(w)) return false;
-    auto out = std::make_unique<Outgoing>(c.fd, c.serial, std::vector<uint8_t>(buf.begin(), buf.begin() + w.size()));
+    // Serialized now, while the real composer exists: copying a Composer would slice off its body(). Measured first, so the buffer
+    // is exactly the packet's size.
+    Writer m = Writer::measuring();
+    if (!packet.compose(m)) return false;
+    const size_t size = m.size();
+    if (size > MAX_OUT_PACKET) {
+        ESP_LOGW(TAG, "packet of %u bytes is over the %u byte limit", unsigned(size), unsigned(MAX_OUT_PACKET));
+        return false;
+    }
+    std::unique_ptr<Outgoing> out{new (std::nothrow) Outgoing{c.fd, c.serial, size, static_cast<uint8_t*>(std::malloc(size))}};
+    if (!out || !out->bytes) {
+        ESP_LOGW(TAG, "no memory for a packet of %u bytes", unsigned(size));
+        return false;
+    }
+    Writer w{std::span<uint8_t>(out->bytes, size)};
+    if (!packet.compose(w) || w.size() != size) return false;
     if (httpd_queue_work(core::g_server, send_queued, out.get()) != ESP_OK) return false;
     out.release();  // send_queued owns it now
     return true;

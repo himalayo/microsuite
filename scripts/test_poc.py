@@ -79,6 +79,8 @@ class WS:
             n = b & 127
             if n == 126:
                 n = struct.unpack(">H", self.exact(2))[0]
+            elif n == 127:
+                n = struct.unpack(">Q", self.exact(8))[0]
             payload = self.exact(n)
             return None if a & 15 == 8 else (a & 15, payload)
         except (ConnectionError, OSError) as e:
@@ -114,6 +116,7 @@ PKT_SECURE_LOGIN_OK = 2419
 PKT_USER_HOME_ROOM = 2875
 PKT_USER_EFFECTS_LIST = 340
 PKT_EFFECTS_LIST_ADD = 2867
+PKT_USER_CLOTHES = 1450
 INT32_MAX = 2**31 - 1
 
 
@@ -156,15 +159,41 @@ def is_effects_list(f):
     return effects_list(f) is not None
 
 
+def user_clothes(f):
+    """UserClothes as (set ids, names), or None when f is not one. [int32 n][int32 set id]*n [int32 m][string name]*m"""
+    if f is None or f[0] != 2 or len(f[1]) < 10:
+        return None
+    b = f[1]
+    length, header, n = struct.unpack(">iHi", b[:10])
+    if header != PKT_USER_CLOTHES or length != len(b) - 4 or n < 0 or len(b) < 14 + 4 * n:
+        return None
+    sets = list(struct.unpack(f">{n}i", b[10:10 + 4 * n]))
+    pos = 10 + 4 * n
+    (m,), pos = struct.unpack(">i", b[pos:pos + 4]), pos + 4
+    names = []
+    for _ in range(m):
+        if pos + 2 > len(b):
+            return None
+        (k,), pos = struct.unpack(">H", b[pos:pos + 2]), pos + 2
+        names.append(b[pos:pos + k].decode())
+        pos += k
+    return (sets, names) if pos == len(b) else None
+
+
+def is_user_clothes(f):
+    """A well-formed UserClothes. Not necessarily empty: RCON tests on an earlier run may have given clothing. Clothing owned means
+    the board asked Redis, so this needs Redis running and loaded (scripts/redis.sh, scripts/load_clothing.py)."""
+    return user_clothes(f) is not None
+
+
 def effects_list_add(effect, duration):
     """EffectsListAdd: [int32 effect][int32 type][int32 duration][bool permanent]"""
     return (2, packet(PKT_EFFECTS_LIST_ADD, struct.pack(">iii?", effect, 0, duration if duration > 0 else INT32_MAX, duration <= 0)))
 
 
 class Rcon:
-    """The board's serial port, raw 8N1 at 115200. Plain termios: reading through pyserial 3.5 here returned the last received chunk
-    over and over. Opening the port sets DTR and RTS together, which does not reset the board, and with HUPCL off closing it leaves
-    them alone."""
+    """The board's serial port, raw 8N1 at 115200. Opening the port sets DTR and RTS together, which does not reset the board, and
+    with HUPCL off closing it leaves them alone."""
 
     def __init__(self, port):
         self.fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
@@ -197,13 +226,17 @@ def rcon_raw(s, line, timeout=5):
     """Sends one line; the reply, skipping log lines, or None"""
     s.write(line + b"\n")
     deadline = time.time() + timeout
+    s.skipped = []  # the other lines read meanwhile, shown when a check fails
     while (got := s.readline(deadline)) is not None:
-        # Usually at the start of the line, but Wi-Fi driver messages are printed by the ROM, past the lock that keeps printf lines
-        # whole, so a reply can land after part of one.
-        at = got.find("RCON {")
+        s.skipped.append(got)
+        # Usually the whole line. But Wi-Fi driver messages are printed by the ROM, past the lock that keeps printf lines whole, so
+        # a reply can land after part of one. And on the computer this was written on, the serial port sometimes delivers stale bytes
+        # over and over (a USB-serial problem on that host, seen a few seconds after flashing), mangling the start of the line into
+        # "dCON {" or "RRRRCCCCON {". The JSON after it has always been intact.
+        at = got.find("CON {")
         if at >= 0:
             try:
-                return json.loads(got[at + 5:])
+                return json.loads(got[at + 4:])
             except ValueError:
                 pass  # split by another message: keep looking until the deadline
     return None
@@ -320,6 +353,8 @@ f = h.raw()
 check("  then UserHomeRoom with its two int32s", is_home_room(f), f)
 f = h.raw()
 check("  then UserEffectsList", is_effects_list(f), f)
+f = h.raw()
+check("  then UserClothes", is_user_clothes(f), f)
 w, m = authed_ws(ht)
 check("same token also works on /ws", m and m.get("type") == "auth_ok", m)
 w.send({"type": "broadcast", "data": "json only"})
@@ -330,11 +365,11 @@ check("hotel gets no ticks or broadcasts", nothing_arrives(h, 1))
 h.frame(2, packet(9999, b"\x01\x02"))
 check("unknown hotel packet is ignored, connection stays open", nothing_arrives(h, 1.5))
 h2, f = hotel_login(ht)
-check("second hotel login for the same user succeeds", f == (2, packet(PKT_SECURE_LOGIN_OK)) and is_home_room(h2.raw()) and is_effects_list(h2.raw()), f)
+check("second hotel login for the same user succeeds", f == (2, packet(PKT_SECURE_LOGIN_OK)) and is_home_room(h2.raw()) and is_effects_list(h2.raw()) and is_user_clothes(h2.raw()), f)
 check("  and closes the first one", h.raw() is None)
 check("  while the new one stays open", nothing_arrives(h2, 1.5))
 h3, f = hotel_login(ht)
-check("a third login replaces the second", f == (2, packet(PKT_SECURE_LOGIN_OK)) and is_home_room(h3.raw()) and is_effects_list(h3.raw()) and h2.raw() is None, f)
+check("a third login replaces the second", f == (2, packet(PKT_SECURE_LOGIN_OK)) and is_home_room(h3.raw()) and is_effects_list(h3.raw()) and is_user_clothes(h3.raw()) and h2.raw() is None, f)
 api("POST", "/api/logout", token=ht)
 check("logout closes the /ws client", (w.recv() or {}).get("type") == "session_ended" and w.closed())
 check("logout closes the hotel client without a message", h3.raw() is None)
@@ -371,17 +406,33 @@ if len(sys.argv) > 2:  # RCON on the serial port
     s = Rcon(sys.argv[2])
     ht = login(60)
     h, f = hotel_login(ht)
-    check("rcon: hotel login", f == (2, packet(PKT_SECURE_LOGIN_OK)) and is_home_room(h.raw()) and is_effects_list(h.raw()), f)
+    check("rcon: hotel login", f == (2, packet(PKT_SECURE_LOGIN_OK)) and is_home_room(h.raw()) and is_effects_list(h.raw())
+          and is_user_clothes(h.raw()), f)
     r = rcon(s, "giveeffect", {"username": USER, "effect_id": 7, "duration": 3600})
-    check("rcon giveeffect succeeds", r == {"status": 0, "message": ""}, r)
+    check("rcon giveeffect succeeds", r == {"status": 0, "message": ""}, (r, s.skipped[-6:]))
     f = h.raw()
     check("  and the client gets EffectsListAdd", f == effects_list_add(7, 3600), f)
     r = rcon(s, "giveeffect", {"username": USER, "effect_id": 8, "duration": 0})
     f = h.raw()
     check("rcon giveeffect with duration 0 is permanent", r == {"status": 0, "message": ""} and f == effects_list_add(8, 0), (r, f))
+    # catalog_clothing 1 is clothing_squid, figure set 3356, in base_database.sql
+    r = rcon(s, "giveclothing", {"username": USER, "clothing_id": 1})
+    if r == {"status": 0, "message": ""}:  # first run since the board booted
+        clothes = user_clothes(h.raw())
+        check("rcon giveclothing sends UserClothes with its definition from Redis",
+              clothes is not None and 3356 in clothes[0] and "clothing_squid" in clothes[1], clothes)
+    else:
+        check("rcon giveclothing succeeds (or the user has it from an earlier run)", r == {"status": 1, "message": "already owned"}, r)
+    r = rcon(s, "giveclothing", {"username": USER, "clothing_id": 1})
+    check("rcon giveclothing again gives 'already owned'", r == {"status": 1, "message": "already owned"}, r)
+    r = rcon(s, "giveclothing", {"username": USER})
+    check("rcon giveclothing without clothing_id gives status 1", r == {"status": 1, "message": "clothing_id required"}, r)
     h2, f = hotel_login(ht)
     h2.raw()  # UserHomeRoom
     effs = effects_list(h2.raw())
+    clothes = user_clothes(h2.raw())
+    check("next login's UserClothes has the clothing", clothes is not None and 3356 in clothes[0] and "clothing_squid" in clothes[1],
+          clothes)
     e7 = (effs or {}).get(7)
     check("next login lists the timed effect, none in use", e7 is not None and e7[:2] == (0, 3600) and e7[2] >= 1 and e7[3:] == (0, False), effs)
     check("  and the permanent one", (effs or {}).get(8) == (0, INT32_MAX, 0, 0, True), effs)
@@ -402,6 +453,20 @@ if len(sys.argv) > 2:  # RCON on the serial port
     time.sleep(1)  # the user goes offline once the server has closed the socket
     r = rcon(s, "giveeffect", {"username": USER, "effect_id": 7})
     check("rcon giveeffect to an offline user stores it", r == {"status": 0, "message": "user offline; effect stored"}, r)
+    # Packets over the old 512-byte limit: give the offline user the first 150 catalog_clothing ids (some ids have no row, and are
+    # left out of UserClothes), then log in.
+    replies = [rcon(s, "giveclothing", {"username": USER, "clothing_id": i}) for i in range(1, 151)]
+    check("rcon giveclothing x150 to the offline user", all(r and (r["status"] == 0 or r["message"] == "already owned") for r in replies),
+          [r for r in replies if not r or (r["status"] != 0 and r["message"] != "already owned")][:3])
+    ht = login(60)
+    h, f = hotel_login(ht)
+    h.raw()  # UserHomeRoom
+    h.raw()  # UserEffectsList
+    f = h.raw()
+    clothes = user_clothes(f)
+    check("UserClothes for 150 items arrives in one packet over 512 bytes",
+          clothes is not None and len(clothes[1]) >= 100 and len(f[1]) > 2048, (len(f[1]) if f else f, clothes and len(clothes[1])))
+    api("POST", "/api/logout", token=ht)
     s.close()
 
 status, _, _ = api("GET", "/api/health")

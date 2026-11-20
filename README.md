@@ -28,7 +28,7 @@ Text frames of JSON, 512 bytes at most. The first message must authenticate, wit
 | client to server | `{"type":"auth","token":"..."}`, answered by `{"type":"auth_ok","user":"...","expires_in":n}` |
 | client to server | `{"type":"echo","data":"..."}`, answered by the same message |
 | client to server | `{"type":"broadcast","data":"..."}`, sent to every authenticated client with `from` and `user` added |
-| server to client | `{"type":"tick","uptime_s":n,"clients":n,"free_heap":n}` every 5 s |
+| server to client | `{"type":"tick","uptime_s":n,"clients":n,"free_heap":n,"min_free_heap":n,"largest_block":n}` every 5 s; `largest_block` bounds the biggest packet that can be sent |
 | server to client | `{"type":"session_ended","reason":"logout"}` or `"expired"`, then the connection closes |
 | server to client | `{"type":"error","error":"..."}` |
 
@@ -36,7 +36,8 @@ Text frames of JSON, 512 bytes at most. The first message must authenticate, wit
 
 ## Binary WebSocket: `ws://BOARD_IP/hotel`
 
-One packet per binary frame, big-endian: `[int32 length of the rest][int16 header][body]`. Strings are `[int16 length][UTF-8]`.
+One packet per binary frame, big-endian: `[int32 length of the rest][int16 header][body]`. Packets from the client are at most
+512 bytes; packets to it at most 32 KB, allocated at their exact size. Strings are `[int16 length][UTF-8]`.
 The first packet must be `SECURE_LOGIN` (2419) with the token from `POST /api/login` as a string, within 5 seconds; the server answers
 `SECURE_LOGIN_OK`. A bad ticket, a malformed packet, or a text frame closes the connection without a message. Unknown packets are ignored.
 
@@ -56,8 +57,34 @@ into a line, so look for `RCON {` anywhere in it.
 | key | data | Effect |
 |---|---|---|
 | `giveeffect` | `user_id` or `username`, `effect_id`, `duration` (seconds, optional, default 86400; 0 or less is permanent) | one more of the effect, as if bought; an online user gets `EffectsListAdd` |
+| `giveclothing` | `user_id` or `username`, `clothing_id` (a `catalog_clothing` id) | adds it to the user's wardrobe (status 1 `already owned` if they have it); an online user gets `UserClothes` |
 
 A user exists once they have logged in on `/hotel`. There is no authentication: anyone with the USB cable controls every user.
+
+## Redis: data from outside the board
+
+Data the board does not own, so far the clothing definitions (`catalog_clothing`), comes from a Redis on this computer. A script
+loads it there from a MySQL dump; the board only reads it.
+
+    python3 scripts/setup_secrets.py --redis 192.168.1.10     # this computer's address on the board's network; port 6380, new password
+    scripts/redis.sh                                          # (re)starts Redis in docker with that password
+    python3 scripts/load_clothing.py path/to/base_database.sql
+    scripts/build.sh && scripts/flash.sh /dev/ttyUSB0          # the board needs the new secrets.h
+
+`load_clothing.py` replaces everything in one transaction, so run it again whenever the database changes; the board needs no
+rebuild for that. `scripts/redis.sh` starts an empty Redis, so load again after it.
+
+| Key | Type | Contents |
+|---|---|---|
+| `clothing:<id>` | hash | `name`, `setid` (figure set ids, comma-separated, as in the database) |
+| `clothing:by_name` | hash | name to id |
+
+The board talks to Redis from its own task (`core/redis`), so a slow or missing Redis never stalls the server. Login sends
+`UserClothes` after one Redis round trip, unless the user owns no clothing; when Redis cannot be reached it is left out (logged).
+Without `REDIS_HOST` in `secrets.h`, every query fails straight away.
+
+Redis listens on every interface of this computer, so the board can reach it: anyone on the network with the password can use it,
+and the traffic (password included) is not encrypted, as with the rest of this PoC.
 
 ## Activity LED
 
@@ -76,6 +103,8 @@ ESP32 DevKit clones. For a board without an LED there, set `CONFIG_ACTIVITY_LED_
 | `main/hotel/` | `/hotel`: `hotel.cpp` framing and connections, `codec.hpp` reader and writer, `packets.hpp` header IDs, `composers.hpp` outgoing packets, `handlers.cpp` incoming packets |
 | `main/web/` | the test page |
 | `main/rcon/` | RCON on the serial port |
+| `main/core/redis.*`, `resp.hpp` | the Redis client and its protocol |
+| `main/hotel/clothing.*` | clothing definitions from Redis, and sending `UserClothes` |
 
 A protocol module registers its own endpoint in `start()`, keeps its own `core::ClientTable`, and hears about ended sessions through
 `core::g_sessions.add_end_listener`. To add a `/hotel` packet: its ID in `packets.hpp`, a composer in `composers.hpp` for a reply, and
@@ -86,6 +115,7 @@ a `case` in `handlers.cpp`.
 Needs Docker (image `espressif/idf:v5.5.1`) and `pip install esptool`.
 
     python3 scripts/setup_secrets.py         # Wi-Fi details, and a generated API password, in main/secrets.h
+    # then Redis, as in "Redis: data from outside the board" above
     scripts/build.sh
     scripts/flash.sh /dev/ttyUSB0            # erases the whole board first
     python3 scripts/test_poc.py BOARD_IP [/dev/ttyUSB0]   # with the serial port, RCON is tested too

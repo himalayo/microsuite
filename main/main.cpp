@@ -7,6 +7,8 @@
 //   web/     /                 test page
 //   rcon/    USB serial port   JSON admin commands, one per line
 //
+// Data from outside the board (clothing definitions so far) comes from Redis, through core/redis on its own task.
+//
 // Every piece of session and client state is touched only from the HTTP server's task: URI handlers, the close callback, and the
 // housekeeping work queued with httpd_queue_work all run there, so no locks are needed.
 //
@@ -18,6 +20,7 @@
 #include "core/clock.hpp"
 #include "core/config.hpp"
 #include "core/led.hpp"
+#include "core/redis.hpp"
 #include "core/server.hpp"
 #include "core/sessions.hpp"
 #include "esp_event.h"
@@ -117,6 +120,7 @@ extern "C" void app_main(void) {
     }
     ESP_ERROR_CHECK(err);
     core::led_start();
+    core::redis::start();
     rcon::start();
     start_wifi();
 }

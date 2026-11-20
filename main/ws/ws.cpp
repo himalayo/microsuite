@@ -8,6 +8,7 @@
 #include "core/server.hpp"
 #include "core/sessions.hpp"
 #include "esp_http_server.h"
+#include "esp_heap_caps.h"
 #include "esp_system.h"
 
 namespace ws {
@@ -154,6 +155,8 @@ void housekeeping(int64_t now_us) {
         cJSON_AddNumberToObject(m, "uptime_s", static_cast<double>(now_us / core::US_PER_S));
         cJSON_AddNumberToObject(m, "clients", g_clients.authed_count());
         cJSON_AddNumberToObject(m, "free_heap", esp_get_free_heap_size());
+        cJSON_AddNumberToObject(m, "min_free_heap", esp_get_minimum_free_heap_size());  // the lowest since boot
+        cJSON_AddNumberToObject(m, "largest_block", heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));  // biggest single allocation
         send_json(c, m);
     }
 }

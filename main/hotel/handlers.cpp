@@ -3,6 +3,7 @@
 #include <string_view>
 
 #include "core/sessions.hpp"
+#include "hotel/clothing.hpp"
 #include "hotel/composers.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/packets.hpp"
@@ -31,6 +32,7 @@ bool on_secure_login(Connection& c, Reader& r) {
     send(c, SecureLoginOKComposer{});
     send(c, UserHomeRoomComposer{usr->home_room, 0});
     send(c, UserEffectsListComposer{usr->inventory.effects.effects()});
+    send_user_clothes(*usr);  // after a Redis round trip, unless the user owns no clothing
     return true;
 }
 

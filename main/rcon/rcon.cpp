@@ -12,6 +12,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "hotel/clothing.hpp"
 #include "hotel/users.hpp"
 
 namespace rcon {
@@ -56,12 +57,25 @@ void give_effect(const cJSON* data) {
     reply(OK, usr->online ? "" : "user offline; effect stored");
 }
 
+// {"user_id" or "username", "clothing_id"}: the catalog_clothing id, as Arcturus's GiveUserClothing. An online user is sent the
+// new UserClothes list.
+void give_clothing(const cJSON* data) {
+    hotel::User* usr = find_user(data);
+    if (!usr) return reply(USER_NOT_FOUND, "user not found");
+    const cJSON* clothing = cJSON_GetObjectItemCaseSensitive(data, "clothing_id");
+    if (!cJSON_IsNumber(clothing)) return reply(ERROR, "clothing_id required");
+    if (!usr->inventory.wardrobe.add_clothing(clothing->valueint)) return reply(ERROR, "already owned");
+    if (usr->online) hotel::send_user_clothes(*usr);
+    reply(OK, usr->online ? "" : "user offline; clothing stored");
+}
+
 struct Command {
     const char* key;
     void (*run)(const cJSON* data);
 };
 constexpr Command COMMANDS[] = {
     {"giveeffect", give_effect},
+    {"giveclothing", give_clothing},
 };
 
 // Runs on the server task.

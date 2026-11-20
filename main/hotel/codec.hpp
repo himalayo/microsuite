@@ -50,6 +50,12 @@ private:
 class Writer {
 public:
     explicit Writer(std::span<uint8_t> b) : buf_(b) {}
+    // A Writer that only counts: size() is how many bytes the same writes would take, so the buffer can be sized exactly.
+    static Writer measuring() {
+        Writer w{{}};
+        w.measuring_ = true;
+        return w;
+    }
     bool ok() const { return ok_; }
 
     Writer& begin(uint16_t header) {
@@ -66,13 +72,19 @@ public:
     }
     Writer& i16(int16_t v) {
         if (need(2)) {
-            buf_[pos_++] = uint16_t(v) >> 8;
-            buf_[pos_++] = uint8_t(v);
+            if (!measuring_) {
+                buf_[pos_] = uint16_t(v) >> 8;
+                buf_[pos_ + 1] = uint8_t(v);
+            }
+            pos_ += 2;
         }
         return *this;
     }
     Writer& boolean(bool b) {
-        if (need(1)) buf_[pos_++] = b;
+        if (need(1)) {
+            if (!measuring_) buf_[pos_] = b;
+            pos_++;
+        }
         return *this;
     }
     Writer& str(std::string_view s) {
@@ -82,7 +94,7 @@ public:
         }
         i16(int16_t(s.size()));
         if (need(s.size())) {
-            std::memcpy(&buf_[pos_], s.data(), s.size());
+            if (!measuring_ && !s.empty()) std::memcpy(&buf_[pos_], s.data(), s.size());
             pos_ += s.size();
         }
         return *this;
@@ -97,10 +109,11 @@ public:
 
 private:
     bool need(size_t n) {
-        ok_ = ok_ && n <= buf_.size() - pos_;
+        ok_ = ok_ && (measuring_ || n <= buf_.size() - pos_);
         return ok_;
     }
     void put32_at(size_t at, uint32_t v) {
+        if (measuring_) return;
         buf_[at] = v >> 24;
         buf_[at + 1] = v >> 16;
         buf_[at + 2] = v >> 8;
@@ -110,6 +123,7 @@ private:
     std::span<uint8_t> buf_;
     size_t pos_ = 0, start_ = 0;
     bool ok_ = true;
+    bool measuring_ = false;
 };
 
 }  // namespace hotel
