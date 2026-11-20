@@ -1,0 +1,49 @@
+# The hotel as an ordinary Linux server: hotel_core on uWebSockets.  scripts/linux.sh builds and runs it.
+#   cmake -S linux -B build-linux -G Ninja && cmake --build build-linux
+cmake_minimum_required(VERSION 3.24)
+project(hotel_linux C CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)  # for scripts/lsp_setup.sh
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE RelWithDebInfo)
+endif()
+
+find_package(OpenSSL REQUIRED)  # SHA-256 and random bytes only: the server itself is plain HTTP and ws, as on the board
+find_package(Threads REQUIRED)
+
+include(FetchContent)
+# SOURCE_SUBDIR points at a folder that does not exist, so only the sources are fetched; the targets are defined below.
+FetchContent_Declare(uwebsockets
+    GIT_REPOSITORY https://github.com/uNetworking/uWebSockets.git
+    GIT_TAG v20.81.0
+    GIT_SHALLOW TRUE
+    GIT_SUBMODULES uSockets
+    SOURCE_SUBDIR no-cmake)
+FetchContent_Declare(cjson
+    GIT_REPOSITORY https://github.com/DaveGamble/cJSON.git
+    GIT_TAG v1.7.19
+    GIT_SHALLOW TRUE
+    SOURCE_SUBDIR no-cmake)
+FetchContent_MakeAvailable(uwebsockets cjson)
+
+file(GLOB USOCKETS_SOURCES ${uwebsockets_SOURCE_DIR}/uSockets/src/*.c ${uwebsockets_SOURCE_DIR}/uSockets/src/eventing/*.c)
+add_library(usockets STATIC ${USOCKETS_SOURCES})
+target_include_directories(usockets PUBLIC ${uwebsockets_SOURCE_DIR}/uSockets/src)
+target_compile_definitions(usockets PUBLIC LIBUS_NO_SSL)
+
+add_library(uwebsockets INTERFACE)
+target_include_directories(uwebsockets SYSTEM INTERFACE ${uwebsockets_SOURCE_DIR}/src)
+target_compile_definitions(uwebsockets INTERFACE UWS_NO_ZLIB)
+target_link_libraries(uwebsockets INTERFACE usockets)
+
+add_library(cjson STATIC ${cjson_SOURCE_DIR}/cJSON.c)
+target_include_directories(cjson PUBLIC ${cjson_SOURCE_DIR})
+
+# Bigger tables than the board's. Every file of hotel_core must see the same values, so they are set before it is added.
+add_compile_definitions(HOTEL_MAX_SESSIONS=256 HOTEL_MAX_SOCKETS=1024)
+add_subdirectory(../components/hotel_core hotel_core)
+
+add_executable(hotel_server main.cpp platform_linux.cpp rcon.cpp)
+target_compile_options(hotel_server PRIVATE -Wall -Wextra)
+target_link_libraries(hotel_server PRIVATE hotel_core uwebsockets OpenSSL::Crypto Threads::Threads)

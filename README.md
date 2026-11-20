@@ -79,7 +79,7 @@ rebuild for that. `scripts/redis.sh` starts an empty Redis, so load again after 
 | `clothing:<id>` | hash | `name`, `setid` (figure set ids, comma-separated, as in the database) |
 | `clothing:by_name` | hash | name to id |
 
-The board talks to Redis from its own task (`core/redis`), so a slow or missing Redis never stalls the server. Login sends
+The board talks to Redis from its own thread (`core/redis` in hotel_core), so a slow or missing Redis never stalls the server. Login sends
 `UserClothes` after one Redis round trip, unless the user owns no clothing; when Redis cannot be reached it is left out (logged).
 Without `REDIS_HOST` in `secrets.h`, every query fails straight away.
 
@@ -94,21 +94,30 @@ ESP32 DevKit clones. For a board without an LED there, set `CONFIG_ACTIVITY_LED_
 
 ## Code layout
 
+The server is `components/hotel_core`: plain C++20 that needs only the C++ standard library, POSIX sockets, cJSON, and an
+implementation of its platform interface (`platform/platform.hpp`: time, randomness, SHA-256, logging, running work on the game
+thread, starting threads, sending and closing WebSocket connections). Two platforms implement it: `main/` on the ESP32, and `linux/`
+as an ordinary Linux server on uWebSockets. Both serve the same endpoints and pass the same `test_poc.py`.
+
 | Folder | Contents |
 |---|---|
-| `main/main.cpp` | Wi-Fi, server start-up, the once-a-second housekeeping |
-| `main/core/` | sessions and tokens, WebSocket client tables, shared server helpers; knows nothing about the protocols |
-| `main/rest/` | `/api/*` |
-| `main/ws/` | `/ws`, JSON |
-| `main/hotel/` | `/hotel`: `hotel.cpp` framing and connections, `codec.hpp` reader and writer, `packets.hpp` header IDs, `composers.hpp` outgoing packets, `handlers.cpp` incoming packets |
-| `main/web/` | the test page |
-| `main/rcon/` | RCON on the serial port |
-| `main/core/redis.*`, `resp.hpp` | the Redis client and its protocol |
-| `main/hotel/clothing.*` | clothing definitions from Redis, and sending `UserClothes` |
+| `components/hotel_core/app.*` | starts every module; housekeeping and closed connections, for the platform to call |
+| `components/hotel_core/platform/` | the platform interface |
+| `components/hotel_core/api/` | `http.*` the REST API and test page as plain request and response, `json_ws.*` `/ws` |
+| `components/hotel_core/core/` | sessions and tokens, connection tables, table sizes (`config.hpp`), the Redis client (`redis.*`, `resp.hpp`) |
+| `components/hotel_core/hotel/` | the `/hotel` protocol: `hotel.cpp` connections and sending, `codec.hpp` reader and writer, `packets.hpp` header IDs, `composers.hpp` outgoing packets, `handlers.cpp` incoming packets, `clothing.*` clothing from Redis, `users.*` and `inventory/` |
+| `components/hotel_core/rcon/` | the RCON commands |
+| `main/main.cpp` | ESP32: Wi-Fi, server start-up, the once-a-second housekeeping timer |
+| `main/esp/` | ESP32: the platform (`platform_esp.cpp`), the endpoints on esp_http_server (`endpoints.cpp`), RCON on the serial port, the LED |
+| `linux/` | Linux: the platform (`platform_linux.cpp`), the endpoints on uWebSockets (`main.cpp`), RCON on stdin and TCP (`rcon.cpp`) |
 
-A protocol module registers its own endpoint in `start()`, keeps its own `core::ClientTable`, and hears about ended sessions through
-`core::g_sessions.add_end_listener`. To add a `/hotel` packet: its ID in `packets.hpp`, a composer in `composers.hpp` for a reply, and
-a `case` in `handlers.cpp`.
+hotel_core runs everything on one "game thread" (the HTTP server's task on the ESP32, the event loop's thread on Linux), so it needs
+no locks; other threads, such as the Redis client's, hand work to it with `platform::post`. To add a `/hotel` packet: its ID in
+`packets.hpp`, a composer in `composers.hpp` for a reply, and a `case` in `handlers.cpp`. `test/host/core_test.cpp` shows how a
+platform drives the core.
+
+The tables (sessions, users, connections) are fixed-size arrays. The ESP32 keeps the defaults in `core/config.hpp`, 8 sessions and 7
+sockets; the Linux build raises them to 256 and 1024 in `linux/CMakeLists.txt`.
 
 ## Build, flash, test
 
@@ -119,14 +128,29 @@ Needs Docker (image `espressif/idf:v5.5.1`) and `pip install esptool`.
     scripts/build.sh
     scripts/flash.sh /dev/ttyUSB0            # erases the whole board first
     python3 scripts/test_poc.py BOARD_IP [/dev/ttyUSB0]   # with the serial port, RCON is tested too
-    scripts/host_test.sh                     # unit tests in test/host, on this PC with g++, no board needed
+    scripts/host_test.sh                     # unit tests in test/host, on this PC with g++ and libssl-dev, no board needed
 
-For clangd (Emacs, VS Code, ...), run `scripts/lsp_setup.sh` once, and again after adding a component to `main/CMakeLists.txt`. It copies
-the ESP-IDF and toolchain headers out of docker and writes `compile_commands.json` and `.clangd`, which are not committed.
+For clangd (Emacs, VS Code, ...), run `scripts/lsp_setup.sh` once, and again after adding or moving a source file. It copies the
+ESP-IDF and toolchain headers out of docker and writes `compile_commands.json` and `.clangd`, which are not committed. It covers
+`linux/` too once `scripts/linux.sh` has built it; those files need a clangd recent enough for the system's C++ library (clangd 15
+cannot read GCC 15's headers).
 
 The board prints `READY http://BOARD_IP/` on its serial port (115200 baud) once it is on the network.
 
 `main/secrets.h` and `firmware/` contain the passwords. Both are in `.gitignore`; do not share them.
+
+## The Linux server
+
+The same server without the board. Needs CMake 3.24 or newer, Ninja, g++ with C++20, and OpenSSL's headers (`libssl-dev`); the
+build fetches uWebSockets and cJSON.
+
+    scripts/linux.sh [PORT [RCON_PORT]]      # builds into build-linux/ and runs; defaults 8080 and 2323
+    python3 scripts/test_poc.py localhost:8080 tcp:127.0.0.1:2323
+
+`scripts/linux.sh` takes the API account and the Redis settings from `main/secrets.h`, so it shares the board's Redis. Started any
+other way, `linux/hotel_server` reads them from environment variables, listed at the top of `linux/main.cpp`. RCON takes the same
+JSON lines as on the board, from stdin and from TCP on 127.0.0.1 only. RCON has no authentication, so any user on the machine can use
+the TCP port.
 
 ## How it works
 

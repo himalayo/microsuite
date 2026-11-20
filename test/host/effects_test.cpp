@@ -7,6 +7,7 @@
 #include <limits>
 #include <vector>
 
+#include "fake_platform.hpp"
 #include "hotel/composers.hpp"
 #include "hotel/inventory/effects.hpp"
 
@@ -41,7 +42,7 @@ namespace {
 void reset() {
     g_notified.clear();
     g_online = true;
-    g_fake_time_us = 0;
+    fake::now_us = 0;
 }
 
 // ---- UserEffectComponent ----
@@ -196,7 +197,7 @@ void composer_empty_list() {
 }
 
 void composer_writes_each_kind_of_effect() {
-    g_fake_time_us = 10'000'000'000;  // 10000 s since boot
+    fake::now_us = 10'000'000'000;  // 10000 s since boot
     std::vector<UserEffect> effects{
         {.effect = 1, .duration = 0},                                                          // permanent
         {.effect = 2, .duration = 600, .total = 3, .enabled = false},                          // timed, not running

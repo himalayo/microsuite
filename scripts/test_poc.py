@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""End-to-end test of the running board:  python3 scripts/test_poc.py BOARD_IP [SERIAL_PORT]
+"""End-to-end test of a running server:  python3 scripts/test_poc.py HOST[:PORT] [RCON]
 
-Standard library only. With SERIAL_PORT (such as /dev/ttyUSB0), the RCON commands on the board's serial port are tested too."""
+HOST is the board's IP, or localhost:8080 for the Linux server (scripts/linux.sh). Standard library only. With RCON, the RCON commands
+are tested too: a serial port such as /dev/ttyUSB0 for the board, or tcp:127.0.0.1:2323 for the Linux server."""
 import base64, hashlib, http.client, json, os, re, select, socket, struct, sys, termios, time
 
-HOST = sys.argv[1]
+HOST, _, PORT = sys.argv[1].partition(":")
+PORT = int(PORT or 80)
 SECRETS = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "main", "secrets.h"), encoding="utf-8").read()
 USER = json.loads(re.search(r"#define API_USERNAME (\".*\")", SECRETS)[1])
 PASSWORD = json.loads(re.search(r"#define API_PASSWORD (\".*\")", SECRETS)[1])
@@ -17,7 +19,7 @@ def check(name, ok, detail=""):
 
 
 def api(method, path, body=None, token=None):
-    c = http.client.HTTPConnection(HOST, 80, timeout=10)
+    c = http.client.HTTPConnection(HOST, PORT, timeout=10)
     headers = {"Content-Type": "application/json"} if body is not None else {}
     if token:
         headers["Authorization"] = "Bearer " + token
@@ -40,9 +42,9 @@ def login(ttl=None):
 
 class WS:
     def __init__(self, path="/ws"):
-        self.s = socket.create_connection((HOST, 80), timeout=10)
+        self.s = socket.create_connection((HOST, PORT), timeout=10)
         key = base64.b64encode(os.urandom(16)).decode()
-        self.s.sendall((f"GET {path} HTTP/1.1\r\nHost: {HOST}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+        self.s.sendall((f"GET {path} HTTP/1.1\r\nHost: {HOST}:{PORT}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                         f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
         head = b""
         while b"\r\n\r\n" not in head:
@@ -189,6 +191,34 @@ def is_user_clothes(f):
 def effects_list_add(effect, duration):
     """EffectsListAdd: [int32 effect][int32 type][int32 duration][bool permanent]"""
     return (2, packet(PKT_EFFECTS_LIST_ADD, struct.pack(">iii?", effect, 0, duration if duration > 0 else INT32_MAX, duration <= 0)))
+
+
+class RconTcp:
+    """The Linux server's RCON socket"""
+
+    def __init__(self, address):
+        host, port = address.rsplit(":", 1)
+        self.s = socket.create_connection((host, int(port)), timeout=10)
+        self.fd = self.s.fileno()
+        self.buf = b""
+
+    def write(self, data):
+        self.s.sendall(data)
+
+    def readline(self, deadline):
+        while b"\n" not in self.buf:
+            left = deadline - time.time()
+            if left <= 0 or not select.select([self.fd], [], [], left)[0]:
+                return None
+            chunk = self.s.recv(4096)
+            if not chunk:
+                return None
+            self.buf += chunk
+        line, self.buf = self.buf.split(b"\n", 1)
+        return line.rstrip(b"\r").decode(errors="replace")
+
+    def close(self):
+        self.s.close()
 
 
 class Rcon:
@@ -402,8 +432,8 @@ check("expiry ends the websocket", m == {"type": "session_ended", "reason": "exp
 check("  and the connection is closed", w.closed())
 check("expired token is rejected", api("GET", "/api/session", token=short)[0] == 401)
 
-if len(sys.argv) > 2:  # RCON on the serial port
-    s = Rcon(sys.argv[2])
+if len(sys.argv) > 2:  # RCON on the serial port, or over TCP
+    s = RconTcp(sys.argv[2][4:]) if sys.argv[2].startswith("tcp:") else Rcon(sys.argv[2])
     ht = login(60)
     h, f = hotel_login(ht)
     check("rcon: hotel login", f == (2, packet(PKT_SECURE_LOGIN_OK)) and is_home_room(h.raw()) and is_effects_list(h.raw())

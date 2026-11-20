@@ -11,7 +11,7 @@ docker create --name "$C" -w /project espressif/idf:v5.5.1 bash -c '
   . "$IDF_PATH/export.sh" >/dev/null 2>&1
   idf.py set-target esp32 >/dev/null
   idf.py build 2>&1 | tail -25' >/dev/null
-for f in CMakeLists.txt sdkconfig.defaults main; do docker cp -q "$ROOT/$f" "$C:/project/$f"; done
+for f in CMakeLists.txt sdkconfig.defaults main components; do docker cp -q "$ROOT/$f" "$C:/project/$f"; done
 docker start -a "$C"
 
 mkdir -p "$ROOT/firmware"

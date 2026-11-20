@@ -1,0 +1,116 @@
+#include "esp/endpoints.hpp"
+
+#include <span>
+#include <string>
+#include <string_view>
+
+#include "api/http.hpp"
+#include "api/json_ws.hpp"
+#include "esp/server.hpp"
+#include "hotel/hotel.hpp"
+
+namespace esp {
+
+namespace {
+
+// ---- HTTP ----
+
+std::string header(httpd_req_t* req, const char* name) {
+    std::string value;
+    const size_t len = httpd_req_get_hdr_value_len(req, name);
+    if (len == 0) return value;
+    value.resize(len + 1);
+    if (httpd_req_get_hdr_value_str(req, name, value.data(), value.size()) != ESP_OK) return {};
+    value.resize(len);
+    return value;
+}
+
+const char* method_name(int method) {
+    switch (method) {
+        case HTTP_GET: return "GET";
+        case HTTP_POST: return "POST";
+        case HTTP_PUT: return "PUT";
+        case HTTP_DELETE: return "DELETE";
+        default: return "OTHER";
+    }
+}
+
+esp_err_t http_handler(httpd_req_t* req) {
+    const std::string authorization = header(req, "Authorization");
+    std::string body;
+    if (req->content_len > 0 && req->content_len < api::MAX_BODY) {  // longer bodies are refused unread
+        body.resize(req->content_len);
+        size_t got = 0;
+        while (got < body.size()) {
+            const int r = httpd_req_recv(req, body.data() + got, body.size() - got);
+            if (r <= 0) break;
+            got += r;
+        }
+        body.resize(got);
+    }
+    const api::Response r = api::handle({method_name(req->method), req->uri, authorization, req->content_len, body});
+
+    httpd_resp_set_status(req, r.status_line());
+    httpd_resp_set_type(req, r.content_type.c_str());
+    for (const auto& [name, value] : r.headers) httpd_resp_set_hdr(req, name.c_str(), value.c_str());  // kept until sent
+    const esp_err_t err = httpd_resp_send(req, r.body.data(), r.body.size());
+    return r.close ? ESP_FAIL : err;  // ESP_FAIL closes the socket
+}
+
+esp_err_t not_found_handler(httpd_req_t* req, httpd_err_code_t) { return http_handler(req); }
+
+// ---- /ws ----
+
+esp_err_t json_ws_handler(httpd_req_t* req) {
+    const int fd = httpd_req_to_sockfd(req);
+    if (req->method == HTTP_GET) return ws::on_open(fd) ? ESP_OK : ESP_FAIL;  // the handshake has just completed
+
+    httpd_ws_frame_t frame{};
+    esp_err_t err = httpd_ws_recv_frame(req, &frame, 0);  // length and type only
+    if (err != ESP_OK) return err;
+    if (frame.type != HTTPD_WS_TYPE_TEXT || !frame.final || frame.len == 0 || frame.len > ws::MAX_FRAME) {
+        ws_discard_payload(req, frame);
+        ws::on_unsupported_frame(fd);
+        return ESP_FAIL;
+    }
+    char buf[ws::MAX_FRAME];
+    frame.payload = reinterpret_cast<uint8_t*>(buf);
+    err = httpd_ws_recv_frame(req, &frame, sizeof buf);
+    if (err != ESP_OK) return err;
+    return ws::on_message(fd, std::string_view(buf, frame.len)) ? ESP_OK : ESP_FAIL;
+}
+
+// ---- /hotel ----
+
+esp_err_t hotel_handler(httpd_req_t* req) {
+    const int fd = httpd_req_to_sockfd(req);
+    if (req->method == HTTP_GET) return hotel::on_open(fd) ? ESP_OK : ESP_FAIL;
+
+    httpd_ws_frame_t frame{};
+    esp_err_t err = httpd_ws_recv_frame(req, &frame, 0);
+    if (err != ESP_OK) return err;
+    if (frame.type != HTTPD_WS_TYPE_BINARY || !frame.final || frame.len == 0 || frame.len > hotel::MAX_IN_PACKET) {
+        ws_discard_payload(req, frame);
+        return ESP_FAIL;
+    }
+    static uint8_t buf[hotel::MAX_IN_PACKET];  // only the server task uses it
+    frame.payload = buf;
+    err = httpd_ws_recv_frame(req, &frame, sizeof buf);
+    if (err != ESP_OK) return err;
+    return hotel::on_message(fd, std::span<const uint8_t>(buf, frame.len)) ? ESP_OK : ESP_FAIL;
+}
+
+}  // namespace
+
+void start_endpoints() {
+    register_uri("/", HTTP_GET, http_handler);
+    register_uri("/api/health", HTTP_GET, http_handler);
+    register_uri("/api/login", HTTP_POST, http_handler);
+    register_uri("/api/session", HTTP_GET, http_handler);
+    register_uri("/api/logout", HTTP_POST, http_handler);
+    httpd_register_err_handler(g_server, HTTPD_404_NOT_FOUND, not_found_handler);
+    register_uri("/ws", HTTP_GET, json_ws_handler, true);
+    register_uri("/hotel", HTTP_GET, hotel_handler, true);
+}
+
+}  // namespace esp

@@ -1,0 +1,261 @@
+// host_test: link hotel_core
+// The hotel core running on the fake platform, driven the way a platform's endpoint drives it: connections open, send messages and
+// close through hotel::on_open / on_message / on_closed, and posted work runs when the test says so. No ESP32 needed.
+// RCON commands are left out: they need cJSON, which the host tests do not have.
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "core/config.hpp"
+#include "core/sessions.hpp"
+#include "fake_platform.hpp"
+#include "hotel/hotel.hpp"
+#include "hotel/packets.hpp"
+#include "hotel/users.hpp"
+
+namespace {
+
+int g_failures = 0;
+
+#define CHECK(cond)                                                                \
+    do {                                                                           \
+        if (!(cond)) {                                                             \
+            std::fprintf(stderr, "  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+            g_failures++;                                                          \
+        }                                                                          \
+    } while (0)
+
+// [int32 length][int16 2419][int16 ticket length][ticket]
+std::vector<uint8_t> login_packet(std::string_view ticket) {
+    std::vector<uint8_t> p;
+    auto i32 = [&](uint32_t v) {
+        for (int s = 24; s >= 0; s -= 8) p.push_back(uint8_t(v >> s));
+    };
+    auto i16 = [&](uint16_t v) {
+        p.push_back(uint8_t(v >> 8));
+        p.push_back(uint8_t(v));
+    };
+    i32(uint32_t(2 + 2 + ticket.size()));
+    i16(hotel::packets::in::SECURE_LOGIN);
+    i16(uint16_t(ticket.size()));
+    p.insert(p.end(), ticket.begin(), ticket.end());
+    return p;
+}
+
+uint16_t header_of(const fake::Sent& s) { return s.bytes.size() >= 6 ? uint16_t(s.bytes[4] << 8 | s.bytes[5]) : 0; }
+
+std::vector<uint16_t> headers_sent_to(int conn) {
+    std::vector<uint16_t> out;
+    for (const fake::Sent& s : fake::sent)
+        if (s.conn == conn) out.push_back(header_of(s));
+    return out;
+}
+
+bool was_closed(int conn) {
+    for (int c : fake::closed)
+        if (c == conn) return true;
+    return false;
+}
+
+// A new session's token. Each test uses its own username, so users do not carry over between tests.
+std::string token_for(const char* user) {
+    char token[65];
+    CHECK(core::g_sessions.create(user, 60, token) != nullptr);
+    return token;
+}
+
+bool login(int conn, const std::string& token) {
+    if (!hotel::on_open(conn)) return false;
+    return hotel::on_message(conn, login_packet(token));
+}
+
+// Each test starts with no connections, nothing queued, and the sessions of earlier tests expired.
+void begin() {
+    fake::sent.clear();
+    fake::closed.clear();
+    fake::send_fails = false;
+    fake::run_posted();
+    fake::now_us += 3600 * core::US_PER_S;
+    core::g_sessions.end_expired();
+}
+void end(std::initializer_list<int> conns) {
+    for (int c : conns) hotel::on_closed(c);
+    fake::run_posted();
+}
+
+const std::vector<uint16_t> LOGIN_PACKETS = {hotel::packets::out::SECURE_LOGIN_OK, hotel::packets::out::USER_HOME_ROOM,
+                                             hotel::packets::out::USER_EFFECTS_LIST, hotel::packets::out::USER_CLOTHES};
+
+// ---- tests ----
+
+void login_sends_the_login_packets() {
+    begin();
+    const std::string token = token_for("alice");
+    CHECK(login(10, token));
+    CHECK(fake::sent.empty());  // queued, not sent yet: sends happen in posted work
+    fake::run_posted();
+    CHECK(headers_sent_to(10) == LOGIN_PACKETS);
+    hotel::User* alice = hotel::g_users.find_by_username("alice");
+    CHECK(alice && alice->online && hotel::connection_of(*alice));
+    end({10});
+    CHECK(alice && !alice->online);
+}
+
+void bad_ticket_closes() {
+    begin();
+    CHECK(hotel::on_open(11));
+    CHECK(!hotel::on_message(11, login_packet(std::string(64, 'f'))));
+    fake::run_posted();
+    CHECK(fake::sent.empty());
+    end({11});
+}
+
+void malformed_messages_close() {
+    begin();
+    CHECK(hotel::on_open(12));
+    auto p = login_packet(token_for("bob"));
+    p[3] = 99;  // wrong length prefix
+    CHECK(!hotel::on_message(12, p));
+    CHECK(!hotel::on_message(12, std::vector<uint8_t>{0, 0}));  // shorter than a header
+    CHECK(!hotel::on_message(12, std::vector<uint8_t>(hotel::MAX_IN_PACKET + 1, 0)));
+    CHECK(!hotel::on_message(99, login_packet("x")));  // never opened
+    end({12});
+}
+
+void unknown_packets_are_ignored() {
+    begin();
+    CHECK(hotel::on_open(13));
+    const std::vector<uint8_t> unknown{0, 0, 0, 4, 0x27, 0x0f, 1, 2};  // header 9999, two body bytes
+    CHECK(hotel::on_message(13, unknown));
+    fake::run_posted();
+    CHECK(fake::sent.empty() && fake::closed.empty());
+    end({13});
+}
+
+void silent_connection_times_out() {
+    begin();
+    CHECK(hotel::on_open(14));
+    hotel::housekeeping(fake::now_us + core::AUTH_TIMEOUT_US - 1);
+    CHECK(!was_closed(14));
+    hotel::housekeeping(fake::now_us + core::AUTH_TIMEOUT_US);
+    CHECK(was_closed(14));
+    end({14});
+}
+
+void logged_in_connection_does_not_time_out() {
+    begin();
+    CHECK(login(15, token_for("carol")));
+    hotel::housekeeping(fake::now_us + 10 * core::AUTH_TIMEOUT_US);
+    CHECK(!was_closed(15));
+    end({15});
+}
+
+void second_login_replaces_the_first() {
+    begin();
+    const std::string token = token_for("dave");
+    CHECK(login(16, token));
+    CHECK(login(17, token));
+    CHECK(was_closed(16) && !was_closed(17));
+    hotel::User* dave = hotel::g_users.find_by_username("dave");
+    CHECK(dave && hotel::connection_of(*dave) && hotel::connection_of(*dave)->fd == 17);
+    hotel::on_closed(16);  // the old socket closes: dave stays online through the new one
+    CHECK(dave && dave->online);
+    hotel::on_closed(17);
+    CHECK(dave && !dave->online);
+    end({});
+}
+
+void ended_session_disconnects() {
+    begin();
+    const std::string token = token_for("erin");
+    CHECK(login(18, token));
+    const core::Session* s = core::g_sessions.find_by_token(token);
+    CHECK(s != nullptr);
+    if (s) core::g_sessions.end(s->id, "logout");
+    CHECK(was_closed(18));
+    end({18});
+}
+
+void packets_for_a_closed_connection_are_dropped() {
+    begin();
+    CHECK(login(19, token_for("frank")));
+    hotel::on_closed(19);  // closes before the queued login packets are sent
+    CHECK(hotel::on_open(19));  // and its id is reused right away
+    fake::run_posted();
+    CHECK(headers_sent_to(19).empty());
+    end({19});
+}
+
+void send_failure_disconnects() {
+    begin();
+    CHECK(login(20, token_for("grace")));
+    fake::send_fails = true;
+    fake::run_posted();
+    CHECK(was_closed(20));
+    end({20});
+}
+
+void table_full_refuses() {
+    begin();
+    std::vector<int> conns;
+    for (int i = 0; i < int(core::MAX_SOCKETS); i++) {
+        CHECK(hotel::on_open(100 + i));
+        conns.push_back(100 + i);
+    }
+    CHECK(!hotel::on_open(200));
+    for (int c : conns) hotel::on_closed(c);
+    CHECK(hotel::on_open(200));
+    end({200});
+}
+
+void owned_clothing_needs_redis() {
+    // With clothing owned, UserClothes waits for Redis. Redis is not started here, so the query fails at once and it is left out:
+    // the other login packets still go.
+    begin();
+    const std::string token = token_for("heidi");
+    CHECK(login(21, token));
+    fake::run_posted();
+    hotel::User* heidi = hotel::g_users.find_by_username("heidi");
+    CHECK(heidi != nullptr);
+    if (heidi) heidi->inventory.wardrobe.add_clothing(1);
+    fake::sent.clear();
+    CHECK(login(22, token));
+    fake::run_posted();
+    const std::vector<uint16_t> without_clothes(LOGIN_PACKETS.begin(), LOGIN_PACKETS.end() - 1);
+    CHECK(headers_sent_to(22) == without_clothes);
+    end({21, 22});
+}
+
+}  // namespace
+
+int main() {
+    hotel::start();
+    struct Test {
+        const char* name;
+        void (*fn)();
+    };
+    const Test tests[] = {
+        {"login_sends_the_login_packets", login_sends_the_login_packets},
+        {"bad_ticket_closes", bad_ticket_closes},
+        {"malformed_messages_close", malformed_messages_close},
+        {"unknown_packets_are_ignored", unknown_packets_are_ignored},
+        {"silent_connection_times_out", silent_connection_times_out},
+        {"logged_in_connection_does_not_time_out", logged_in_connection_does_not_time_out},
+        {"second_login_replaces_the_first", second_login_replaces_the_first},
+        {"ended_session_disconnects", ended_session_disconnects},
+        {"packets_for_a_closed_connection_are_dropped", packets_for_a_closed_connection_are_dropped},
+        {"send_failure_disconnects", send_failure_disconnects},
+        {"table_full_refuses", table_full_refuses},
+        {"owned_clothing_needs_redis", owned_clothing_needs_redis},
+    };
+    for (const Test& t : tests) {
+        const int before = g_failures;
+        t.fn();
+        std::printf("%s %s\n", g_failures == before ? "ok  " : "FAIL", t.name);
+    }
+    std::printf("%d failure(s)\n", g_failures);
+    return g_failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+}

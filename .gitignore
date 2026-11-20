@@ -8,3 +8,4 @@ compile_commands.json
 .clangd
 .lsp/
 .cache/
+build-linux/
