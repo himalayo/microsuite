@@ -750,6 +750,31 @@ void progressing_an_achievement() {
     end({38});
 }
 
+void request_credits() {
+    begin();
+    CHECK(login(39, token_for("dave")));
+    fake::run_posted();
+    hotel::User* dave = hotel::g_users.find_by_username("dave");
+    CHECK(dave != nullptr);
+    if (!dave) return end({39});
+    dave->add_currency(5, 7);
+    fake::sent.clear();
+    CHECK(hotel::on_message(39, request_packet(hotel::packets::in::REQUEST_CREDITS)));
+    fake::run_posted();
+    CHECK(headers_sent_to(39) == (std::vector<uint16_t>{out::USER_CREDITS, out::USER_CURRENCY}));
+    if (fake::sent.size() == 2) {
+        BodyReader credits{fake::sent[0].bytes};
+        CHECK(credits.str() == std::to_string(dave->credits) + ".0" && credits.at_end());
+        BodyReader r{fake::sent[1].bytes};
+        CHECK(r.i32() == int32_t(std::size(hotel::DEFAULT_CURRENCIES)));
+        for (int32_t type : hotel::DEFAULT_CURRENCIES)  // every type, 0 when the user has none, as Arcturus
+            CHECK(r.i32() == type && r.i32() == dave->currency(type));
+        CHECK(r.at_end());
+    }
+    CHECK(dave->currency(5) >= 7 && dave->currency(104) == 0);
+    end({39});
+}
+
 void request_achievements() {
     begin();
     CHECK(hotel::on_open(36));
@@ -825,6 +850,7 @@ int main() {
         {"achievements_from_redis", achievements_from_redis},
         {"achievement_list_follows_progress", achievement_list_follows_progress},
         {"request_achievements", request_achievements},
+        {"request_credits", request_credits},
         {"progressing_an_achievement", progressing_an_achievement},
         {"rank_table", rank_table},
         {"access_values", access_values},

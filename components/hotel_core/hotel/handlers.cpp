@@ -70,6 +70,14 @@ bool on_user_data(Connection& c) {
     return send(c, UserDataComposer{*c.user});
 }
 
+bool on_user_credits(Connection& c)
+{
+    if (!c.authed) return true;
+    bool out = send(c, UserCreditsComposer{*c.user});
+    if (out) out = send(c, UserCurrencyComposer{*c.user});
+    return out;
+}
+
 }  // namespace
 
 bool handle_packet(Connection& c, uint16_t header, Reader& r) {
@@ -81,6 +89,8 @@ bool handle_packet(Connection& c, uint16_t header, Reader& r) {
         case packets::in::REQUEST_ACHIEVEMENTS:
             if (c.authed) send_achievement_list(*c.user);  // after a Redis round trip
             return true;
+        case packets::in::REQUEST_CREDITS:
+            return on_user_credits(c);
         default:
             return true;  // unknown packets, and anything sent before login, are ignored
     }

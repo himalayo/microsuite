@@ -144,6 +144,10 @@ PKT_ACHIEVEMENT_UNLOCKED = 806
 PKT_ADD_USER_BADGE = 2493
 PKT_ADD_HABBO_ITEM = 2103
 PKT_USER_POINTS = 2275
+PKT_REQUEST_CREDITS = 273
+PKT_USER_CREDITS = 3475
+PKT_USER_CURRENCY = 2018
+SEASONAL_TYPES = [0, 1, 2, 3, 4, 5, 101, 102, 103, 104, 105]  # Arcturus's default seasonal.types
 # After SecureLoginOK, UserHomeRoom and UserEffectsList, in this order. UserClothes (when the user owns clothing) and
 # InventoryAchievements wait for Redis, so they can land anywhere after those three, and so can NavigatorSavedSearches, which comes
 # after UserClub on a user's first login since the server started.
@@ -243,6 +247,16 @@ def achievement_list(f):
     except (struct.error, UnicodeDecodeError):
         return None
     return (entries, default) if pos == len(b) else None
+
+
+def user_currency(f):
+    """UserCurrency (2018) as [(type, amount), ...], or None"""
+    if header_of(f) != PKT_USER_CURRENCY or len(f[1]) < 10:
+        return None
+    n = struct.unpack(">i", f[1][6:10])[0]
+    if len(f[1]) != 10 + 8 * n:
+        return None
+    return [struct.unpack_from(">ii", f[1], 10 + 8 * i) for i in range(n)]
 
 
 def achievements_ok(f):
@@ -678,6 +692,14 @@ e = entries.get(981)
 check("  with each achievement's id, category, rewards and level count from the database",
       e == (981, 1, "ACH_AdvancedHorticulturist1", 0, 1, 10, 0, 0, False, "games", "", 10, 0)
       or (e is not None and e[7] > 0 and e[2] == f"ACH_AdvancedHorticulturist{e[1]}" and e[9:12] == ("games", "", 10)), e)
+h.frame(2, packet(PKT_REQUEST_CREDITS))
+f, f2 = h.raw(), h.raw()
+check("RequestCredits gets UserCredits, the balance as \"N.0\" (a new user has 2500)",
+      header_of(f) == PKT_USER_CREDITS and re.fullmatch(r"\d+\.0", f[1][8:].decode(errors="replace")) is not None
+      and f[1][6:8] == struct.pack(">H", len(f[1]) - 8), f)
+cur = user_currency(f2)
+check(f"  then UserCurrency: the {len(SEASONAL_TYPES)} seasonal types in order, none negative",
+      cur is not None and [t for t, _ in cur] == SEASONAL_TYPES and all(a >= 0 for _, a in cur), (f2, cur))
 h.frame(2, packet(PKT_USER_DATA_REQUEST))
 f = h.raw()
 ud = user_data(f)
@@ -821,6 +843,11 @@ if len(sys.argv) > 2:  # RCON on the serial port, or over TCP
               and (PKT_ADD_USER_BADGE in order) == (level == 1)  # level 1 adds the badge; later levels rename it
               and unlocked[6:14] == struct.pack(">ii", 981, level) and pstr(f"ACH_AdvancedHorticulturist{level}") in unlocked
               and struct.unpack(">ii", frames[-1][1][10:18]) == (reward, rtype), (r, order, frames[:2]))
+        h2.frame(2, packet(PKT_REQUEST_CREDITS))
+        h2.raw()
+        cur = dict(user_currency(h2.raw()) or [])
+        balance = struct.unpack(">i", frames[-1][1][6:10])[0] if frames else None
+        check(f"  RequestCredits' UserCurrency shows the reward's new balance in type {rtype}", cur.get(rtype) == balance, (cur, balance))
         r = rcon(s, "progressachievement", {"username": USER, "achievement_id": 981, "progress": 0})
         f = h2.raw()
         check("  progress 0 sends AchievementProgress only", r == {"status": 0, "message": ""} and header_of(f) == PKT_ACHIEVEMENT_PROGRESS

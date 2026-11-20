@@ -61,14 +61,16 @@ public:
         : Composer(packets::out::USER_EFFECTS_LIST), effects_(effects) {}
 protected:
     void body(Writer& w) const override {
-        if (effects_.empty())
-        {
+        if (effects_.empty()) {
             w.i32(0);
             return;
         }
         w.i32(effects_.size());
         for (const inventory::UserEffect& eff : effects_) {
-            w.i32(eff.effect).i32(0).i32(eff.duration > 0 ? eff.duration : std::numeric_limits<int32_t>::max()).i32(eff.duration > 0 ? (eff.total - (eff.enabled ? 1 : 0)) : 0);
+            w.i32(eff.effect)
+                .i32(0)
+                .i32(eff.duration > 0 ? eff.duration : std::numeric_limits<int32_t>::max())
+                .i32(eff.duration > 0 ? (eff.total - (eff.enabled ? 1 : 0)) : 0);
             if (!eff.enabled && eff.duration > 0)
                 w.i32(0);
             else
@@ -99,21 +101,30 @@ private:
 
 class NewUserIdentityComposer : public Composer {
 public:
-    NewUserIdentityComposer()
-        : Composer(packets::out::NEW_USER_IDENTITY){}
+    NewUserIdentityComposer() : Composer(packets::out::NEW_USER_IDENTITY) {}
 protected:
-    void body(Writer& w) const override {
-        w.i32(1);
-    }
+    void body(Writer& w) const override { w.i32(1); }
 };
 
 class UserDataComposer : public Composer {
 public:
-    UserDataComposer(User& usr)
-        : Composer(packets::out::USER_DATA), user_(usr) {}
+    UserDataComposer(User& usr) : Composer(packets::out::USER_DATA), user_(usr) {}
 protected:
     void body(Writer& w) const override {
-        w.i32(user_.id).str(user_.username).str(user_.look).str(user_.gender).str(user_.motto).str(user_.username).boolean(false).i32(user_.respect_points_received).i32(user_.respect_points_to_give).i32(user_.pet_respect_points_to_give).boolean(false).str("01-01-1970 00:00:00").boolean(user_.allow_name_change).boolean(false);
+        w.i32(user_.id)
+            .str(user_.username)
+            .str(user_.look)
+            .str(user_.gender)
+            .str(user_.motto)
+            .str(user_.username)
+            .boolean(false)
+            .i32(user_.respect_points_received)
+            .i32(user_.respect_points_to_give)
+            .i32(user_.pet_respect_points_to_give)
+            .boolean(false)
+            .str("01-01-1970 00:00:00")
+            .boolean(user_.allow_name_change)
+            .boolean(false);
     }
 private:
     User& user_;
@@ -139,14 +150,14 @@ private:
 
 class AvailabilityStatusMessageComposer : public Composer {
 public:
-    AvailabilityStatusMessageComposer()
-        : Composer(packets::out::AVAILABILITY_STATUS_MESSAGE) {}
+    AvailabilityStatusMessageComposer() : Composer(packets::out::AVAILABILITY_STATUS_MESSAGE) {}
     AvailabilityStatusMessageComposer(bool is_open, bool is_shutting_down, bool is_authentic_habbo)
-        : Composer(packets::out::AVAILABILITY_STATUS_MESSAGE), is_open_(is_open), is_shutting_down_(is_shutting_down), is_authentic_habbo_(is_authentic_habbo) {}
+        : Composer(packets::out::AVAILABILITY_STATUS_MESSAGE),
+          is_open_(is_open),
+          is_shutting_down_(is_shutting_down),
+          is_authentic_habbo_(is_authentic_habbo) {}
 protected:
-    void body(Writer& w) const override {
-        w.boolean(is_open_).boolean(is_shutting_down_).boolean(is_authentic_habbo_);
-    }
+    void body(Writer& w) const override { w.boolean(is_open_).boolean(is_shutting_down_).boolean(is_authentic_habbo_); }
 private:
     bool is_open_ = true;
     bool is_shutting_down_ = false;
@@ -155,8 +166,7 @@ private:
 
 class PingComposer : public Composer {
 public:
-    PingComposer()
-        : Composer(packets::out::PING) {}
+    PingComposer() : Composer(packets::out::PING) {}
 };
 
 // The rest of the login, in the order Arcturus sends it. Values Arcturus reads from its config or database are noted.
@@ -282,7 +292,8 @@ public:
     static constexpr int32_t RESPONSE_NORMAL = 0;
     static constexpr int32_t RESPONSE_LOGIN = 1;
 
-    UserClubComposer(const User& usr, int32_t response_type, int64_t now_s) : Composer(packets::out::USER_CLUB), response_type_(response_type) {
+    UserClubComposer(const User& usr, int32_t response_type, int64_t now_s)
+        : Composer(packets::out::USER_CLUB), response_type_(response_type) {
         const inventory::ClubPeriod* p = usr.inventory.club.current(now_s);
         const int64_t remaining = p ? p->remaining_s(now_s) : 0;
         days_ = int32_t(remaining / 86400);
@@ -296,9 +307,9 @@ protected:
     void body(Writer& w) const override {
         w.str("habbo_club");
         w.i32(days_).i32(0).i32(0).i32(response_type_);  // days to period end, member periods, periods subscribed ahead, response type
-        w.boolean(past_s_ > 0).boolean(true);             // has ever been member, is VIP
-        w.i32(0).i32(int32_t(past_s_ / 86400));           // past club days, past VIP days
-        w.i32(minutes_).i32(minutes_since_modified_);     // minutes until expiration, minutes since last modified
+        w.boolean(past_s_ > 0).boolean(true);            // has ever been member, is VIP
+        w.i32(0).i32(int32_t(past_s_ / 86400));          // past club days, past VIP days
+        w.i32(minutes_).i32(minutes_since_modified_);    // minutes until expiration, minutes since last modified
     }
 
 private:
@@ -447,7 +458,8 @@ private:
 // [int32 balance][int32 amount added][int32 currency type]: activity points given.
 class UserPointsComposer : public Composer {
 public:
-    UserPointsComposer(int32_t balance, int32_t added, int32_t type) : Composer(packets::out::USER_POINTS), balance_(balance), added_(added), type_(type) {}
+    UserPointsComposer(int32_t balance, int32_t added, int32_t type)
+        : Composer(packets::out::USER_POINTS), balance_(balance), added_(added), type_(type) {}
 
 protected:
     void body(Writer& w) const override { w.i32(balance_).i32(added_).i32(type_); }
@@ -470,6 +482,30 @@ protected:
 
 private:
     std::span<const SavedSearch> searches_;
+};
+
+class UserCreditsComposer : public Composer {
+public:
+    UserCreditsComposer(User& usr) : Composer(packets::out::USER_CREDITS), credits_(usr.credits) {}
+    UserCreditsComposer(int32_t credits) : Composer(packets::out::USER_CREDITS), credits_(credits) {}
+protected:
+    void body(Writer& w) const override { w.str(std::to_string(credits_) + ".0"); }
+private:
+    int32_t credits_;
+};
+
+class UserCurrencyComposer : public Composer {
+public:
+    UserCurrencyComposer(User& usr) : Composer(packets::out::USER_CURRENCY), user_(usr) {}
+protected:
+    void body(Writer& w) const override {
+        w.i32(std::size(hotel::DEFAULT_CURRENCIES));
+        for (int32_t type : hotel::DEFAULT_CURRENCIES) {
+            w.i32(type).i32(user_.currency(type));
+        }
+    }
+private:
+    User& user_;
 };
 
 class EffectsListAddComposer : public Composer {

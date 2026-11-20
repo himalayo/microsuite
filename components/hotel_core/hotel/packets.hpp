@@ -10,6 +10,7 @@ namespace in {
 constexpr uint16_t SECURE_LOGIN = 2419;
 constexpr uint16_t USER_DATA_REQUEST = 357;
 constexpr uint16_t REQUEST_ACHIEVEMENTS = 219;
+constexpr uint16_t REQUEST_CREDITS = 273;
 }
 
 // server -> client
@@ -42,6 +43,8 @@ constexpr uint16_t ADD_USER_BADGE = 2493;
 constexpr uint16_t ADD_HABBO_ITEM = 2103;
 constexpr uint16_t USER_POINTS = 2275;
 constexpr uint16_t NAVIGATOR_SAVED_SEARCHES = 3984;
+constexpr uint16_t USER_CREDITS = 3475;
+constexpr uint16_t USER_CURRENCY = 2018;
 }  // namespace out
 
 }  // namespace hotel::packets

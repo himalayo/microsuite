@@ -15,6 +15,12 @@
 
 namespace hotel {
 
+constexpr int32_t DEFAULT_CURRENCIES[] = {0, 1, 2, 3, 4, 5, 101, 102, 103, 104, 105};
+
+struct Currency {
+    int32_t type;
+    int32_t amount;
+};
 struct User {
     User() : inventory(*this) {}
     // The inventory refers back to this User, so a copy would point at the original: users stay in place in UserStore.
@@ -58,10 +64,6 @@ struct User {
     }
 
     // Activity points by currency type (Arcturus's users_currency): 0 for a type the user has none of.
-    struct Currency {
-        int32_t type;
-        int32_t amount;
-    };
     std::vector<Currency> currencies;
     int32_t currency(int32_t type) const {
         for (const Currency& c : currencies)
