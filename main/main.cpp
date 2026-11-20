@@ -5,6 +5,7 @@
 //   ws/      /ws               JSON WebSocket
 //   hotel/   /hotel            binary packet WebSocket
 //   web/     /                 test page
+//   rcon/    USB serial port   JSON admin commands, one per line
 //
 // Every piece of session and client state is touched only from the HTTP server's task: URI handlers, the close callback, and the
 // housekeeping work queued with httpd_queue_work all run there, so no locks are needed.
@@ -26,6 +27,7 @@
 #include "esp_wifi.h"
 #include "hotel/hotel.hpp"
 #include "nvs_flash.h"
+#include "rcon/rcon.hpp"
 #include "rest/rest.hpp"
 #include "secrets.h"  // WIFI_SSID, WIFI_PASSWORD (scripts/setup_secrets.py)
 #include "web/web.hpp"
@@ -113,5 +115,6 @@ extern "C" void app_main(void) {
         err = nvs_flash_init();
     }
     ESP_ERROR_CHECK(err);
+    rcon::start();
     start_wifi();
 }

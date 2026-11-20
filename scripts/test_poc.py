@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""End-to-end test of the running board, standard library only:  python3 scripts/test_poc.py BOARD_IP"""
-import base64, hashlib, http.client, json, os, re, socket, struct, sys, time
+"""End-to-end test of the running board:  python3 scripts/test_poc.py BOARD_IP [SERIAL_PORT]
+
+Standard library only. With SERIAL_PORT (such as /dev/ttyUSB0), the RCON commands on the board's serial port are tested too."""
+import base64, hashlib, http.client, json, os, re, select, socket, struct, sys, termios, time
 
 HOST = sys.argv[1]
 SECRETS = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "main", "secrets.h"), encoding="utf-8").read()
@@ -111,6 +113,8 @@ PKT_SECURE_LOGIN = 2419
 PKT_SECURE_LOGIN_OK = 2419
 PKT_USER_HOME_ROOM = 2875
 PKT_USER_EFFECTS_LIST = 340
+PKT_EFFECTS_LIST_ADD = 2867
+INT32_MAX = 2**31 - 1
 
 
 def packet(header, body=b"", length=None):
@@ -134,9 +138,73 @@ def is_home_room(f):
     return f is not None and f[0] == 2 and f[1][:6] == packet(PKT_USER_HOME_ROOM, bytes(8))[:6] and len(f[1]) == 14
 
 
+def effects_list(f):
+    """UserEffectsList as {effect: (type, duration, inactive, seconds, permanent)}, or None when f is not one.
+    [int32 count] then per effect [int32 effect][int32 type][int32 duration][int32 inactive][int32 seconds][bool permanent]"""
+    if f is None or f[0] != 2 or len(f[1]) < 10:
+        return None
+    b = f[1]
+    length, header, count = struct.unpack(">iHi", b[:10])
+    if header != PKT_USER_EFFECTS_LIST or length != len(b) - 4 or count < 0 or len(b) != 10 + 21 * count:
+        return None
+    entries = (struct.unpack(">iiiii?", b[10 + 21 * i:31 + 21 * i]) for i in range(count))
+    return {e[0]: e[1:] for e in entries}
+
+
 def is_effects_list(f):
-    """UserEffectsList for a user with no effects: [int32 count = 0]"""
-    return f is not None and f == (2, packet(PKT_USER_EFFECTS_LIST, bytes(4)))
+    """A well-formed UserEffectsList. Not necessarily empty: RCON tests on an earlier run may have given effects."""
+    return effects_list(f) is not None
+
+
+def effects_list_add(effect, duration):
+    """EffectsListAdd: [int32 effect][int32 type][int32 duration][bool permanent]"""
+    return (2, packet(PKT_EFFECTS_LIST_ADD, struct.pack(">iii?", effect, 0, duration if duration > 0 else INT32_MAX, duration <= 0)))
+
+
+class Rcon:
+    """The board's serial port, raw 8N1 at 115200. Plain termios: reading through pyserial 3.5 here returned the last received chunk
+    over and over. Opening the port sets DTR and RTS together, which does not reset the board, and with HUPCL off closing it leaves
+    them alone."""
+
+    def __init__(self, port):
+        self.fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+        a = termios.tcgetattr(self.fd)
+        a[0] = a[1] = a[3] = 0  # no input, output or line processing
+        a[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+        a[4] = a[5] = termios.B115200
+        termios.tcsetattr(self.fd, termios.TCSANOW, a)
+        termios.tcflush(self.fd, termios.TCIFLUSH)
+        self.buf = b""
+
+    def write(self, data):
+        os.write(self.fd, data)
+
+    def readline(self, deadline):
+        """The next line without its line ending, or None at the deadline"""
+        while b"\n" not in self.buf:
+            left = deadline - time.time()
+            if left <= 0 or not select.select([self.fd], [], [], left)[0]:
+                return None
+            self.buf += os.read(self.fd, 4096)
+        line, self.buf = self.buf.split(b"\n", 1)
+        return line.rstrip(b"\r").decode(errors="replace")
+
+    def close(self):
+        os.close(self.fd)
+
+
+def rcon_raw(s, line, timeout=5):
+    """Sends one line; the reply, skipping log lines, or None"""
+    s.write(line + b"\n")
+    deadline = time.time() + timeout
+    while (got := s.readline(deadline)) is not None:
+        if got.startswith("RCON "):
+            return json.loads(got[5:])
+    return None
+
+
+def rcon(s, key, data):
+    return rcon_raw(s, json.dumps({"key": key, "data": data}).encode())
 
 
 def nothing_arrives(w, seconds):
@@ -245,7 +313,7 @@ check("hotel login gets SecureLoginOK", f == (2, packet(PKT_SECURE_LOGIN_OK)), f
 f = h.raw()
 check("  then UserHomeRoom with its two int32s", is_home_room(f), f)
 f = h.raw()
-check("  then an empty UserEffectsList", is_effects_list(f), f)
+check("  then UserEffectsList", is_effects_list(f), f)
 w, m = authed_ws(ht)
 check("same token also works on /ws", m and m.get("type") == "auth_ok", m)
 w.send({"type": "broadcast", "data": "json only"})
@@ -292,6 +360,43 @@ m = w.recv(10)
 check("expiry ends the websocket", m == {"type": "session_ended", "reason": "expired"}, m)
 check("  and the connection is closed", w.closed())
 check("expired token is rejected", api("GET", "/api/session", token=short)[0] == 401)
+
+if len(sys.argv) > 2:  # RCON on the serial port
+    s = Rcon(sys.argv[2])
+    ht = login(60)
+    h, f = hotel_login(ht)
+    check("rcon: hotel login", f == (2, packet(PKT_SECURE_LOGIN_OK)) and is_home_room(h.raw()) and is_effects_list(h.raw()), f)
+    r = rcon(s, "giveeffect", {"username": USER, "effect_id": 7, "duration": 3600})
+    check("rcon giveeffect succeeds", r == {"status": 0, "message": ""}, r)
+    f = h.raw()
+    check("  and the client gets EffectsListAdd", f == effects_list_add(7, 3600), f)
+    r = rcon(s, "giveeffect", {"username": USER, "effect_id": 8, "duration": 0})
+    f = h.raw()
+    check("rcon giveeffect with duration 0 is permanent", r == {"status": 0, "message": ""} and f == effects_list_add(8, 0), (r, f))
+    h2, f = hotel_login(ht)
+    h2.raw()  # UserHomeRoom
+    effs = effects_list(h2.raw())
+    e7 = (effs or {}).get(7)
+    check("next login lists the timed effect, none in use", e7 is not None and e7[:2] == (0, 3600) and e7[2] >= 1 and e7[3:] == (0, False), effs)
+    check("  and the permanent one", (effs or {}).get(8) == (0, INT32_MAX, 0, 0, True), effs)
+    r = rcon(s, "giveeffect", {"username": "nobody-" + os.urandom(4).hex(), "effect_id": 7})
+    check("rcon unknown username gives status 2", r and r["status"] == 2, r)
+    r = rcon(s, "giveeffect", {"user_id": 99999, "effect_id": 7})
+    check("rcon unknown user_id gives status 2", r and r["status"] == 2, r)
+    r = rcon(s, "giveeffect", {"username": USER})
+    check("rcon without effect_id gives status 1", r == {"status": 1, "message": "effect_id required"}, r)
+    r = rcon(s, "nosuchcommand", {})
+    check("rcon unknown key gives status 1", r == {"status": 1, "message": "unknown key"}, r)
+    r = rcon_raw(s, b"not json")
+    check("rcon invalid JSON gives status 1", r == {"status": 1, "message": "invalid json"}, r)
+    r = rcon_raw(s, b"x" * 300)
+    check("rcon over-long line gives status 1", r == {"status": 1, "message": "line too long"}, r)
+    check("rcon errors send the client nothing", nothing_arrives(h2, 1))
+    api("POST", "/api/logout", token=ht)
+    time.sleep(1)  # the user goes offline once the server has closed the socket
+    r = rcon(s, "giveeffect", {"username": USER, "effect_id": 7})
+    check("rcon giveeffect to an offline user stores it", r == {"status": 0, "message": "user offline; effect stored"}, r)
+    s.close()
 
 status, _, _ = api("GET", "/api/health")
 check("board is still healthy", status == 200, status)

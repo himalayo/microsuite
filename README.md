@@ -42,6 +42,22 @@ The first packet must be `SECURE_LOGIN` (2419) with the token from `POST /api/lo
 
 `/hotel` clients are separate from `/ws` clients: they get none of the JSON messages. Logout or expiry of their session closes them.
 
+## RCON on the USB serial port
+
+Admin commands, modelled on Arcturus's RCON: one JSON request per line on the board's serial port (115200 baud, the same port as
+the log), answered by one line starting with `RCON `, so replies can be told apart from log lines.
+
+    {"key":"giveeffect","data":{"username":"admin","effect_id":7,"duration":3600}}
+    RCON {"status":0,"message":""}
+
+`status` is 0 ok, 1 error, 2 user not found, 4 system error. Lines are at most 256 bytes.
+
+| key | data | Effect |
+|---|---|---|
+| `giveeffect` | `user_id` or `username`, `effect_id`, `duration` (seconds, optional, default 86400; 0 or less is permanent) | one more of the effect, as if bought; an online user gets `EffectsListAdd` |
+
+A user exists once they have logged in on `/hotel`. There is no authentication: anyone with the USB cable controls every user.
+
 ## Code layout
 
 | Folder | Contents |
@@ -52,6 +68,7 @@ The first packet must be `SECURE_LOGIN` (2419) with the token from `POST /api/lo
 | `main/ws/` | `/ws`, JSON |
 | `main/hotel/` | `/hotel`: `hotel.cpp` framing and connections, `codec.hpp` reader and writer, `packets.hpp` header IDs, `composers.hpp` outgoing packets, `handlers.cpp` incoming packets |
 | `main/web/` | the test page |
+| `main/rcon/` | RCON on the serial port |
 
 A protocol module registers its own endpoint in `start()`, keeps its own `core::ClientTable`, and hears about ended sessions through
 `core::g_sessions.add_end_listener`. To add a `/hotel` packet: its ID in `packets.hpp`, a composer in `composers.hpp` for a reply, and
@@ -64,7 +81,7 @@ Needs Docker (image `espressif/idf:v5.5.1`) and `pip install esptool`.
     python3 scripts/setup_secrets.py         # Wi-Fi details, and a generated API password, in main/secrets.h
     scripts/build.sh
     scripts/flash.sh /dev/ttyUSB0            # erases the whole board first
-    python3 scripts/test_poc.py BOARD_IP
+    python3 scripts/test_poc.py BOARD_IP [/dev/ttyUSB0]   # with the serial port, RCON is tested too
     scripts/host_test.sh                     # unit tests in test/host, on this PC with g++, no board needed
 
 For clangd (Emacs, VS Code, ...), run `scripts/lsp_setup.sh` once, and again after adding a component to `main/CMakeLists.txt`. It copies
