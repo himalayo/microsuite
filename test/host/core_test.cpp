@@ -595,16 +595,25 @@ void achievements_from_redis() {
     using core::resp::Reply;
     auto bulk = [](std::string s) { return Reply{Reply::Type::Bulk, std::move(s), 0, {}}; };
     Reply hash{Reply::Type::Array, "", 0,
-               {bulk("ACH_Login"), bulk("1:1,2:3,3:10"), bulk("RoomBuilder"), bulk("1:5"), bulk("Broken"), bulk("1:x"),
-                bulk("Trailing"), bulk("1:1,"), bulk("Empty"), bulk("")}};
-    std::vector<hotel::AchievementLevels> list;
+               {bulk("ACH_Login"), bulk("7|identity|1:1:10:0:10,2:3:20:0:20,3:10:30:5:30"), bulk("RoomBuilder"), bulk("9|room_builder|1:5:0:0:0"),
+                bulk("Broken"), bulk("1|games|1:x:0:0:0"), bulk("Short"), bulk("1|games|1:1:0:0"), bulk("Trailing"), bulk("1|games|1:1:0:0:0,"),
+                bulk("NoLevels"), bulk("1|games|"), bulk("NoCategory"), bulk("1||1:1:0:0:0"), bulk("NoId"), bulk("|games|1:1:0:0:0"),
+                bulk("Old"), bulk("1:1,2:3")}};
+    std::vector<hotel::Achievement> list;
     CHECK(hotel::read_achievements(hash, list));
-    CHECK(list.size() == 2 && list[0].name == "ACH_Login" && list[1].name == "RoomBuilder");  // the malformed ones left out
+    CHECK(list.size() == 2);  // the malformed ones left out
+    if (list.size() != 2) return;
+    CHECK(list[0].id == 7 && list[0].name == "ACH_Login" && list[0].category == "identity");
+    CHECK(list[1].id == 9 && list[1].name == "RoomBuilder" && list[1].category == "room_builder");
+    std::vector<hotel::AchievementLevel> levels;
+    CHECK(hotel::for_each_level(list[0].levels, [&](const hotel::AchievementLevel& l) { levels.push_back(l); }) == 3);
+    CHECK(levels.size() == 3 && levels[2].level == 3 && levels[2].progress == 10 && levels[2].reward_amount == 30 &&
+          levels[2].reward_type == 5 && levels[2].points == 30);
     CHECK(!hotel::read_achievements(bulk("x"), list));
     CHECK(!hotel::read_achievements(Reply{Reply::Type::Array, "", 0, {bulk("odd")}}, list));
     static_assert(hotel::badge_name("ACH_Login") == "Login" && hotel::badge_name("Login") == "Login");
 
-    // The body, as Nitro reads it: the name without ACH_, the number of levels, then level, progress pairs
+    // InventoryAchievements, as Nitro reads it: the name without ACH_, the number of levels, then level, progress pairs
     std::vector<uint8_t> bytes(256);
     hotel::Writer w{std::span<uint8_t>(bytes)};
     CHECK(hotel::InventoryAchievementsComposer{list}.compose(w));
@@ -613,6 +622,155 @@ void achievements_from_redis() {
     CHECK(r.i32() == 2);
     CHECK(r.str() == "Login" && r.i32() == 3 && r.i32() == 1 && r.i32() == 1 && r.i32() == 2 && r.i32() == 3 && r.i32() == 3 && r.i32() == 10);
     CHECK(r.str() == "RoomBuilder" && r.i32() == 1 && r.i32() == 1 && r.i32() == 5 && r.at_end());
+}
+
+// One AchievementList entry, in Nitro's AchievementData order.
+struct ListEntry {
+    int32_t id, level;
+    std::string badge;
+    int32_t start, needed, reward, reward_type, progress;
+    bool final_level;
+    std::string category, sub;
+    int32_t level_count, display;
+    bool operator==(const ListEntry&) const = default;
+};
+ListEntry read_entry(BodyReader& r) {
+    ListEntry e;
+    e.id = r.i32();
+    e.level = r.i32();
+    e.badge = r.str();
+    e.start = r.i32();
+    e.needed = r.i32();
+    e.reward = r.i32();
+    e.reward_type = r.i32();
+    e.progress = r.i32();
+    e.final_level = r.boolean();
+    e.category = r.str();
+    e.sub = r.str();
+    e.level_count = r.i32();
+    e.display = r.i32();
+    return e;
+}
+
+// AchievementList for one achievement, three levels, at several progresses, against what Arcturus's AchievementListComposer sends.
+void achievement_list_follows_progress() {
+    const hotel::Achievement ach{.id = 7, .name = "Login", .category = "identity", .levels = "1:5:10:0:10,2:8:20:0:20,3:15:30:4:30"};
+    hotel::User u;
+    auto entry_at = [&](int32_t progress) {
+        u.achievements.clear();
+        if (progress >= 0) u.achievements.push_back({7, progress});
+        std::vector<uint8_t> bytes(256);
+        hotel::Writer w{std::span<uint8_t>(bytes)};
+        CHECK((hotel::AchievementListComposer{u, std::span(&ach, 1)}.compose(w)));
+        bytes.resize(w.size());
+        BodyReader r{bytes};
+        CHECK(r.i32() == 1);
+        const ListEntry e = read_entry(r);
+        CHECK(r.str().empty() && r.at_end());  // the default category
+        return e;
+    };
+    // Not started: working on level 1
+    CHECK((entry_at(-1) == ListEntry{7, 1, "ACH_Login1", 0, 5, 10, 0, 0, false, "identity", "", 3, 0}));
+    CHECK((entry_at(0) == ListEntry{7, 1, "ACH_Login1", 0, 5, 10, 0, 0, false, "identity", "", 3, 0}));
+    CHECK((entry_at(4) == ListEntry{7, 1, "ACH_Login1", 0, 5, 10, 0, 4, false, "identity", "", 3, 0}));
+    // Level 1 done (5 reached): working on level 2, from 5 to 8
+    CHECK((entry_at(6) == ListEntry{7, 2, "ACH_Login2", 5, 8, 20, 0, 6, false, "identity", "", 3, 0}));
+    CHECK((entry_at(8) == ListEntry{7, 3, "ACH_Login3", 8, 15, 30, 4, 8, false, "identity", "", 3, 0}));
+    // The last level reached: no next level, achieved
+    CHECK((entry_at(15) == ListEntry{7, 3, "ACH_Login3", 15, -1, -1, -1, 15, true, "identity", "", 3, 1}));
+    CHECK((entry_at(99) == ListEntry{7, 3, "ACH_Login3", 15, -1, -1, -1, 99, true, "identity", "", 3, 1}));
+}
+
+// Arcturus's progressAchievement, step by step, for an online user: the packets each step sends, and the badge, score and currency.
+void progressing_an_achievement() {
+    begin();
+    hotel::User* dave = hotel::g_users.find_by_username("dave");
+    CHECK(dave != nullptr);
+    if (!dave) return;
+    CHECK(login(38, token_for("dave")));
+    fake::run_posted();
+    const hotel::Achievement ach{.id = 40, .name = "Chef", .category = "games", .levels = "1:2:10:0:5,2:5:20:105:15,3:9:0:0:25"};
+    const int32_t score = dave->achievement_score;
+    auto step = [&](int32_t amount, hotel::Progressed expected, std::vector<uint16_t> packets) {
+        fake::sent.clear();
+        CHECK(hotel::progress_achievement(*dave, ach, amount) == expected);
+        fake::run_posted();
+        CHECK(headers_sent_to(38) == packets);
+    };
+    using P = hotel::Progressed;
+    // 1 of 2: progress only. The AchievementProgress body: working on level 1
+    step(1, P::Progress, {out::ACHIEVEMENT_PROGRESS});
+    if (!fake::sent.empty()) {
+        BodyReader r{fake::sent[0].bytes};
+        CHECK((read_entry(r) == ListEntry{40, 1, "ACH_Chef1", 0, 2, 10, 0, 1, false, "games", "", 3, 0}) && r.at_end());
+    }
+    // 2: level 1 reached. A new badge, score +5, 10 of currency 0
+    step(1, P::LevelUp, {out::ACHIEVEMENT_PROGRESS, out::ACHIEVEMENT_UNLOCKED, out::ADD_USER_BADGE, out::ADD_HABBO_ITEM, out::USER_POINTS});
+    const hotel::inventory::Badge* badge = dave->inventory.badges.find("ach_chef1");  // case ignored
+    CHECK(badge && badge->code == "ACH_Chef1");
+    const int32_t badge_id = badge ? badge->id : -1;
+    CHECK(dave->achievement_score == score + 5 && dave->currency(0) == 10);
+    for (const fake::Sent& s : fake::sent) {
+        BodyReader r{s.bytes};
+        switch (header_of(s)) {
+            case out::ACHIEVEMENT_PROGRESS:  // now working on level 2, from 2 to 5
+                CHECK((read_entry(r) == ListEntry{40, 2, "ACH_Chef2", 2, 5, 20, 105, 2, false, "games", "", 3, 0}) && r.at_end());
+                break;
+            case out::ACHIEVEMENT_UNLOCKED:
+                CHECK(r.i32() == 40 && r.i32() == 1 && r.i32() == 144 && r.str() == "ACH_Chef1" && r.i32() == 10 && r.i32() == 0);
+                CHECK(r.i32() == 0 && r.i32() == 10 && r.i32() == 21 && r.str().empty() && r.str() == "GAMES" && r.boolean() && r.at_end());
+                break;
+            case out::ADD_USER_BADGE: CHECK(r.i32() == badge_id && r.str() == "ACH_Chef1" && r.at_end()); break;
+            case out::ADD_HABBO_ITEM: CHECK(r.i32() == 1 && r.i32() == 4 && r.i32() == 1 && r.i32() == badge_id && r.at_end()); break;
+            case out::USER_POINTS: CHECK(r.i32() == 10 && r.i32() == 10 && r.i32() == 0 && r.at_end()); break;
+            default: break;
+        }
+    }
+    // 5: level 2. The same badge renamed (no AddUserBadge), 20 of currency 105
+    step(3, P::LevelUp, {out::ACHIEVEMENT_PROGRESS, out::ACHIEVEMENT_UNLOCKED, out::ADD_HABBO_ITEM, out::USER_POINTS});
+    CHECK(dave->inventory.badges.find("ACH_Chef1") == nullptr && dave->inventory.badges.find("ACH_Chef2") &&
+          dave->inventory.badges.find("ACH_Chef2")->id == badge_id && dave->inventory.badges.badges().size() == 1);
+    CHECK(dave->achievement_score == score + 20 && dave->currency(105) == 20 && dave->currency(0) == 10);
+    for (const fake::Sent& s : fake::sent) {
+        BodyReader r{s.bytes};
+        if (header_of(s) == out::ACHIEVEMENT_UNLOCKED)
+            CHECK(r.i32() == 40 && r.i32() == 2 && r.i32() == 144 && r.str() == "ACH_Chef2" && r.i32() == 20 && r.i32() == 105 &&
+                  r.i32() == 0 && r.i32() == 10 && r.i32() == 21 && r.str() == "ACH_Chef1");
+    }
+    // Past the last level in one go (5 + 10): level 3, no reward (amount 0), so no UserPoints
+    step(10, P::LevelUp, {out::ACHIEVEMENT_PROGRESS, out::ACHIEVEMENT_UNLOCKED, out::ADD_HABBO_ITEM});
+    CHECK(dave->achievement_score == score + 45 && dave->achievement_progress(40) == 15);
+    if (!fake::sent.empty()) {  // at the last level: target is level 3, no next level, achieved
+        BodyReader r{fake::sent[0].bytes};
+        CHECK((read_entry(r) == ListEntry{40, 3, "ACH_Chef3", 9, 0, 0, 0, 15, true, "games", "", 3, 0}) && r.at_end());
+    }
+    // Done: nothing changes, nothing is sent
+    step(1, P::AlreadyDone, {});
+    CHECK(dave->achievement_progress(40) == 15);
+    end({38});
+}
+
+void request_achievements() {
+    begin();
+    CHECK(hotel::on_open(36));
+    CHECK(hotel::on_message(36, request_packet(hotel::packets::in::REQUEST_ACHIEVEMENTS)));  // before login: ignored
+    fake::run_posted();
+    CHECK(fake::sent.empty() && fake::closed.empty());
+    end({36});
+
+    // Redis is not started here: the list is sent empty, with its default category
+    begin();
+    CHECK(login(37, token_for("alice")));
+    fake::run_posted();
+    fake::sent.clear();
+    CHECK(hotel::on_message(37, request_packet(hotel::packets::in::REQUEST_ACHIEVEMENTS)));
+    fake::run_posted();
+    CHECK(headers_sent_to(37) == std::vector<uint16_t>{out::ACHIEVEMENT_LIST});
+    if (fake::sent.size() == 1) {
+        BodyReader r{fake::sent[0].bytes};
+        CHECK(r.i32() == 0 && r.str().empty() && r.at_end());
+    }
+    end({37});
 }
 
 void rank_table() {
@@ -665,6 +823,9 @@ int main() {
         {"club_period_arithmetic", club_period_arithmetic},
         {"club_shows_in_userclub_and_permissions", club_shows_in_userclub_and_permissions},
         {"achievements_from_redis", achievements_from_redis},
+        {"achievement_list_follows_progress", achievement_list_follows_progress},
+        {"request_achievements", request_achievements},
+        {"progressing_an_achievement", progressing_an_achievement},
         {"rank_table", rank_table},
         {"access_values", access_values},
     };

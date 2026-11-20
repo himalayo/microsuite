@@ -39,6 +39,42 @@ struct User {
     bool allow_name_change = false;
     const Rank* rank = &DEFAULT_RANK;  // an entry of RANKS, never null
     int32_t achievement_score = 0;
+    // Progress in the achievements the user has started, by achievement id (see hotel/achievements.hpp).
+    struct AchievementProgress {
+        int32_t achievement_id;
+        int32_t progress;
+    };
+    std::vector<AchievementProgress> achievements;
+    // The user's progress in an achievement, or -1 when they have not started it (Arcturus's getAchievementProgress).
+    int32_t achievement_progress(int32_t achievement_id) const {
+        for (const AchievementProgress& p : achievements)
+            if (p.achievement_id == achievement_id) return p.progress;
+        return -1;
+    }
+    void set_achievement_progress(int32_t achievement_id, int32_t progress) {
+        for (AchievementProgress& p : achievements)
+            if (p.achievement_id == achievement_id) return void(p.progress = progress);
+        achievements.push_back({achievement_id, progress});
+    }
+
+    // Activity points by currency type (Arcturus's users_currency): 0 for a type the user has none of.
+    struct Currency {
+        int32_t type;
+        int32_t amount;
+    };
+    std::vector<Currency> currencies;
+    int32_t currency(int32_t type) const {
+        for (const Currency& c : currencies)
+            if (c.type == type) return c.amount;
+        return 0;
+    }
+    // Adds amount (which may be negative) and returns the new balance.
+    int32_t add_currency(int32_t type, int32_t amount) {
+        for (Currency& c : currencies)
+            if (c.type == type) return c.amount += amount;
+        currencies.push_back({type, amount});
+        return amount;
+    }
     std::vector<int32_t> favorite_rooms;  // room ids
     std::vector<SavedSearch> saved_searches;
     bool got_default_saved_searches = false;  // DEFAULT_SAVED_SEARCHES have been added and sent, on the first login since boot

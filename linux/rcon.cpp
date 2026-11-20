@@ -1,5 +1,6 @@
 // RCON on Linux: the same JSON lines as on the board's serial port, read from stdin and, when enabled, from TCP on 127.0.0.1. Each
-// reader runs on its own thread and hands each line to the game thread, waiting for the reply. Replies are "RCON {...}" lines.
+// reader runs on its own thread and hands each line to the game thread, waiting for the reply (which may come after a Redis round
+// trip). Replies are "RCON {...}" lines.
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -28,7 +29,7 @@ std::atomic<int> g_tcp_clients{0};
 std::string run_on_game_thread(std::string line) {
     auto reply = std::make_shared<std::promise<std::string>>();
     std::future<std::string> result = reply->get_future();
-    if (!platform::post([line = std::move(line), reply] { reply->set_value(rcon::run(line)); }))
+    if (!platform::post([line = std::move(line), reply] { rcon::run(line, [reply](const std::string& r) { reply->set_value(r); }); }))
         return rcon::reply_json(rcon::SYSTEM_ERROR, "busy");
     return result.get();
 }

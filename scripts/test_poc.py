@@ -137,6 +137,13 @@ PKT_GAME_CENTER_ACCOUNT_INFO = 2893
 PKT_USER_CLUB = 954
 PKT_INVENTORY_ACHIEVEMENTS = 2501
 PKT_NAVIGATOR_SAVED_SEARCHES = 3984
+PKT_REQUEST_ACHIEVEMENTS = 219
+PKT_ACHIEVEMENT_LIST = 305
+PKT_ACHIEVEMENT_PROGRESS = 2107
+PKT_ACHIEVEMENT_UNLOCKED = 806
+PKT_ADD_USER_BADGE = 2493
+PKT_ADD_HABBO_ITEM = 2103
+PKT_USER_POINTS = 2275
 # After SecureLoginOK, UserHomeRoom and UserEffectsList, in this order. UserClothes (when the user owns clothing) and
 # InventoryAchievements wait for Redis, so they can land anywhere after those three, and so can NavigatorSavedSearches, which comes
 # after UserClub on a user's first login since the server started.
@@ -166,7 +173,7 @@ def header_of(f):
 
 def tail_bodies():
     """The fixed bodies of the LOGIN_TAIL packets, as Arcturus sends them: {header: [body, ...]} in order. UserPermissions,
-    CfhTopics and UserClub are checked separately."""
+    CfhTopics, UserClub and UserAchievementScore (which rcon progressachievement raises) are checked separately."""
     i = lambda *v: struct.pack(f">{len(v)}i", *v)
     game = lambda gid, name, bg, url: i(gid) + pstr(name) + pstr(bg) + pstr("") + pstr(url) + pstr("")
     return {
@@ -174,7 +181,6 @@ def tail_bodies():
         PKT_AVAILABILITY_STATUS: [b"\x01\x00\x01"],  # open, not shutting down, authentic
         PKT_PING: [b""],
         PKT_ENABLE_NOTIFICATIONS: [b"\x01"],
-        PKT_USER_ACHIEVEMENT_SCORE: [i(0)],
         PKT_IS_FIRST_LOGIN_OF_DAY: [b"\x01"],
         PKT_MYSTERY_BOX_KEYS: [pstr("") + pstr("")],
         PKT_BUILDERS_CLUB_EXPIRED: [i(INT32_MAX, 0, 100, INT32_MAX, 0)],
@@ -210,6 +216,33 @@ def inventory_achievements(f):
     except (struct.error, UnicodeDecodeError):
         return None
     return out if pos == len(b) else None
+
+
+def achievement_list(f):
+    """AchievementList (305) as ([entry, ...], default category), each entry a tuple in Nitro's AchievementData order: (id, level,
+    badge, progress at level start, progress needed, reward amount, reward type, progress, final level, category, sub-category,
+    level count, display method). None when f is not one."""
+    if header_of(f) != PKT_ACHIEVEMENT_LIST:
+        return None
+    b, pos = f[1], 6
+
+    def take(fmt):
+        nonlocal pos
+        v = struct.unpack_from(fmt, b, pos)[0]
+        pos += struct.calcsize(fmt)
+        return v
+
+    def text():
+        n = take(">H")
+        return take(f">{n}s").decode()
+
+    try:
+        entries = [(take(">i"), take(">i"), text(), take(">i"), take(">i"), take(">i"), take(">i"), take(">i"), take(">?"), text(), text(),
+                    take(">i"), take(">i")) for _ in range(take(">i"))]
+        default = text()
+    except (struct.error, UnicodeDecodeError):
+        return None
+    return (entries, default) if pos == len(b) else None
 
 
 def achievements_ok(f):
@@ -259,6 +292,9 @@ def login_tail_ok(frames):
                 return False
         elif h == PKT_USER_PERMISSIONS:
             if user_permissions(f) is None:
+                return False
+        elif h == PKT_USER_ACHIEVEMENT_SCORE:
+            if len(f[1]) != 10 or struct.unpack(">i", f[1][6:])[0] < 0:
                 return False
         elif h == PKT_USER_CLUB:
             club = user_club(f)
@@ -628,6 +664,20 @@ check("  CfhTopics: the 6 categories of base_database.sql, 32 topics",
 f = saved_searches_after(h, {k: v for k, v in by_header.items() if k == PKT_NAVIGATOR_SAVED_SEARCHES})
 if f is not None:  # only on the user's first login since the server started
     check("  and NavigatorSavedSearches: the three defaults (first login since the server started)", saved_searches_ok(f), f)
+h.frame(2, packet(PKT_REQUEST_ACHIEVEMENTS))
+al = achievement_list(h.raw())
+entries = {e[0]: e for e in al[0]} if al else {}
+# The rcon checks below progress AdvancedHorticulturist (981), so on a second run against the same server it has been started.
+check(f"RequestAchievements gets AchievementList: {ACHIEVEMENTS} achievements, none started (but 981), each working on its level 1",
+      al is not None and len(al[0]) == ACHIEVEMENTS and al[1] == "" and len(entries) == ACHIEVEMENTS
+      and all(e[1] == 1 and e[2].endswith("1") and e[3] == 0 and e[4] > 0 and e[7] == 0 and not e[8] and e[12] == 0
+              for e in al[0] if e[0] != 981)
+      and sum(e[11] for e in al[0]) == ACHIEVEMENT_LEVELS, al and [e for e in al[0] if e[0] != 981 and (e[1] != 1 or e[7] or e[8])][:3])
+# base_database.sql: AdvancedHorticulturist is ids 981-990, games, 10 levels; level 1 needs 1 and rewards 10 of currency 0
+e = entries.get(981)
+check("  with each achievement's id, category, rewards and level count from the database",
+      e == (981, 1, "ACH_AdvancedHorticulturist1", 0, 1, 10, 0, 0, False, "games", "", 10, 0)
+      or (e is not None and e[7] > 0 and e[2] == f"ACH_AdvancedHorticulturist{e[1]}" and e[9:12] == ("games", "", 10)), e)
 h.frame(2, packet(PKT_USER_DATA_REQUEST))
 f = h.raw()
 ud = user_data(f)
@@ -747,6 +797,44 @@ if len(sys.argv) > 2:  # RCON on the serial port, or over TCP
                           ({"type": "HABBO_CLUB", "action": "add", "duration": 0}, "duration must be > 0")):
         r = rcon(s, "modifysubscription", {"username": USER, **data})
         check(f"rcon modifysubscription: {message}", r == {"status": 1, "message": message}, r)
+    # progressachievement: AdvancedHorticulturist (981) has 10 levels, each with a credits reward. Each run takes the user up one level.
+    h2.frame(2, packet(PKT_REQUEST_ACHIEVEMENTS))
+    al = achievement_list(h2.raw())
+    e = next((x for x in al[0] if x[0] == 981), None) if al else None
+    if e is None or e[8]:
+        check("rcon progressachievement: AdvancedHorticulturist in the list, not finished", False, e)
+    else:
+        level, start, needed, reward, rtype, progress = e[1], e[3], e[4], e[5], e[6], e[7]
+        r = rcon(s, "progressachievement", {"username": USER, "achievement_id": 981, "progress": needed - progress})
+        frames = []
+        try:
+            while not frames or header_of(frames[-1]) != PKT_USER_POINTS:
+                frames.append(h2.raw(3))
+        except TimeoutError:
+            pass
+        order = [header_of(f) for f in frames]
+        unlocked = frames[1][1] if len(frames) > 1 else b""
+        check(f"rcon progressachievement to level {level}: AchievementProgress, AchievementUnlocked, the badge, UserPoints",
+              r == {"status": 0, "message": "level up"}
+              and order in ([PKT_ACHIEVEMENT_PROGRESS, PKT_ACHIEVEMENT_UNLOCKED, PKT_ADD_USER_BADGE, PKT_ADD_HABBO_ITEM, PKT_USER_POINTS],
+                            [PKT_ACHIEVEMENT_PROGRESS, PKT_ACHIEVEMENT_UNLOCKED, PKT_ADD_HABBO_ITEM, PKT_USER_POINTS])
+              and (PKT_ADD_USER_BADGE in order) == (level == 1)  # level 1 adds the badge; later levels rename it
+              and unlocked[6:14] == struct.pack(">ii", 981, level) and pstr(f"ACH_AdvancedHorticulturist{level}") in unlocked
+              and struct.unpack(">ii", frames[-1][1][10:18]) == (reward, rtype), (r, order, frames[:2]))
+        r = rcon(s, "progressachievement", {"username": USER, "achievement_id": 981, "progress": 0})
+        f = h2.raw()
+        check("  progress 0 sends AchievementProgress only", r == {"status": 0, "message": ""} and header_of(f) == PKT_ACHIEVEMENT_PROGRESS
+              and nothing_arrives(h2, 0.5), (r, f))
+        h2.frame(2, packet(PKT_REQUEST_ACHIEVEMENTS))
+        al = achievement_list(h2.raw())
+        e2 = next((x for x in al[0] if x[0] == 981), None) if al else None
+        check("  and AchievementList shows the progress and the next level", e2 is not None and e2[7] == needed and e2[3] == needed
+              and (e2[1] == level + 1 or e2[8]), e2)
+    for data, status, message in (({"achievement_id": 99999999, "progress": 1}, 1, "achievement not found"),
+                                  ({"progress": 1}, 1, "achievement_id required"),
+                                  ({"achievement_id": 981}, 1, "progress required")):
+        r = rcon(s, "progressachievement", {"username": USER, **data})
+        check(f"rcon progressachievement: {message}", r == {"status": status, "message": message}, r)
     r = rcon(s, "giveeffect", {"username": "nobody-" + os.urandom(4).hex(), "effect_id": 7})
     check("rcon unknown username gives status 2", r and r["status"] == 2, r)
     r = rcon(s, "giveeffect", {"user_id": 99999, "effect_id": 7})
@@ -762,6 +850,8 @@ if len(sys.argv) > 2:  # RCON on the serial port, or over TCP
     check("rcon errors send the client nothing", nothing_arrives(h2, 1))
     api("POST", "/api/logout", token=ht)
     time.sleep(1)  # the user goes offline once the server has closed the socket
+    r = rcon(s, "progressachievement", {"username": USER, "achievement_id": 981, "progress": 1})
+    check("rcon progressachievement to an offline user: not found, as Arcturus", r == {"status": 2, "message": "user offline"}, r)
     r = rcon(s, "giveeffect", {"username": USER, "effect_id": 7})
     check("rcon giveeffect to an offline user stores it", r == {"status": 0, "message": "user offline; effect stored"}, r)
     # Packets over the old 512-byte limit: give the offline user the first 150 catalog_clothing ids (some ids have no row, and are

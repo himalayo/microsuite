@@ -4,10 +4,14 @@
 //   request:  {"key":"giveeffect","data":{"username":"admin","effect_id":7,"duration":3600}}
 //   reply:    {"status":0,"message":""}
 //
+// Most commands reply at once; those that ask Redis reply once it has answered, so on a source that does not wait for each reply
+// before sending the next request (the serial port) replies can come out of order.
+//
 // There is no authentication here: whoever can send requests controls every user.
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <string>
 #include <string_view>
 
@@ -17,8 +21,11 @@ enum Status { OK = 0, ERROR = 1, USER_NOT_FOUND = 2, SYSTEM_ERROR = 4 };
 
 constexpr size_t MAX_LINE = 256;  // longer requests are refused with "line too long"
 
-// Runs one request and returns its reply. Game thread only.
-std::string run(std::string_view line);
+// Called once with the reply, on the game thread: during run, or later.
+using Done = std::function<void(const std::string& reply)>;
+
+// Runs one request. Game thread only.
+void run(std::string_view line, Done done);
 
 // A reply, for the platform's own errors such as a line that is too long.
 std::string reply_json(int status, const char* message);

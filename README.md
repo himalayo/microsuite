@@ -68,6 +68,7 @@ into a line, so look for `RCON {` anywhere in it.
 | `giveeffect` | `user_id` or `username`, `effect_id`, `duration` (seconds, optional, default 86400; 0 or less is permanent) | one more of the effect, as if bought; an online user gets `EffectsListAdd` |
 | `giveclothing` | `user_id` or `username`, `clothing_id` (a `catalog_clothing` id) | adds it to the user's wardrobe (status 1 `already owned` if they have it); an online user gets `UserClothes` |
 | `modifysubscription` | `user_id` or `username`, `type` (`HABBO_CLUB`), `action` (`add`/`+`/`a` or `remove`/`-`/`r`), `duration` (seconds; for remove, optional, -1 or left out removes all of it) | extends the current Habbo Club period or starts one, or shortens it; an online user gets `UserClub` and `UserPermissions` |
+| `progressachievement` | `user_id` or `username` (online only, as in Arcturus), `achievement_id`, `progress` (amount to add) | adds progress; the client gets `AchievementProgress`, and on a new level `AchievementUnlocked`, the level's badge, score and reward. Replies after a Redis round trip: message `level up`, or `already at the last level` |
 
 A user exists once they have logged in on `/hotel`. There is no authentication: anyone with the USB cable controls every user.
 
@@ -89,7 +90,7 @@ rebuild for that. `scripts/redis.sh` starts an empty Redis, so load again after 
 |---|---|---|
 | `clothing:<id>` | hash | `name`, `setid` (figure set ids, comma-separated, as in the database) |
 | `clothing:by_name` | hash | name to id |
-| `achievements` | hash | name to `level:progress_needed,...`, levels in ascending order; sent whole as `InventoryAchievements` at login |
+| `achievements` | hash | name to `id\|category\|level:progress_needed:reward_amount:reward_type:points,...`, levels in ascending order; sent whole as `InventoryAchievements` at login, and as `AchievementList`, with the user's progress, when the client asks |
 
 The board talks to Redis from its own thread (`core/redis` in hotel_core), so a slow or missing Redis never stalls the server. Login sends
 `UserClothes` after one Redis round trip, unless the user owns no clothing; when Redis cannot be reached it is left out (logged).

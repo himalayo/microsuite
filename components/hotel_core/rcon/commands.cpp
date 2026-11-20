@@ -1,10 +1,13 @@
 #include "rcon/commands.hpp"
 
+#include <algorithm>
 #include <string>
 #include <string_view>
 
 #include "cJSON.h"
 #include "core/clock.hpp"
+#include "core/redis.hpp"
+#include "hotel/achievements.hpp"
 #include "hotel/clothing.hpp"
 #include "hotel/club.hpp"
 #include "hotel/users.hpp"
@@ -24,9 +27,18 @@ std::string reply_json(int status, const char* message) {
 
 namespace {
 
-std::string g_reply;  // the reply to the command being run; game thread only
+// While a command runs (game thread only): its reply, and where to send it. A command that replies later takes done with defer().
+std::string g_reply;
+Done g_done;
 
 void reply(int status, const char* message) { g_reply = reply_json(status, message); }
+
+// For a command that replies later: the reply callback, which it must call exactly once, with reply_json.
+Done defer() {
+    Done d = std::move(g_done);
+    g_done = nullptr;
+    return d;
+}
 
 // data.user_id or data.username; nullptr when neither names a user.
 hotel::User* find_user(const cJSON* data) {
@@ -89,6 +101,36 @@ void modify_subscription(const cJSON* data) {
     reply(OK, usr->online ? "" : "user offline; subscription stored");
 }
 
+// {"user_id" or "username", "achievement_id", "progress"}, as Arcturus's ProgressAchievement: adds progress to an online user's
+// achievement (see hotel::progress_achievement). The achievement is looked up in Redis, so this replies once Redis has answered.
+// Like Arcturus, which only finds online users here, an offline user is "not found".
+void progress_achievement(const cJSON* data) {
+    hotel::User* usr = find_user(data);
+    if (!usr || !usr->online) return reply(USER_NOT_FOUND, usr ? "user offline" : "user not found");
+    const cJSON* id = cJSON_GetObjectItemCaseSensitive(data, "achievement_id");
+    const cJSON* amount = cJSON_GetObjectItemCaseSensitive(data, "progress");
+    if (!cJSON_IsNumber(id)) return reply(ERROR, "achievement_id required");
+    if (!cJSON_IsNumber(amount)) return reply(ERROR, "progress required");
+    const int32_t achievement_id = id->valueint;
+    const int32_t progress = amount->valueint;
+    Done done = defer();
+    // Users are never removed from g_users, so the pointer is still valid when the reply arrives.
+    const bool queued = core::redis::query({{"HGETALL", "achievements"}}, [usr, achievement_id, progress, done](core::redis::Result& r) {
+        if (!r.ok) return done(reply_json(SYSTEM_ERROR, "Redis unavailable"));
+        std::vector<hotel::Achievement> all;
+        hotel::read_achievements(r.replies[0], all);
+        const auto it = std::ranges::find(all, achievement_id, &hotel::Achievement::id);
+        if (it == all.end()) return done(reply_json(ERROR, "achievement not found"));
+        if (!usr->online) return done(reply_json(USER_NOT_FOUND, "user offline"));
+        switch (hotel::progress_achievement(*usr, *it, progress)) {
+            case hotel::Progressed::Progress: return done(reply_json(OK, ""));
+            case hotel::Progressed::LevelUp: return done(reply_json(OK, "level up"));
+            case hotel::Progressed::AlreadyDone: return done(reply_json(OK, "already at the last level"));
+        }
+    });
+    if (!queued) done(reply_json(SYSTEM_ERROR, "Redis queue full"));
+}
+
 struct Command {
     const char* key;
     void (*run)(const cJSON* data);
@@ -97,14 +139,16 @@ constexpr Command COMMANDS[] = {
     {"giveeffect", give_effect},
     {"giveclothing", give_clothing},
     {"modifysubscription", modify_subscription},
+    {"progressachievement", progress_achievement},
 };
 
 }  // namespace
 
-std::string run(std::string_view line) {
+void run(std::string_view line, Done done) {
     g_reply.clear();
     cJSON* json = cJSON_ParseWithLength(line.data(), line.size());
-    if (!json) return reply_json(ERROR, "invalid json");
+    if (!json) return done(reply_json(ERROR, "invalid json"));
+    g_done = std::move(done);
     const char* key = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(json, "key"));
     const cJSON* data = cJSON_GetObjectItemCaseSensitive(json, "data");
     const Command* cmd = nullptr;
@@ -117,7 +161,8 @@ std::string run(std::string_view line) {
     else
         cmd->run(data);
     cJSON_Delete(json);
-    return g_reply.empty() ? reply_json(SYSTEM_ERROR, "no reply") : g_reply;
+    Done d = defer();
+    if (d) d(g_reply.empty() ? reply_json(SYSTEM_ERROR, "no reply") : g_reply);  // empty when the command took it to reply later
 }
 
 }  // namespace rcon

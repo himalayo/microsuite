@@ -2,6 +2,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <limits>
 #include <span>
@@ -312,20 +313,147 @@ private:
 // From Redis: see hotel/achievements.hpp.
 class InventoryAchievementsComposer : public Composer {
 public:
-    explicit InventoryAchievementsComposer(std::span<const AchievementLevels> achievements)
+    explicit InventoryAchievementsComposer(std::span<const Achievement> achievements)
         : Composer(packets::out::INVENTORY_ACHIEVEMENTS), achievements_(achievements) {}
 
 protected:
     void body(Writer& w) const override {
         w.i32(int32_t(achievements_.size()));
-        for (const AchievementLevels& a : achievements_) {
-            w.str(badge_name(a.name)).i32(for_each_level(a.levels, [](int32_t, int32_t) {}));
-            for_each_level(a.levels, [&w](int32_t level, int32_t progress) { w.i32(level).i32(progress); });
+        for (const Achievement& a : achievements_) {
+            w.str(badge_name(a.name)).i32(for_each_level(a.levels, [](const AchievementLevel&) {}));
+            for_each_level(a.levels, [&w](const AchievementLevel& l) { w.i32(l.level).i32(l.progress); });
         }
     }
 
 private:
-    std::span<const AchievementLevels> achievements_;
+    std::span<const Achievement> achievements_;
+};
+
+// The achievements window: every achievement with the user's progress in it, as Arcturus's AchievementListComposer. Per achievement
+// [int32 id][int32 level][str badge][int32 progress at the start of the level][int32 progress needed][int32 reward amount]
+// [int32 reward type][int32 progress][bool final level reached][str category][str sub-category, unused][int32 level count]
+// [int32 display method], then [str default category], empty. "level" is the one being worked on: the next, or the last once all
+// are done. From Redis: see hotel/achievements.hpp.
+class AchievementListComposer : public Composer {
+public:
+    AchievementListComposer(const User& usr, std::span<const Achievement> achievements)
+        : Composer(packets::out::ACHIEVEMENT_LIST), user_(usr), achievements_(achievements) {}
+
+protected:
+    void body(Writer& w) const override {
+        w.i32(int32_t(achievements_.size()));
+        for (const Achievement& a : achievements_) {
+            const int32_t progress = user_.achievement_progress(a.id);
+            const AchievementState s = achievement_state(a, progress);
+            const int32_t level = s.next ? s.next->level : s.current ? s.current->level : 0;
+            std::string badge = "ACH_";
+            badge.append(a.name).append(std::to_string(level));
+            w.i32(a.id).i32(level).str(badge);
+            w.i32(s.current ? s.current->progress : 0).i32(s.next ? s.next->progress : -1);
+            w.i32(s.next ? s.next->reward_amount : -1).i32(s.next ? s.next->reward_type : -1);
+            w.i32(std::max<int32_t>(progress, 0)).boolean(s.achieved);
+            w.str(a.category).str("").i32(s.level_count).i32(s.achieved ? 1 : 0);
+        }
+        w.str("");
+    }
+
+private:
+    const User& user_;
+    std::span<const Achievement> achievements_;
+};
+
+// One achievement after the user's progress in it changed, as Arcturus's AchievementProgressComposer: AchievementList's fields for
+// it, except that past the last level there is no next level, and that missing values are 0 rather than -1.
+class AchievementProgressComposer : public Composer {
+public:
+    AchievementProgressComposer(const User& usr, const Achievement& a) : Composer(packets::out::ACHIEVEMENT_PROGRESS), user_(usr), a_(a) {}
+
+protected:
+    void body(Writer& w) const override {
+        const int32_t progress = user_.achievement_progress(a_.id);
+        AchievementState s = achievement_state(a_, progress);
+        const bool at_last = s.current && s.current->level == s.level_count;  // Arcturus compares the level with the level count
+        if (at_last) s.next.reset();
+        const int32_t target = at_last ? s.current->level : s.next ? s.next->level : 1;
+        std::string badge = "ACH_";
+        badge.append(a_.name).append(std::to_string(target));
+        w.i32(a_.id).i32(target).str(badge);
+        w.i32(s.current ? s.current->progress : 0).i32(s.next ? s.next->progress : 0);
+        w.i32(s.next ? s.next->reward_amount : 0).i32(s.next ? s.next->reward_type : 0);
+        w.i32(std::max<int32_t>(progress, 0)).boolean(s.achieved);
+        w.str(a_.category).str("").i32(s.level_count).i32(0);
+    }
+
+private:
+    const User& user_;
+    const Achievement& a_;
+};
+
+// A level reached, for the client's notification, as Arcturus's AchievementUnlockedComposer sends it: [int32 achievement id]
+// [int32 level][int32 144][str badge][int32 reward amount][int32 reward type][int32 0][int32 10][int32 21][str previous level's badge]
+// [str category, upper case][bool true]. Nitro reads it as type, level, badge id, badge, points, reward points, reward type, bonus
+// points, achievement id, removed badge, category, show dialog: Arcturus's fixed numbers land in its badge id, bonus and id fields.
+class AchievementUnlockedComposer : public Composer {
+public:
+    AchievementUnlockedComposer(const Achievement& a, const AchievementLevel& level)
+        : Composer(packets::out::ACHIEVEMENT_UNLOCKED), a_(a), level_(level) {}
+
+protected:
+    void body(Writer& w) const override {
+        std::string badge = "ACH_";
+        badge.append(a_.name);
+        std::string previous = level_.level > 1 ? badge + std::to_string(level_.level - 1) : "";
+        badge += std::to_string(level_.level);
+        std::string category(a_.category);
+        for (char& ch : category) ch = char(std::toupper(uint8_t(ch)));  // Arcturus sends the enum's name
+        w.i32(a_.id).i32(level_.level).i32(144).str(badge);
+        w.i32(level_.reward_amount).i32(level_.reward_type).i32(0).i32(10).i32(21);
+        w.str(previous).str(category).boolean(true);
+    }
+
+private:
+    const Achievement& a_;
+    AchievementLevel level_;
+};
+
+// [int32 badge id][str badge code]: a badge the user did not have.
+class AddUserBadgeComposer : public Composer {
+public:
+    explicit AddUserBadgeComposer(const inventory::Badge& b) : Composer(packets::out::ADD_USER_BADGE), id_(b.id), code_(b.code) {}
+
+protected:
+    void body(Writer& w) const override { w.i32(id_).str(code_); }
+
+private:
+    int32_t id_;
+    std::string code_;
+};
+
+// Items to mark as new in the inventory: [int32 1][int32 category][int32 1][int32 id], for one item.
+class AddHabboItemComposer : public Composer {
+public:
+    static constexpr int32_t CATEGORY_BADGE = 4;
+
+    AddHabboItemComposer(int32_t category, int32_t id) : Composer(packets::out::ADD_HABBO_ITEM), category_(category), id_(id) {}
+
+protected:
+    void body(Writer& w) const override { w.i32(1).i32(category_).i32(1).i32(id_); }
+
+private:
+    int32_t category_;
+    int32_t id_;
+};
+
+// [int32 balance][int32 amount added][int32 currency type]: activity points given.
+class UserPointsComposer : public Composer {
+public:
+    UserPointsComposer(int32_t balance, int32_t added, int32_t type) : Composer(packets::out::USER_POINTS), balance_(balance), added_(added), type_(type) {}
+
+protected:
+    void body(Writer& w) const override { w.i32(balance_).i32(added_).i32(type_); }
+
+private:
+    int32_t balance_, added_, type_;
 };
 
 // The navigator's saved searches. [int32 n] per search [int32 id][str code][str filter][str localization], localization empty.

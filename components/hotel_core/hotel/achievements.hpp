@@ -1,10 +1,13 @@
 // Achievement definitions live in Redis, loaded from the database's achievements table by scripts/load_achievements.py:
-//   achievements   hash name -> "level:progress,level:progress,..."   progress is progress_needed; levels in ascending order
-// Every login sends them all (InventoryAchievements), as Arcturus does: 126 achievements, about 13 KB.
+//   achievements   hash name -> "id|category|level:progress:reward_amount:reward_type:points,..."
+// id is the achievement's (Arcturus's: its first row's), category is lower case, and the levels are in ascending order; progress is
+// progress_needed. InventoryAchievements (every login) and AchievementList (when the client asks) are both built from it.
 #pragma once
 
 #include <charconv>
 #include <cstdint>
+#include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -15,27 +18,47 @@ namespace hotel {
 
 struct User;
 
-// One achievement, as views into a Redis reply: valid while the reply is.
-struct AchievementLevels {
-    std::string_view name;
-    std::string_view levels;
+struct AchievementLevel {
+    int32_t level = 0;
+    int32_t progress = 0;  // progress_needed
+    int32_t reward_amount = 0;
+    int32_t reward_type = 0;
+    int32_t points = 0;
 };
 
-// Calls fn(level, progress) for each pair in levels, in order. The number of pairs, or -1 when levels is not well-formed (then fn may
-// have been called for the pairs before the fault).
+// One achievement, as views into a Redis reply: valid while the reply is.
+struct Achievement {
+    int32_t id = 0;
+    std::string_view name;
+    std::string_view category;
+    std::string_view levels;  // "level:progress:reward_amount:reward_type:points,...", well-formed
+};
+
+namespace detail {
+// The int32 before sep (or the end of s), taken off s.
+inline bool take_int(std::string_view& s, char sep, int32_t& out) {
+    const size_t end = s.find(sep);
+    const std::string_view part = s.substr(0, end);
+    const auto [ptr, ec] = std::from_chars(part.data(), part.data() + part.size(), out);
+    if (ec != std::errc{} || ptr != part.data() + part.size()) return false;
+    s = end == std::string_view::npos ? std::string_view{} : s.substr(end + 1);
+    return true;
+}
+}  // namespace detail
+
+// Calls fn(const AchievementLevel&) for each level, in order. The number of levels, or -1 when levels is not well-formed (then fn may
+// have been called for the levels before the fault).
 template <class Fn>
 int for_each_level(std::string_view levels, Fn&& fn) {
     int n = 0;
     while (!levels.empty()) {
         const size_t comma = levels.find(',');
-        const std::string_view pair = levels.substr(0, comma);
-        const size_t colon = pair.find(':');
-        if (colon == std::string_view::npos) return -1;
-        int32_t level, progress;
-        const auto a = std::from_chars(pair.data(), pair.data() + colon, level);
-        const auto b = std::from_chars(pair.data() + colon + 1, pair.data() + pair.size(), progress);
-        if (a.ec != std::errc{} || a.ptr != pair.data() + colon || b.ec != std::errc{} || b.ptr != pair.data() + pair.size()) return -1;
-        fn(level, progress);
+        std::string_view f = levels.substr(0, comma);
+        AchievementLevel l;
+        if (!detail::take_int(f, ':', l.level) || !detail::take_int(f, ':', l.progress) || !detail::take_int(f, ':', l.reward_amount) ||
+            !detail::take_int(f, ':', l.reward_type) || !detail::take_int(f, ':', l.points) || !f.empty())
+            return -1;
+        fn(l);
         n++;
         if (comma == std::string_view::npos) break;
         levels = levels.substr(comma + 1);
@@ -44,24 +67,77 @@ int for_each_level(std::string_view levels, Fn&& fn) {
     return n;
 }
 
-// The achievements in HGETALL achievements' reply. Entries whose levels are not well-formed, or empty, are left out. False when the
-// reply is not an array of name, levels pairs.
-inline bool read_achievements(const core::resp::Reply& reply, std::vector<AchievementLevels>& out) {
+// One hash entry: false when value is not "id|category|levels" with at least one well-formed level.
+inline bool parse_achievement(std::string_view name, std::string_view value, Achievement& out) {
+    const size_t bar1 = value.find('|');
+    const size_t bar2 = bar1 == std::string_view::npos ? bar1 : value.find('|', bar1 + 1);
+    if (name.empty() || bar2 == std::string_view::npos) return false;
+    std::string_view id = value.substr(0, bar1);
+    Achievement a{.name = name, .category = value.substr(bar1 + 1, bar2 - bar1 - 1), .levels = value.substr(bar2 + 1)};
+    if (!detail::take_int(id, '|', a.id) || a.category.empty() || for_each_level(a.levels, [](const AchievementLevel&) {}) < 1)
+        return false;
+    out = a;
+    return true;
+}
+
+// The achievements in HGETALL achievements' reply. Entries that are not well-formed are left out. False when the reply is not an
+// array of name, value pairs.
+inline bool read_achievements(const core::resp::Reply& reply, std::vector<Achievement>& out) {
     if (reply.type != core::resp::Reply::Type::Array || reply.items.size() % 2 != 0) return false;
     for (size_t i = 0; i < reply.items.size(); i += 2) {
         const auto& name = reply.items[i];
-        const auto& levels = reply.items[i + 1];
-        if (!name.is_bulk() || !levels.is_bulk() || name.str.empty()) continue;
-        if (for_each_level(levels.str, [](int32_t, int32_t) {}) > 0) out.push_back({name.str, levels.str});
+        const auto& value = reply.items[i + 1];
+        Achievement a;
+        if (name.is_bulk() && value.is_bulk() && parse_achievement(name.str, value.str, a)) out.push_back(a);
     }
     return true;
 }
 
-// The name the client gets: without Arcturus's "ACH_" prefix, when there is one.
+// Where a user stands in one achievement, worked out as Arcturus does (Achievement.getLevelForProgress, getNextLevel and
+// AchievementManager.hasAchieved).
+struct AchievementState {
+    std::optional<AchievementLevel> current;  // the highest level the progress reaches; none at progress 0 or less
+    std::optional<AchievementLevel> next;     // the level numbered one above current (or level 1)
+    int level_count = 0;
+    bool achieved = false;  // the last level is reached
+};
+
+// progress is the user's, -1 when they have none.
+inline AchievementState achievement_state(const Achievement& a, int32_t progress) {
+    AchievementState s;
+    s.level_count = for_each_level(a.levels, [&](const AchievementLevel& l) {
+        if (progress > 0 && progress >= l.progress && (!s.current || l.level > s.current->level)) s.current = l;
+    });
+    const int32_t next_level = (s.current ? s.current->level : 0) + 1;
+    bool has_above = false;
+    for_each_level(a.levels, [&](const AchievementLevel& l) {
+        if (l.level == next_level && !s.next) s.next = l;
+        if (s.current && l.level == s.current->level + 1) has_above = true;
+    });
+    s.achieved = progress != -1 && s.current && !has_above;
+    return s;
+}
+
+// The name the client gets in InventoryAchievements: without an "ACH_" prefix, when there is one.
 constexpr std::string_view badge_name(std::string_view name) { return name.starts_with("ACH_") ? name.substr(4) : name; }
 
 // Sends InventoryAchievements to the user's connection once Redis has answered. When Redis cannot be reached, or its queue is full,
 // it is sent empty (logged). Nothing is sent when the user has gone offline by then.
 void send_inventory_achievements(User& user);
+
+// The same for AchievementList, with the user's progress: the answer to RequestAchievements.
+void send_achievement_list(User& user);
+
+enum class Progressed {
+    Progress,     // progress added, no new level: AchievementProgress sent
+    LevelUp,      // a new level: badge, score and reward given, and the client told
+    AlreadyDone,  // the last level was already reached: nothing changed
+};
+
+// Adds amount to the user's progress in the achievement, as Arcturus's AchievementManager.progressAchievement, and tells their client
+// when online. On a new level: the badge of the level before is renamed to the new level's, or the new one is given; the level's
+// points go to the achievement score, and its reward to the user's currency. Arcturus's room updates (worn badges) are left out:
+// there are no rooms.
+Progressed progress_achievement(User& user, const Achievement& a, int32_t amount);
 
 }  // namespace hotel

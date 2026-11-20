@@ -9,6 +9,7 @@ namespace hotel::packets {
 namespace in {
 constexpr uint16_t SECURE_LOGIN = 2419;
 constexpr uint16_t USER_DATA_REQUEST = 357;
+constexpr uint16_t REQUEST_ACHIEVEMENTS = 219;
 }
 
 // server -> client
@@ -34,6 +35,12 @@ constexpr uint16_t GAME_CENTER_GAME_LIST = 222;
 constexpr uint16_t GAME_CENTER_ACCOUNT_INFO = 2893;
 constexpr uint16_t USER_CLUB = 954;
 constexpr uint16_t INVENTORY_ACHIEVEMENTS = 2501;
+constexpr uint16_t ACHIEVEMENT_LIST = 305;
+constexpr uint16_t ACHIEVEMENT_PROGRESS = 2107;
+constexpr uint16_t ACHIEVEMENT_UNLOCKED = 806;
+constexpr uint16_t ADD_USER_BADGE = 2493;
+constexpr uint16_t ADD_HABBO_ITEM = 2103;
+constexpr uint16_t USER_POINTS = 2275;
 constexpr uint16_t NAVIGATOR_SAVED_SEARCHES = 3984;
 }  // namespace out
 

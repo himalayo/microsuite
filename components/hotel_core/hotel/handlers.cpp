@@ -78,6 +78,9 @@ bool handle_packet(Connection& c, uint16_t header, Reader& r) {
             return on_secure_login(c, r);
         case packets::in::USER_DATA_REQUEST:
             return on_user_data(c);
+        case packets::in::REQUEST_ACHIEVEMENTS:
+            if (c.authed) send_achievement_list(*c.user);  // after a Redis round trip
+            return true;
         default:
             return true;  // unknown packets, and anything sent before login, are ignored
     }
