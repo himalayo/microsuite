@@ -8,6 +8,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 C=ws-poc-build-$$
 trap 'docker rm -f "$C" >/dev/null 2>&1 || true' EXIT
 docker create --name "$C" -w /project espressif/idf:v5.5.1 bash -c '
+  set -o pipefail  # a failed build fails the container, and this script, before anything is copied into firmware/
   . "$IDF_PATH/export.sh" >/dev/null 2>&1
   idf.py set-target esp32 >/dev/null
   idf.py build 2>&1 | tail -25' >/dev/null
