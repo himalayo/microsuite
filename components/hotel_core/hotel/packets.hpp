@@ -20,6 +20,7 @@ constexpr uint16_t EFFECTS_LIST_ADD = 2867;
 constexpr uint16_t USER_CLOTHES = 1450;
 constexpr uint16_t NEW_USER_IDENTITY = 3738;
 constexpr uint16_t USER_DATA = 2725;
+constexpr uint16_t USER_PERMISSIONS = 411;
 }  // namespace out
 
 }  // namespace hotel::packets

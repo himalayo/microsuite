@@ -14,6 +14,7 @@
 #include "fake_platform.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/packets.hpp"
+#include "hotel/permissions.hpp"
 #include "hotel/users.hpp"
 
 namespace {
@@ -89,7 +90,7 @@ void end(std::initializer_list<int> conns) {
 
 const std::vector<uint16_t> LOGIN_PACKETS = {hotel::packets::out::SECURE_LOGIN_OK, hotel::packets::out::USER_HOME_ROOM,
                                              hotel::packets::out::USER_EFFECTS_LIST, hotel::packets::out::USER_CLOTHES,
-                                             hotel::packets::out::NEW_USER_IDENTITY};
+                                             hotel::packets::out::NEW_USER_IDENTITY, hotel::packets::out::USER_PERMISSIONS};
 
 std::vector<uint8_t> request_packet(uint16_t header) {
     return {0, 0, 0, 2, uint8_t(header >> 8), uint8_t(header)};
@@ -259,7 +260,8 @@ void owned_clothing_needs_redis() {
     CHECK(login(22, token));
     fake::run_posted();
     const std::vector<uint16_t> without_clothes = {hotel::packets::out::SECURE_LOGIN_OK, hotel::packets::out::USER_HOME_ROOM,
-                                                   hotel::packets::out::USER_EFFECTS_LIST, hotel::packets::out::NEW_USER_IDENTITY};
+                                                   hotel::packets::out::USER_EFFECTS_LIST, hotel::packets::out::NEW_USER_IDENTITY,
+                                                   hotel::packets::out::USER_PERMISSIONS};
     CHECK(headers_sent_to(22) == without_clothes);
     end({21, 22});
 }
@@ -335,6 +337,62 @@ void user_ids_differ() {
     end({26, 27});
 }
 
+// The UserPermissions body from the login packets sent to conn: {club level, security level, ambassador}, or {-1, -1, false}.
+struct Permissions {
+    int32_t club, level;
+    bool ambassador;
+    bool operator==(const Permissions&) const = default;
+};
+Permissions permissions_sent_to(int conn) {
+    for (const fake::Sent& sent : fake::sent) {
+        if (sent.conn != conn || header_of(sent) != hotel::packets::out::USER_PERMISSIONS) continue;
+        BodyReader r{sent.bytes};
+        Permissions p{r.i32(), r.i32(), r.boolean()};
+        if (r.at_end()) return p;
+    }
+    return {-1, -1, false};
+}
+
+void new_user_is_a_member() {
+    begin();
+    CHECK(login(28, token_for("alice")));
+    fake::run_posted();
+    const hotel::User* alice = hotel::g_users.find_by_username("alice");
+    CHECK(alice && alice->rank == &hotel::DEFAULT_RANK && alice->rank->name == "Member");
+    CHECK((permissions_sent_to(28) == Permissions{0, 1, false}));
+    end({28});
+}
+
+void permissions_follow_the_rank() {
+    begin();
+    hotel::User* carol = hotel::g_users.find_by_username("carol");  // logged in by an earlier test
+    CHECK(carol != nullptr);
+    if (!carol) return;
+    carol->rank = hotel::find_rank(7);
+    CHECK(login(29, token_for("carol")));
+    fake::run_posted();
+    CHECK((permissions_sent_to(29) == Permissions{0, 7, true}));
+    carol->rank = &hotel::DEFAULT_RANK;
+    end({29});
+}
+
+void rank_table() {
+    CHECK(std::size(hotel::RANKS) == 7);
+    CHECK(hotel::find_rank(0) == nullptr && hotel::find_rank(8) == nullptr);
+    const hotel::Rank* admin = hotel::find_rank(7);
+    CHECK(admin && admin->name == "Administrator" && admin->level == 7 && admin->has_prefix() && admin->prefix_color == "#A1A1A1");
+    CHECK(!hotel::DEFAULT_RANK.has_prefix() && hotel::DEFAULT_RANK.ambassador == hotel::Access::No);
+    for (const hotel::Rank& r : hotel::RANKS) CHECK(r.ambassador == (r.id == 7 ? hotel::Access::Yes : hotel::Access::No));
+    static_assert(hotel::find_rank(3)->name == "X");  // usable at compile time
+}
+
+void access_values() {
+    using hotel::Access;
+    CHECK(!hotel::allowed(Access::No, false) && !hotel::allowed(Access::No, true));
+    CHECK(hotel::allowed(Access::Yes, false) && hotel::allowed(Access::Yes, true));
+    CHECK(!hotel::allowed(Access::OwnRoom, false) && hotel::allowed(Access::OwnRoom, true));
+}
+
 }  // namespace
 
 int main() {
@@ -360,6 +418,10 @@ int main() {
         {"user_data_request_before_login_is_ignored", user_data_request_before_login_is_ignored},
         {"user_data_request_sends_user_data", user_data_request_sends_user_data},
         {"user_ids_differ", user_ids_differ},
+        {"new_user_is_a_member", new_user_is_a_member},
+        {"permissions_follow_the_rank", permissions_follow_the_rank},
+        {"rank_table", rank_table},
+        {"access_values", access_values},
     };
     for (const Test& t : tests) {
         const int before = g_failures;

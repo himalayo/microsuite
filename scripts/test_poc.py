@@ -122,6 +122,7 @@ PKT_USER_CLOTHES = 1450
 PKT_NEW_USER_IDENTITY = 3738
 PKT_USER_DATA_REQUEST = 357
 PKT_USER_DATA = 2725
+PKT_USER_PERMISSIONS = 411
 INT32_MAX = 2**31 - 1
 
 
@@ -140,18 +141,18 @@ def header_of(f):
 
 
 def read_login(h):
-    """The five packets a login sends, as {header: frame}, or None when they are not all there. SecureLoginOK, UserHomeRoom and
-    UserEffectsList come first, in that order. UserClothes waits for Redis when the user owns clothing, so it and NewUserIdentity
-    come in either order."""
+    """The six packets a login sends, as {header: frame}, or None when they are not all there. SecureLoginOK, UserHomeRoom and
+    UserEffectsList come first, in that order. UserClothes waits for Redis when the user owns clothing, so it, NewUserIdentity and
+    UserPermissions come in any order."""
     frames = []
-    for _ in range(5):
+    for _ in range(6):
         f = h.raw()
         if header_of(f) is None:
             return None
         frames.append(f)
     order = [header_of(f) for f in frames]
     if order[:3] != [PKT_SECURE_LOGIN_OK, PKT_USER_HOME_ROOM, PKT_USER_EFFECTS_LIST] or \
-            sorted(order[3:]) != sorted([PKT_USER_CLOTHES, PKT_NEW_USER_IDENTITY]):
+            sorted(order[3:]) != sorted([PKT_USER_CLOTHES, PKT_NEW_USER_IDENTITY, PKT_USER_PERMISSIONS]):
         return None
     return dict(zip(order, frames))
 
@@ -160,7 +161,15 @@ def login_ok(lp):
     """Each login packet well-formed"""
     return (lp is not None and lp[PKT_SECURE_LOGIN_OK] == (2, packet(PKT_SECURE_LOGIN_OK)) and is_home_room(lp[PKT_USER_HOME_ROOM])
             and is_effects_list(lp[PKT_USER_EFFECTS_LIST]) and is_user_clothes(lp[PKT_USER_CLOTHES])
-            and lp[PKT_NEW_USER_IDENTITY] == (2, packet(PKT_NEW_USER_IDENTITY, struct.pack(">i", 1))))
+            and lp[PKT_NEW_USER_IDENTITY] == (2, packet(PKT_NEW_USER_IDENTITY, struct.pack(">i", 1)))
+            and user_permissions(lp[PKT_USER_PERMISSIONS]) is not None)
+
+
+def user_permissions(f):
+    """UserPermissions (411) as (club level, security level, ambassador), or None. Nitro's UserPermissionsParser order."""
+    if header_of(f) != PKT_USER_PERMISSIONS or len(f[1]) != 15:
+        return None
+    return struct.unpack(">ii?", f[1][6:])
 
 
 def hotel_login(token):
@@ -439,11 +448,14 @@ f = h.raw()
 check("  then UserHomeRoom with its two int32s", is_home_room(f), f)
 f = h.raw()
 check("  then UserEffectsList", is_effects_list(f), f)
-f, g = h.raw(), h.raw()
-by_header = {header_of(f): f, header_of(g): g}
-check("  then UserClothes and NewUserIdentity(1), in either order", set(by_header) == {PKT_USER_CLOTHES, PKT_NEW_USER_IDENTITY}
+rest = [h.raw() for _ in range(3)]
+by_header = {header_of(f): f for f in rest}
+check("  then UserClothes, NewUserIdentity(1) and UserPermissions, in any order",
+      set(by_header) == {PKT_USER_CLOTHES, PKT_NEW_USER_IDENTITY, PKT_USER_PERMISSIONS}
       and is_user_clothes(by_header[PKT_USER_CLOTHES])
-      and by_header[PKT_NEW_USER_IDENTITY] == (2, packet(PKT_NEW_USER_IDENTITY, struct.pack(">i", 1))), (f, g))
+      and by_header[PKT_NEW_USER_IDENTITY] == (2, packet(PKT_NEW_USER_IDENTITY, struct.pack(">i", 1))), rest)
+perms = user_permissions(by_header.get(PKT_USER_PERMISSIONS))
+check("  UserPermissions: no club, a Member (security level 1), not an ambassador", perms == (0, 1, False), perms)
 h.frame(2, packet(PKT_USER_DATA_REQUEST))
 f = h.raw()
 ud = user_data(f)

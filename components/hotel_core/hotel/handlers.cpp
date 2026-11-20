@@ -34,6 +34,7 @@ bool on_secure_login(Connection& c, Reader& r) {
     send(c, UserEffectsListComposer{usr->inventory.effects.effects()});
     send_user_clothes(*usr);  // after a Redis round trip, unless the user owns no clothing
     send(c, NewUserIdentityComposer{});
+    send(c, UserPermissionsComposer{*usr});
     return true;
 }
 

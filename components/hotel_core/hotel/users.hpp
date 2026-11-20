@@ -8,6 +8,7 @@
 #include "core/config.hpp"
 #include "core/crypto.hpp"
 #include "hotel/inventory/inventory.hpp"
+#include "hotel/permissions.hpp"
 
 namespace hotel {
 
@@ -33,6 +34,7 @@ struct User {
     uint32_t respect_points_to_give = 3;
     uint32_t pet_respect_points_to_give = 3;
     bool allow_name_change = false;
+    const Rank* rank = &DEFAULT_RANK;  // an entry of RANKS, never null
     inventory::UserInventory inventory;
 };
 

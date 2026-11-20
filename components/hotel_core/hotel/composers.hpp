@@ -113,6 +113,21 @@ private:
     User& user_;
 };
 
+// [int32 club level][int32 security level][bool ambassador]
+class UserPermissionsComposer : public Composer {
+public:
+    explicit UserPermissionsComposer(const User& usr) : Composer(packets::out::USER_PERMISSIONS), user_(usr) {}
+
+protected:
+    void body(Writer& w) const override {
+        // Club level: Arcturus sends 2 with an active Habbo Club subscription, else 0. There are no subscriptions here.
+        w.i32(0).i32(user_.rank->level).boolean(user_.rank->ambassador == Access::Yes);
+    }
+
+private:
+    const User& user_;
+};
+
 class EffectsListAddComposer : public Composer {
 public:
     EffectsListAddComposer(int32_t effect_id, int32_t duration)
