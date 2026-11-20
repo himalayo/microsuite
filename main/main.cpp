@@ -17,6 +17,7 @@
 
 #include "core/clock.hpp"
 #include "core/config.hpp"
+#include "core/led.hpp"
 #include "core/server.hpp"
 #include "core/sessions.hpp"
 #include "esp_event.h"
@@ -115,6 +116,7 @@ extern "C" void app_main(void) {
         err = nvs_flash_init();
     }
     ESP_ERROR_CHECK(err);
+    core::led_start();
     rcon::start();
     start_wifi();
 }

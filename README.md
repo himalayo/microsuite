@@ -45,7 +45,8 @@ The first packet must be `SECURE_LOGIN` (2419) with the token from `POST /api/lo
 ## RCON on the USB serial port
 
 Admin commands, modelled on Arcturus's RCON: one JSON request per line on the board's serial port (115200 baud, the same port as
-the log), answered by one line starting with `RCON `, so replies can be told apart from log lines.
+the log), answered by one line starting with `RCON `, so replies can be told apart from log lines. Wi-Fi driver messages can still cut
+into a line, so look for `RCON {` anywhere in it.
 
     {"key":"giveeffect","data":{"username":"admin","effect_id":7,"duration":3600}}
     RCON {"status":0,"message":""}
@@ -57,6 +58,12 @@ the log), answered by one line starting with `RCON `, so replies can be told apa
 | `giveeffect` | `user_id` or `username`, `effect_id`, `duration` (seconds, optional, default 86400; 0 or less is permanent) | one more of the effect, as if bought; an online user gets `EffectsListAdd` |
 
 A user exists once they have logged in on `/hotel`. There is no authentication: anyone with the USB cable controls every user.
+
+## Activity LED
+
+The LED pulses for each `/hotel` packet sent; a burst keeps it lit. `sdkconfig.defaults` puts it on GPIO2, the blue LED of many
+ESP32 DevKit clones. For a board without an LED there, set `CONFIG_ACTIVITY_LED_GPIO=-1` (leaves the code out) or its own pin, and
+`CONFIG_ACTIVITY_LED_ACTIVE_LOW=y` if it lights when the pin is low. Addressable RGB LEDs are not supported.
 
 ## Code layout
 

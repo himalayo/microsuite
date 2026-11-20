@@ -1,0 +1,16 @@
+menu "ws_poc"
+
+config ACTIVITY_LED_GPIO
+    int "Activity LED GPIO (-1 for none)"
+    range -1 48
+    default -1
+    help
+        GPIO of a plain LED that pulses for each /hotel packet sent. -1 leaves the LED out, for boards without one.
+        Many ESP32 DevKit clones have a blue LED on GPIO2. Addressable (WS2812) RGB LEDs are not supported.
+
+config ACTIVITY_LED_ACTIVE_LOW
+    bool "Activity LED is on when the pin is low"
+    depends on ACTIVITY_LED_GPIO >= 0
+    default n
+
+endmenu

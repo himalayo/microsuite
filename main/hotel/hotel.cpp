@@ -5,6 +5,7 @@
 #include <span>
 #include <vector>
 
+#include "core/led.hpp"
 #include "core/server.hpp"
 #include "core/sessions.hpp"
 #include "esp_http_server.h"
@@ -52,7 +53,10 @@ void send_queued(void* arg) {
     frame.type = HTTPD_WS_TYPE_BINARY;
     frame.payload = out->bytes.data();
     frame.len = out->bytes.size();
-    if (httpd_ws_send_frame_async(core::g_server, c->fd, &frame) != ESP_OK) disconnect(*c);
+    if (httpd_ws_send_frame_async(core::g_server, c->fd, &frame) != ESP_OK)
+        disconnect(*c);
+    else
+        core::led_pulse();
 }
 
 esp_err_t handler(httpd_req_t* req) {

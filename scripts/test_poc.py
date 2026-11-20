@@ -198,8 +198,14 @@ def rcon_raw(s, line, timeout=5):
     s.write(line + b"\n")
     deadline = time.time() + timeout
     while (got := s.readline(deadline)) is not None:
-        if got.startswith("RCON "):
-            return json.loads(got[5:])
+        # Usually at the start of the line, but Wi-Fi driver messages are printed by the ROM, past the lock that keeps printf lines
+        # whole, so a reply can land after part of one.
+        at = got.find("RCON {")
+        if at >= 0:
+            try:
+                return json.loads(got[at + 5:])
+            except ValueError:
+                pass  # split by another message: keep looking until the deadline
     return None
 
 
