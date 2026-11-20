@@ -43,6 +43,15 @@ The first packet must be `SECURE_LOGIN` (2419) with the token from `POST /api/lo
 
 `/hotel` clients are separate from `/ws` clients: they get none of the JSON messages. Logout or expiry of their session closes them.
 
+To log in with Nitro, point its `socket.url` at `ws://BOARD_IP/hotel` (Nitro served over plain http) and give it a ticket:
+
+    xdg-open "http://localhost:3000/?sso=$(python3 scripts/sso.py)"
+
+`scripts/sso.py` prints a ticket and nothing else, logging in with the credentials in `main/secrets.h`. It finds the board on the
+local network by itself: the address that worked last time (kept in `~/.cache/esp32-hotel/board_ip`), else a scan of the /24 for
+a host whose `/api/health` answers like the hotel's. The password only goes to such a host. `scripts/sso.py localhost:8080` asks a
+given server instead, such as the Linux one; `--ttl SECONDS` asks for a shorter session than the 15 minute maximum.
+
 ## RCON on the USB serial port
 
 Admin commands, modelled on Arcturus's RCON: one JSON request per line on the board's serial port (115200 baud, the same port as
