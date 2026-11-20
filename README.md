@@ -58,26 +58,29 @@ into a line, so look for `RCON {` anywhere in it.
 |---|---|---|
 | `giveeffect` | `user_id` or `username`, `effect_id`, `duration` (seconds, optional, default 86400; 0 or less is permanent) | one more of the effect, as if bought; an online user gets `EffectsListAdd` |
 | `giveclothing` | `user_id` or `username`, `clothing_id` (a `catalog_clothing` id) | adds it to the user's wardrobe (status 1 `already owned` if they have it); an online user gets `UserClothes` |
+| `modifysubscription` | `user_id` or `username`, `type` (`HABBO_CLUB`), `action` (`add`/`+`/`a` or `remove`/`-`/`r`), `duration` (seconds; for remove, optional, -1 or left out removes all of it) | extends the current Habbo Club period or starts one, or shortens it; an online user gets `UserClub` and `UserPermissions` |
 
 A user exists once they have logged in on `/hotel`. There is no authentication: anyone with the USB cable controls every user.
 
 ## Redis: data from outside the board
 
-Data the board does not own, so far the clothing definitions (`catalog_clothing`), comes from a Redis on this computer. A script
-loads it there from a MySQL dump; the board only reads it.
+Data the board does not own, so far the clothing definitions (`catalog_clothing`) and the achievements (`achievements`), comes
+from a Redis on this computer. Scripts load it there from a MySQL dump; the board only reads it.
 
     python3 scripts/setup_secrets.py --redis 192.168.1.10     # this computer's address on the board's network; port 6380, new password
     scripts/redis.sh                                          # (re)starts Redis in docker with that password
     python3 scripts/load_clothing.py path/to/base_database.sql
+    python3 scripts/load_achievements.py path/to/base_database.sql
     scripts/build.sh && scripts/flash.sh /dev/ttyUSB0          # the board needs the new secrets.h
 
-`load_clothing.py` replaces everything in one transaction, so run it again whenever the database changes; the board needs no
+Each script replaces its keys in one transaction, so run it again whenever the database changes; the board needs no
 rebuild for that. `scripts/redis.sh` starts an empty Redis, so load again after it.
 
 | Key | Type | Contents |
 |---|---|---|
 | `clothing:<id>` | hash | `name`, `setid` (figure set ids, comma-separated, as in the database) |
 | `clothing:by_name` | hash | name to id |
+| `achievements` | hash | name to `level:progress_needed,...`, levels in ascending order; sent whole as `InventoryAchievements` at login |
 
 The board talks to Redis from its own thread (`core/redis` in hotel_core), so a slow or missing Redis never stalls the server. Login sends
 `UserClothes` after one Redis round trip, unless the user owns no clothing; when Redis cannot be reached it is left out (logged).

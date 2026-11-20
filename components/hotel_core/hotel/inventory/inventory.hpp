@@ -1,5 +1,6 @@
 #pragma once
 
+#include "hotel/inventory/club.hpp"
 #include "hotel/inventory/effects.hpp"
 #include "hotel/inventory/wardrobe.hpp"
 
@@ -10,6 +11,7 @@ struct UserInventory {
 
     UserEffectComponent effects;
     WardrobeComponent wardrobe;
+    ClubComponent club;
 };
 
 }  // namespace hotel::inventory

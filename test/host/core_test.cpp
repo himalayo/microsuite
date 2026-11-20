@@ -10,8 +10,12 @@
 #include <vector>
 
 #include "core/config.hpp"
+#include "core/resp.hpp"
 #include "core/sessions.hpp"
 #include "fake_platform.hpp"
+#include "hotel/achievements.hpp"
+#include "hotel/club.hpp"
+#include "hotel/composers.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/packets.hpp"
 #include "hotel/permissions.hpp"
@@ -90,7 +94,8 @@ void end(std::initializer_list<int> conns) {
 
 namespace out = hotel::packets::out;
 
-// What every login sends after SecureLoginOK, UserHomeRoom, UserEffectsList and (when no Redis round trip is needed) UserClothes.
+// What every login sends after SecureLoginOK, UserHomeRoom, UserEffectsList and UserClothes. Redis is not started here, so
+// UserClothes and InventoryAchievements, which ask it, are sent at once, empty when they needed it.
 const std::vector<uint16_t> LOGIN_TAIL = {out::NEW_USER_IDENTITY,      out::USER_PERMISSIONS,      out::AVAILABILITY_STATUS_MESSAGE,
                                           out::PING,                   out::ENABLE_NOTIFICATIONS,  out::USER_ACHIEVEMENT_SCORE,
                                           out::IS_FIRST_LOGIN_OF_DAY,  out::MYSTERY_BOX_KEYS,      out::BUILDERS_CLUB_EXPIRED,
@@ -98,14 +103,13 @@ const std::vector<uint16_t> LOGIN_TAIL = {out::NEW_USER_IDENTITY,      out::USER
                                           out::GAME_CENTER_ACCOUNT_INFO, out::GAME_CENTER_ACCOUNT_INFO, out::USER_CLUB,
                                           out::INVENTORY_ACHIEVEMENTS};
 
-std::vector<uint16_t> login_packets(bool with_clothes, bool first_login) {
-    std::vector<uint16_t> v = {out::SECURE_LOGIN_OK, out::USER_HOME_ROOM, out::USER_EFFECTS_LIST};
-    if (with_clothes) v.push_back(out::USER_CLOTHES);
+std::vector<uint16_t> login_packets(bool first_login) {
+    std::vector<uint16_t> v = {out::SECURE_LOGIN_OK, out::USER_HOME_ROOM, out::USER_EFFECTS_LIST, out::USER_CLOTHES};
     v.insert(v.end(), LOGIN_TAIL.begin(), LOGIN_TAIL.end());
     if (first_login) v.push_back(out::NAVIGATOR_SAVED_SEARCHES);
     return v;
 }
-const std::vector<uint16_t> LOGIN_PACKETS = login_packets(true, true);
+const std::vector<uint16_t> LOGIN_PACKETS = login_packets(true);
 
 std::vector<uint8_t> request_packet(uint16_t header) {
     return {0, 0, 0, 2, uint8_t(header >> 8), uint8_t(header)};
@@ -261,9 +265,9 @@ void table_full_refuses() {
     end({200});
 }
 
-void owned_clothing_needs_redis() {
-    // With clothing owned, UserClothes waits for Redis. Redis is not started here, so the query fails at once and it is left out:
-    // the other login packets still go.
+void redis_down_sends_empty_lists() {
+    // With clothing owned, UserClothes asks Redis, and so does InventoryAchievements. Redis is not started here, so both queries fail
+    // at once, and both are sent empty, in their places: the client still gets every login packet.
     begin();
     const std::string token = token_for("heidi");
     CHECK(login(21, token));
@@ -274,7 +278,12 @@ void owned_clothing_needs_redis() {
     fake::sent.clear();
     CHECK(login(22, token));
     fake::run_posted();
-    CHECK(headers_sent_to(22) == login_packets(false, false));  // and heidi's second login: no default searches
+    CHECK(headers_sent_to(22) == login_packets(false));  // heidi's second login: no default searches
+    for (const fake::Sent& sent : fake::sent) {
+        BodyReader r{sent.bytes};
+        if (header_of(sent) == out::USER_CLOTHES) CHECK(r.i32() == 0 && r.i32() == 0 && r.at_end());
+        if (header_of(sent) == out::INVENTORY_ACHIEVEMENTS) CHECK(r.i32() == 0 && r.at_end());
+    }
     end({21, 22});
 }
 
@@ -390,7 +399,7 @@ void rest_of_login_bodies() {
     begin();
     CHECK(login(31, token_for("alice")));  // not alice's first login
     fake::run_posted();
-    CHECK(headers_sent_to(31) == login_packets(true, false));
+    CHECK(headers_sent_to(31) == login_packets(false));
     int game_accounts = 0;
     for (const fake::Sent& sent : fake::sent) {
         BodyReader r{sent.bytes};
@@ -414,7 +423,7 @@ void rest_of_login_bodies() {
                         const int32_t id = r.i32();
                         const std::string action = r.str();
                         CHECK(action == "mods" || action == "auto_reply" || action == "auto_ignore");
-                        CHECK(name.starts_with(category + ".") || name == "accunt.payment");  // sic, in the source data
+                        CHECK(name.starts_with(category + "."));
                         if (topics == 0) first_ok = category == "cyber" && name == "cyber.sextalk" && id == 1 && action == "auto_ignore";
                     }
                 }
@@ -436,11 +445,12 @@ void rest_of_login_bodies() {
                 game_accounts++;
                 break;
             case out::USER_CLUB:
+                // Never in club: no days left, response type 1 (login), never a member, VIP as Arcturus sends to everyone
                 CHECK(r.str() == "habbo_club" && r.i32() == 0 && r.i32() == 0 && r.i32() == 0 && r.i32() == 1);
                 CHECK(r.boolean() == false && r.boolean() == true);
-                CHECK(r.i32() == 0 && r.i32() == 0 && r.i32() == 0 && r.i32() == 0 && r.at_end());
+                CHECK(r.i32() == 0 && r.i32() == 0 && r.i32() == 0);
+                CHECK(r.i32() == 60 && r.at_end());  // minutes since the last UserClub: each test starts an hour later
                 break;
-            case out::INVENTORY_ACHIEVEMENTS: CHECK(r.i32() == 0 && r.at_end()); break;
             default: break;
         }
     }
@@ -455,9 +465,10 @@ void default_searches_on_first_login_only() {
     CHECK(alice != nullptr);
     if (!alice) return;
     alice->got_default_saved_searches = false;
+    alice->saved_searches.clear();
     CHECK(login(32, token_for("alice")));
     fake::run_posted();
-    CHECK(headers_sent_to(32) == login_packets(true, true));
+    CHECK(headers_sent_to(32) == login_packets(true));
     for (const fake::Sent& sent : fake::sent) {
         if (header_of(sent) != out::NAVIGATOR_SAVED_SEARCHES) continue;
         BodyReader r{sent.bytes};
@@ -466,11 +477,12 @@ void default_searches_on_first_login_only() {
             CHECK(r.i32() == id && r.str() == code && r.str().empty() && r.str().empty());
         CHECK(r.at_end());
     }
+    CHECK(alice->saved_searches.size() == 3 && alice->saved_searches[1].id == 2 && alice->saved_searches[1].code == "my");
     end({32});
     fake::sent.clear();
     CHECK(login(33, token_for("alice")));
     fake::run_posted();
-    CHECK(headers_sent_to(33) == login_packets(true, false));
+    CHECK(headers_sent_to(33) == login_packets(false));
     end({33});
 }
 
@@ -495,6 +507,112 @@ void permissions_follow_the_rank() {
     CHECK((permissions_sent_to(29) == Permissions{0, 7, true}));
     carol->rank = &hotel::DEFAULT_RANK;
     end({29});
+}
+
+// The UserClub body sent to conn: {days, response type, ever member, past VIP days, minutes left}, or all -1.
+struct Club {
+    int32_t days, response;
+    bool ever;
+    int32_t past_days, minutes;
+    bool operator==(const Club&) const = default;
+};
+Club club_sent_to(int conn) {
+    for (const fake::Sent& sent : fake::sent) {
+        if (sent.conn != conn || header_of(sent) != out::USER_CLUB) continue;
+        BodyReader r{sent.bytes};
+        if (r.str() != "habbo_club") break;
+        Club c{};
+        c.days = r.i32();
+        r.i32(), r.i32();
+        c.response = r.i32();
+        c.ever = r.boolean();
+        r.boolean(), r.i32();
+        c.past_days = r.i32();
+        c.minutes = r.i32();
+        r.i32();
+        if (r.at_end()) return c;
+    }
+    return {-1, -1, false, -1, -1};
+}
+
+void club_period_arithmetic() {
+    hotel::inventory::ClubComponent club;
+    CHECK(!club.active(1000) && club.past_s(1000) == 0 && !club.remove(10, 1000));
+    club.add(100, 1000);
+    CHECK(club.active(1050) && club.current(1050)->remaining_s(1050) == 50 && club.past_s(1050) == 50);
+    club.add(100, 1050);  // extends the same period
+    CHECK(club.periods().size() == 1 && club.current(1050)->remaining_s(1050) == 150);
+    CHECK(club.remove(50, 1050) && club.current(1050)->remaining_s(1050) == 100);
+    CHECK(!club.expire(1100) && club.expire(1150) && !club.active(1150) && !club.expire(1200));
+    CHECK(club.past_s(2000) == 150);
+    club.add(86400 * 3, 2000);  // a new period
+    CHECK(club.periods().size() == 2 && club.past_s(2000) == 150);
+    CHECK(club.remove(-1, 2010) && !club.active(2010) && club.past_s(5000) == 160);
+}
+
+void club_shows_in_userclub_and_permissions() {
+    begin();
+    hotel::User* dave = hotel::g_users.find_by_username("dave");  // logged in by an earlier test
+    CHECK(dave != nullptr);
+    if (!dave) return;
+    CHECK(login(34, token_for("dave")));
+    fake::run_posted();
+    fake::sent.clear();
+    const int64_t now_s = fake::now_us / core::US_PER_S;
+    dave->inventory.club.add(2 * 86400 + 30, now_s);  // what RCON's modifysubscription does
+    hotel::club_changed(*dave, now_s);
+    fake::run_posted();
+    CHECK(headers_sent_to(34) == (std::vector<uint16_t>{out::USER_CLUB, out::USER_PERMISSIONS}));
+    CHECK((club_sent_to(34) == Club{2, 0, false, 0, 2 * 24 * 60 + 1}));  // minutes round up
+    CHECK((permissions_sent_to(34) == Permissions{2, 1, false}));
+
+    // Expiry, from housekeeping: one more second than the period has
+    fake::sent.clear();
+    fake::now_us += (2 * 86400 + 30) * core::US_PER_S;
+    hotel::housekeeping(fake::now_us);
+    fake::run_posted();
+    CHECK(headers_sent_to(34) == (std::vector<uint16_t>{out::USER_CLUB, out::USER_PERMISSIONS}));
+    CHECK((club_sent_to(34) == Club{0, 0, true, 2, 0}));
+    CHECK((permissions_sent_to(34) == Permissions{0, 1, false}));
+    fake::sent.clear();
+    hotel::housekeeping(fake::now_us);  // only once
+    fake::run_posted();
+    CHECK(headers_sent_to(34).empty());
+    end({34});
+
+    // Under a day left still counts as one day; the login's UserClub has response type 1
+    begin();
+    dave->inventory.club.add(90, fake::now_us / core::US_PER_S);
+    CHECK(login(35, token_for("dave")));
+    fake::run_posted();
+    CHECK((club_sent_to(35) == Club{1, 1, true, 2, 2}));
+    CHECK((permissions_sent_to(35) == Permissions{2, 1, false}));
+    dave->inventory.club.remove(-1, fake::now_us / core::US_PER_S);
+    end({35});
+}
+
+void achievements_from_redis() {
+    using core::resp::Reply;
+    auto bulk = [](std::string s) { return Reply{Reply::Type::Bulk, std::move(s), 0, {}}; };
+    Reply hash{Reply::Type::Array, "", 0,
+               {bulk("ACH_Login"), bulk("1:1,2:3,3:10"), bulk("RoomBuilder"), bulk("1:5"), bulk("Broken"), bulk("1:x"),
+                bulk("Trailing"), bulk("1:1,"), bulk("Empty"), bulk("")}};
+    std::vector<hotel::AchievementLevels> list;
+    CHECK(hotel::read_achievements(hash, list));
+    CHECK(list.size() == 2 && list[0].name == "ACH_Login" && list[1].name == "RoomBuilder");  // the malformed ones left out
+    CHECK(!hotel::read_achievements(bulk("x"), list));
+    CHECK(!hotel::read_achievements(Reply{Reply::Type::Array, "", 0, {bulk("odd")}}, list));
+    static_assert(hotel::badge_name("ACH_Login") == "Login" && hotel::badge_name("Login") == "Login");
+
+    // The body, as Nitro reads it: the name without ACH_, the number of levels, then level, progress pairs
+    std::vector<uint8_t> bytes(256);
+    hotel::Writer w{std::span<uint8_t>(bytes)};
+    CHECK(hotel::InventoryAchievementsComposer{list}.compose(w));
+    bytes.resize(w.size());
+    BodyReader r{bytes};
+    CHECK(r.i32() == 2);
+    CHECK(r.str() == "Login" && r.i32() == 3 && r.i32() == 1 && r.i32() == 1 && r.i32() == 2 && r.i32() == 3 && r.i32() == 3 && r.i32() == 10);
+    CHECK(r.str() == "RoomBuilder" && r.i32() == 1 && r.i32() == 1 && r.i32() == 5 && r.at_end());
 }
 
 void rank_table() {
@@ -534,7 +652,7 @@ int main() {
         {"packets_for_a_closed_connection_are_dropped", packets_for_a_closed_connection_are_dropped},
         {"send_failure_disconnects", send_failure_disconnects},
         {"table_full_refuses", table_full_refuses},
-        {"owned_clothing_needs_redis", owned_clothing_needs_redis},
+        {"redis_down_sends_empty_lists", redis_down_sends_empty_lists},
         {"new_user_identity_is_one", new_user_identity_is_one},
         {"user_data_request_before_login_is_ignored", user_data_request_before_login_is_ignored},
         {"user_data_request_sends_user_data", user_data_request_sends_user_data},
@@ -544,6 +662,9 @@ int main() {
         {"default_searches_on_first_login_only", default_searches_on_first_login_only},
         {"new_user_is_a_member", new_user_is_a_member},
         {"permissions_follow_the_rank", permissions_follow_the_rank},
+        {"club_period_arithmetic", club_period_arithmetic},
+        {"club_shows_in_userclub_and_permissions", club_shows_in_userclub_and_permissions},
+        {"achievements_from_redis", achievements_from_redis},
         {"rank_table", rank_table},
         {"access_values", access_values},
     };

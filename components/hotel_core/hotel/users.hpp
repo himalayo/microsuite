@@ -6,9 +6,11 @@
 #include <string_view>
 #include <vector>
 
+#include "core/clock.hpp"
 #include "core/config.hpp"
 #include "core/crypto.hpp"
 #include "hotel/inventory/inventory.hpp"
+#include "hotel/navigator.hpp"
 #include "hotel/permissions.hpp"
 
 namespace hotel {
@@ -38,7 +40,9 @@ struct User {
     const Rank* rank = &DEFAULT_RANK;  // an entry of RANKS, never null
     int32_t achievement_score = 0;
     std::vector<int32_t> favorite_rooms;  // room ids
-    bool got_default_saved_searches = false;  // the navigator's default searches have been sent, on the first login since boot
+    std::vector<SavedSearch> saved_searches;
+    bool got_default_saved_searches = false;  // DEFAULT_SAVED_SEARCHES have been added and sent, on the first login since boot
+    int64_t club_message_last_modified_s = 0;  // when UserClub was last sent, for its "minutes since last modified"
     inventory::UserInventory inventory;
 };
 
@@ -56,6 +60,7 @@ public:
         this->count_++;
         usr->username_hash = core::sha256(username);
         usr->username = std::string(username.data(), username.size());
+        usr->club_message_last_modified_s = core::now_us() / core::US_PER_S;  // as Arcturus starts it, when the user is loaded
         return usr;
     }
 

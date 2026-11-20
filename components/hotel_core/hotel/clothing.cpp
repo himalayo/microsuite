@@ -25,15 +25,18 @@ void send_user_clothes(User& user) {
     // Users are never removed from g_users, so the reference is still valid when the reply arrives.
     const bool queued = core::redis::query(std::move(commands), [&user](core::redis::Result& r) {
         if (!r.ok) {
-            LOGW(TAG, "Redis unavailable: no UserClothes for user %ld", long(user.id));
-            return;
+            LOGW(TAG, "Redis unavailable: empty UserClothes for user %ld", long(user.id));
+            return send_lists(user, {}, {});
         }
         std::vector<int32_t> set_ids;
         std::vector<std::string> names;
         for (const auto& reply : r.replies) add_clothing(reply, set_ids, names);
         send_lists(user, set_ids, names);
     });
-    if (!queued) LOGW(TAG, "Redis queue full: no UserClothes for user %ld", long(user.id));
+    if (!queued) {
+        LOGW(TAG, "Redis queue full: empty UserClothes for user %ld", long(user.id));
+        send_lists(user, {}, {});
+    }
 }
 
 }  // namespace hotel

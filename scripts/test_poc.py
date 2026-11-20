@@ -137,12 +137,16 @@ PKT_GAME_CENTER_ACCOUNT_INFO = 2893
 PKT_USER_CLUB = 954
 PKT_INVENTORY_ACHIEVEMENTS = 2501
 PKT_NAVIGATOR_SAVED_SEARCHES = 3984
-# After SecureLoginOK, UserHomeRoom and UserEffectsList, in this order. UserClothes, which waits for Redis when the user owns
-# clothing, can land anywhere among them. On a user's first login since the server started, NavigatorSavedSearches comes last.
+# After SecureLoginOK, UserHomeRoom and UserEffectsList, in this order. UserClothes (when the user owns clothing) and
+# InventoryAchievements wait for Redis, so they can land anywhere after those three, and so can NavigatorSavedSearches, which comes
+# after UserClub on a user's first login since the server started.
 LOGIN_TAIL = [PKT_NEW_USER_IDENTITY, PKT_USER_PERMISSIONS, PKT_AVAILABILITY_STATUS, PKT_PING, PKT_ENABLE_NOTIFICATIONS,
               PKT_USER_ACHIEVEMENT_SCORE, PKT_IS_FIRST_LOGIN_OF_DAY, PKT_MYSTERY_BOX_KEYS, PKT_BUILDERS_CLUB_EXPIRED, PKT_CFH_TOPICS,
               PKT_FAVORITE_ROOMS_COUNT, PKT_GAME_CENTER_GAME_LIST, PKT_GAME_CENTER_ACCOUNT_INFO, PKT_GAME_CENTER_ACCOUNT_INFO,
-              PKT_USER_CLUB, PKT_INVENTORY_ACHIEVEMENTS]
+              PKT_USER_CLUB]
+LOGIN_ASYNC = (PKT_USER_CLOTHES, PKT_INVENTORY_ACHIEVEMENTS)
+# base_database.sql's achievements table, as scripts/load_achievements.py loads it
+ACHIEVEMENTS, ACHIEVEMENT_LEVELS = 126, 1319
 INT32_MAX = 2**31 - 1
 
 
@@ -161,8 +165,8 @@ def header_of(f):
 
 
 def tail_bodies():
-    """The fixed bodies of the LOGIN_TAIL packets, as Arcturus sends them: {header: [body, ...]} in order. UserPermissions and
-    CfhTopics are checked separately."""
+    """The fixed bodies of the LOGIN_TAIL packets, as Arcturus sends them: {header: [body, ...]} in order. UserPermissions,
+    CfhTopics and UserClub are checked separately."""
     i = lambda *v: struct.pack(f">{len(v)}i", *v)
     game = lambda gid, name, bg, url: i(gid) + pstr(name) + pstr(bg) + pstr("") + pstr(url) + pstr("")
     return {
@@ -178,9 +182,41 @@ def tail_bodies():
         PKT_GAME_CENTER_GAME_LIST: [i(2) + game(0, "snowwar", "93d4f3", "c_images/gamecenter_snowwar/")
                                     + game(3, "basejump", "68bbd2", "c_images/gamecenter_basejump/")],
         PKT_GAME_CENTER_ACCOUNT_INFO: [i(3, 100, 1), i(0, 100, 1)],
-        PKT_USER_CLUB: [pstr("habbo_club") + i(0, 0, 0, 1) + b"\x00\x01" + i(0, 0, 0, 0)],
-        PKT_INVENTORY_ACHIEVEMENTS: [i(0)],
     }
+
+
+def user_club(f):
+    """UserClub (954) as (days left, response type, ever a member, VIP, past VIP days, minutes left, minutes since last sent), or
+    None. Nitro's ClubSubscriptionInfoParser order."""
+    if header_of(f) != PKT_USER_CLUB or f[1][6:18] != pstr("habbo_club") or len(f[1]) != 6 + 12 + 16 + 2 + 16:
+        return None
+    days, _, _, response, ever, vip, past_club, past_vip, minutes, since = struct.unpack(">4i??4i", f[1][18:])
+    return (days, response, ever, vip, past_vip, minutes, since) if past_club == 0 else None
+
+
+def inventory_achievements(f):
+    """InventoryAchievements (2501) as {name: [(level, progress), ...]}, or None"""
+    if header_of(f) != PKT_INVENTORY_ACHIEVEMENTS:
+        return None
+    b, pos, out = f[1], 6, {}
+    try:
+        (n,), pos = struct.unpack_from(">i", b, pos), pos + 4
+        for _ in range(n):
+            (k,), pos = struct.unpack_from(">H", b, pos), pos + 2
+            name, pos = b[pos:pos + k].decode(), pos + k
+            (m,), pos = struct.unpack_from(">i", b, pos), pos + 4
+            out[name] = [struct.unpack_from(">ii", b, pos + 8 * j) for j in range(m)]
+            pos += 8 * m
+    except (struct.error, UnicodeDecodeError):
+        return None
+    return out if pos == len(b) else None
+
+
+def achievements_ok(f):
+    """InventoryAchievements with every achievement of the database, names without ACH_"""
+    a = inventory_achievements(f)
+    return (a is not None and len(a) == ACHIEVEMENTS and sum(len(v) for v in a.values()) == ACHIEVEMENT_LEVELS
+            and not any(n.startswith("ACH_") for n in a) and a.get("AdvancedHorticulturist", [])[:3] == [(1, 1), (2, 5), (3, 10)])
 
 
 def cfh_topics(f):
@@ -224,6 +260,10 @@ def login_tail_ok(frames):
         elif h == PKT_USER_PERMISSIONS:
             if user_permissions(f) is None:
                 return False
+        elif h == PKT_USER_CLUB:
+            club = user_club(f)
+            if club is None or club[1] != 1 or not club[3]:  # response type 1 (login), VIP as Arcturus sends to everyone
+                return False
         elif h == PKT_CFH_TOPICS:
             cfh = cfh_topics(f)
             if cfh is None or len(cfh) != 6 or sum(len(t) for _, t in cfh) != 32 or cfh[0][1][0] != ("cyber.sextalk", 1, "auto_ignore"):
@@ -240,17 +280,20 @@ def saved_searches_ok(f):
 
 def read_login(h):
     """The packets a login sends, as {header: frame} plus "frames", all of them in order; None when they are not all there, or out
-    of order. SecureLoginOK, UserHomeRoom and UserEffectsList come first, then LOGIN_TAIL in order, with UserClothes anywhere after
-    the first three. Not the navigator's saved searches, which only a user's first login since the server started gets."""
+    of order. SecureLoginOK, UserHomeRoom and UserEffectsList come first, then LOGIN_TAIL in order, with the LOGIN_ASYNC ones
+    anywhere after the first three. The navigator's saved searches, which only a user's first login since the server started gets,
+    are in it when they came before the last of the others: wait for them with saved_searches_after."""
     frames = []
-    for _ in range(4 + len(LOGIN_TAIL)):
+    while len([f for f in frames if header_of(f) != PKT_NAVIGATOR_SAVED_SEARCHES]) < 3 + len(LOGIN_ASYNC) + len(LOGIN_TAIL):
         f = h.raw()
         if header_of(f) is None:
             return None
         frames.append(f)
     order = [header_of(f) for f in frames]
+    rest = [x for x in order[3:] if x != PKT_NAVIGATOR_SAVED_SEARCHES]
     if order[:3] != [PKT_SECURE_LOGIN_OK, PKT_USER_HOME_ROOM, PKT_USER_EFFECTS_LIST] or \
-            order[3:].count(PKT_USER_CLOTHES) != 1 or [x for x in order[3:] if x != PKT_USER_CLOTHES] != LOGIN_TAIL:
+            any(rest.count(x) != 1 for x in LOGIN_ASYNC) or [x for x in rest if x not in LOGIN_ASYNC] != LOGIN_TAIL or \
+            order.count(PKT_NAVIGATOR_SAVED_SEARCHES) > 1:
         return None
     out = dict(zip(reversed(order), reversed(frames)))  # the first of each header
     out["frames"] = frames
@@ -261,7 +304,19 @@ def login_ok(lp):
     """Each login packet well-formed"""
     return (lp is not None and lp[PKT_SECURE_LOGIN_OK] == (2, packet(PKT_SECURE_LOGIN_OK)) and is_home_room(lp[PKT_USER_HOME_ROOM])
             and is_effects_list(lp[PKT_USER_EFFECTS_LIST]) and is_user_clothes(lp[PKT_USER_CLOTHES])
-            and login_tail_ok(lp["frames"]))
+            and achievements_ok(lp[PKT_INVENTORY_ACHIEVEMENTS]) and login_tail_ok(lp["frames"])
+            and (PKT_NAVIGATOR_SAVED_SEARCHES not in lp or saved_searches_ok(lp[PKT_NAVIGATOR_SAVED_SEARCHES])))
+
+
+def saved_searches_after(h, lp):
+    """The login's NavigatorSavedSearches: from lp when it came among the other login packets, else whatever arrives within 1.5 s;
+    None when nothing does (not the user's first login since the server started)"""
+    if PKT_NAVIGATOR_SAVED_SEARCHES in lp:
+        return lp[PKT_NAVIGATOR_SAVED_SEARCHES]
+    try:
+        return h.raw(1.5)
+    except TimeoutError:
+        return None
 
 
 def user_permissions(f):
@@ -547,25 +602,32 @@ f = h.raw()
 check("  then UserHomeRoom with its two int32s", is_home_room(f), f)
 f = h.raw()
 check("  then UserEffectsList", is_effects_list(f), f)
-rest = [h.raw() for _ in range(1 + len(LOGIN_TAIL))]
+rest = []
+while len([f for f in rest if header_of(f) != PKT_NAVIGATOR_SAVED_SEARCHES]) < len(LOGIN_ASYNC) + len(LOGIN_TAIL):
+    rest.append(h.raw())
+    if header_of(rest[-1]) is None:
+        break
 by_header = {}
 for f in rest:
     by_header.setdefault(header_of(f), f)
-check(f"  then the {len(LOGIN_TAIL)} packets from NewUserIdentity to InventoryAchievements in order, with UserClothes among them",
-      [header_of(f) for f in rest if header_of(f) != PKT_USER_CLOTHES] == LOGIN_TAIL
+check(f"  then the {len(LOGIN_TAIL)} packets from NewUserIdentity to UserClub in order, with UserClothes and InventoryAchievements "
+      "among them", [header_of(f) for f in rest if header_of(f) not in LOGIN_ASYNC + (PKT_NAVIGATOR_SAVED_SEARCHES,)] == LOGIN_TAIL
       and is_user_clothes(by_header.get(PKT_USER_CLOTHES)), [header_of(f) for f in rest])
 check("  each with Arcturus's body, as Nitro parses it", login_tail_ok(rest), rest)
+check(f"  InventoryAchievements from Redis: {ACHIEVEMENTS} achievements, {ACHIEVEMENT_LEVELS} levels (scripts/load_achievements.py)",
+      achievements_ok(by_header.get(PKT_INVENTORY_ACHIEVEMENTS)), inventory_achievements(by_header.get(PKT_INVENTORY_ACHIEVEMENTS)))
+club = user_club(by_header.get(PKT_USER_CLUB))
+check("  UserClub at login: response type 1, VIP, minutes left matching days left", club is not None and club[1] == 1 and club[3]
+      and (club[0] == 0) == (club[5] == 0), club)
 perms = user_permissions(by_header.get(PKT_USER_PERMISSIONS))
 check("  UserPermissions: no club, a Member (security level 1), not an ambassador", perms == (0, 1, False), perms)
 cfh = cfh_topics(by_header.get(PKT_CFH_TOPICS))
 check("  CfhTopics: the 6 categories of base_database.sql, 32 topics",
       cfh is not None and [c for c, _ in cfh] == ["cyber", "scamming", "badwords", "badbehavior", "account", "hacking"]
       and sum(len(t) for _, t in cfh) == 32, cfh)
-try:
-    f = h.raw(1.5)  # only on the user's first login since the server started
-    check("  then NavigatorSavedSearches: the three defaults (first login since the server started)", saved_searches_ok(f), f)
-except TimeoutError:
-    pass
+f = saved_searches_after(h, {k: v for k, v in by_header.items() if k == PKT_NAVIGATOR_SAVED_SEARCHES})
+if f is not None:  # only on the user's first login since the server started
+    check("  and NavigatorSavedSearches: the three defaults (first login since the server started)", saved_searches_ok(f), f)
 h.frame(2, packet(PKT_USER_DATA_REQUEST))
 f = h.raw()
 ud = user_data(f)
@@ -664,6 +726,27 @@ if len(sys.argv) > 2:  # RCON on the serial port, or over TCP
     e7 = (effs or {}).get(7)
     check("next login lists the timed effect, none in use", e7 is not None and e7[:2] == (0, 3600) and e7[2] >= 1 and e7[3:] == (0, False), effs)
     check("  and the permanent one", (effs or {}).get(8) == (0, INT32_MAX, 0, 0, True), effs)
+    r = rcon(s, "modifysubscription", {"username": USER, "type": "HABBO_CLUB", "action": "add", "duration": 3 * 86400})
+    club, perms = user_club(h2.raw()), user_permissions(h2.raw())
+    check("rcon modifysubscription add sends UserClub with 3 days left, and UserPermissions with club level 2",
+          r == {"status": 0, "message": ""} and club is not None and club[:2] == (3, 0) and club[3] and club[5] == 3 * 1440
+          and perms == (2, 1, False), (r, club, perms))
+    r = rcon(s, "modifysubscription", {"username": USER, "type": "HABBO_CLUB", "action": "+", "duration": 86400})
+    club, perms = user_club(h2.raw()), user_permissions(h2.raw())
+    # a second or two has passed, so just under 4 days are left
+    check("  adding again extends the same period", r == {"status": 0, "message": ""} and club and club[0] in (3, 4)
+          and 4 * 1440 - 2 <= club[5] <= 4 * 1440 and perms == (2, 1, False), (r, club, perms))
+    r = rcon(s, "modifysubscription", {"username": USER, "type": "HABBO_CLUB", "action": "remove"})
+    club, perms = user_club(h2.raw()), user_permissions(h2.raw())
+    check("  remove with no duration ends it: no days left, club level 0",
+          r == {"status": 0, "message": ""} and club and club[0] == 0 and club[5] == 0 and perms == (0, 1, False),
+          (r, club, perms))
+    for data, message in (({"type": "HABBO_CLUB", "action": "remove"}, "user has no HABBO_CLUB subscription"),
+                          ({"type": "VIP", "action": "add", "duration": 1}, "type must be HABBO_CLUB"),
+                          ({"type": "HABBO_CLUB", "action": "steal", "duration": 1}, "action must be add, +, remove or -"),
+                          ({"type": "HABBO_CLUB", "action": "add", "duration": 0}, "duration must be > 0")):
+        r = rcon(s, "modifysubscription", {"username": USER, **data})
+        check(f"rcon modifysubscription: {message}", r == {"status": 1, "message": message}, r)
     r = rcon(s, "giveeffect", {"username": "nobody-" + os.urandom(4).hex(), "effect_id": 7})
     check("rcon unknown username gives status 2", r and r["status"] == 2, r)
     r = rcon(s, "giveeffect", {"user_id": 99999, "effect_id": 7})

@@ -6,6 +6,7 @@
 
 #include "core/clients.hpp"
 #include "core/sessions.hpp"
+#include "hotel/club.hpp"
 #include "hotel/codec.hpp"
 #include "hotel/composers.hpp"
 #include "hotel/handlers.hpp"
@@ -83,6 +84,7 @@ void on_closed(int conn) {
 void housekeeping(int64_t now_us) {
     for (Connection& c : g_clients)
         if (c.fd >= 0 && !c.authed && !c.closing && now_us >= c.auth_deadline_us) disconnect(c);
+    expire_club(now_us / core::US_PER_S);
 }
 
 bool send(Connection& c, const Composer& packet) {

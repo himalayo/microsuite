@@ -1,6 +1,6 @@
 // Call-for-help (report) categories and topics, sent to the client at login (CfhTopicsMessage). A compiled-in copy of the
 // support_cfh_categories and support_cfh_topics tables in clusterfuck's default-database/base_database.sql, by id. Names are the
-// internal ones, which the client looks up in its texts; "accunt.payment" is spelled as in the source data.
+// internal ones, which the client looks up in its texts. The source data spells topic 24 "accunt.payment"; it is corrected here.
 #pragma once
 
 #include <cstdint>
@@ -64,7 +64,7 @@ inline constexpr Topic TOPICS_BADBEHAVIOR[] = {
 };
 inline constexpr Topic TOPICS_ACCOUNT[] = {
     {23, "account.username", Action::AutoReply},
-    {24, "accunt.payment", Action::AutoReply},
+    {24, "account.payment", Action::AutoReply},
     {25, "account.earn", Action::AutoReply},
     {26, "account.other", Action::AutoReply},
 };

@@ -4,7 +4,9 @@
 #include <string_view>
 
 #include "cJSON.h"
+#include "core/clock.hpp"
 #include "hotel/clothing.hpp"
+#include "hotel/club.hpp"
 #include "hotel/users.hpp"
 
 namespace rcon {
@@ -59,6 +61,34 @@ void give_clothing(const cJSON* data) {
     reply(OK, usr->online ? "" : "user offline; clothing stored");
 }
 
+// {"user_id" or "username", "type": "HABBO_CLUB", "action": "add"/"+"/"a" or "remove"/"-"/"r", "duration": seconds}, as
+// Arcturus's ModifyUserSubscription. Adding extends the current period or starts one; removing takes duration seconds off it, or
+// all of it when duration is -1 or left out. An online user's client is told.
+void modify_subscription(const cJSON* data) {
+    hotel::User* usr = find_user(data);
+    if (!usr) return reply(USER_NOT_FOUND, "user not found");
+    const char* type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(data, "type"));
+    if (!type || std::string_view(type) != "HABBO_CLUB") return reply(ERROR, "type must be HABBO_CLUB");
+    const char* action = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(data, "action"));
+    const std::string_view a = action ? action : "";
+    const cJSON* duration_json = cJSON_GetObjectItemCaseSensitive(data, "duration");
+    if (duration_json && !cJSON_IsNumber(duration_json)) return reply(ERROR, "duration must be a number");
+    const int64_t duration = duration_json ? int64_t(duration_json->valuedouble) : -1;
+    const int64_t now_s = core::now_us() / core::US_PER_S;
+    auto& club = usr->inventory.club;
+    if (a == "add" || a == "+" || a == "a") {
+        if (duration < 1) return reply(ERROR, "duration must be > 0");
+        club.add(duration, now_s);
+    } else if (a == "remove" || a == "-" || a == "r") {
+        if (duration != -1 && duration < 1) return reply(ERROR, "duration must be > 0 or -1 to remove all time");
+        if (!club.remove(duration, now_s)) return reply(ERROR, "user has no HABBO_CLUB subscription");
+    } else {
+        return reply(ERROR, "action must be add, +, remove or -");
+    }
+    hotel::club_changed(*usr, now_s);
+    reply(OK, usr->online ? "" : "user offline; subscription stored");
+}
+
 struct Command {
     const char* key;
     void (*run)(const cJSON* data);
@@ -66,6 +96,7 @@ struct Command {
 constexpr Command COMMANDS[] = {
     {"giveeffect", give_effect},
     {"giveclothing", give_clothing},
+    {"modifysubscription", modify_subscription},
 };
 
 }  // namespace

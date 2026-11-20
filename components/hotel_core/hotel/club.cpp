@@ -1,0 +1,27 @@
+#include "hotel/club.hpp"
+
+#include "hotel/composers.hpp"
+#include "hotel/hotel.hpp"
+#include "hotel/users.hpp"
+
+namespace hotel {
+
+bool send_user_club(Connection& c, User& user, int32_t response_type, int64_t now_s) {
+    const bool sent = send(c, UserClubComposer{user, response_type, now_s});
+    user.club_message_last_modified_s = now_s;
+    return sent;
+}
+
+void club_changed(User& user, int64_t now_s) {
+    Connection* c = connection_of(user);
+    if (!c) return;
+    send_user_club(*c, user, UserClubComposer::RESPONSE_NORMAL, now_s);
+    send(*c, UserPermissionsComposer{user, now_s});
+}
+
+void expire_club(int64_t now_s) {
+    for (User& u : g_users)
+        if (u.inventory.club.expire(now_s)) club_changed(u, now_s);
+}
+
+}  // namespace hotel

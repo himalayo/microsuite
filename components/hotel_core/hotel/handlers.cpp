@@ -3,7 +3,10 @@
 #include <string_view>
 
 #include "core/sessions.hpp"
+#include "core/clock.hpp"
+#include "hotel/achievements.hpp"
 #include "hotel/clothing.hpp"
+#include "hotel/club.hpp"
 #include "hotel/composers.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/packets.hpp"
@@ -28,13 +31,14 @@ bool on_secure_login(Connection& c, Reader& r) {
     c.session_id = s->id;
     c.user = usr;
     usr->online = true;
+    const int64_t now_s = core::now_us() / core::US_PER_S;
 
     send(c, SecureLoginOKComposer{});
     send(c, UserHomeRoomComposer{usr->home_room, 0});
     send(c, UserEffectsListComposer{usr->inventory.effects.effects()});
     send_user_clothes(*usr);  // after a Redis round trip, unless the user owns no clothing
     send(c, NewUserIdentityComposer{});
-    send(c, UserPermissionsComposer{*usr});
+    send(c, UserPermissionsComposer{*usr, now_s});
     send(c, AvailabilityStatusMessageComposer{});
     send(c, PingComposer{});
     send(c, EnableNotificationsComposer{});
@@ -47,13 +51,16 @@ bool on_secure_login(Connection& c, Reader& r) {
     send(c, GameCenterGameListComposer{});
     send(c, GameCenterAccountInfoComposer{3, 100});
     send(c, GameCenterAccountInfoComposer{0, 100});
-    send(c, UserClubComposer{});
+    send_user_club(c, *usr, UserClubComposer::RESPONSE_LOGIN, now_s);
     // Arcturus also sends ModTool here to staff with acc_supporttool. There is no mod tool yet, and no rank has that permission.
-    send(c, InventoryAchievementsComposer{});
-    // Arcturus adds the navigator's default searches to a user once and sends them then. Users last until reboot here.
+    send_inventory_achievements(*usr);  // after a Redis round trip
+    // Arcturus adds the navigator's default searches to a user once and sends them then; later logins get them when the navigator
+    // asks. Users last until reboot here.
     if (!usr->got_default_saved_searches) {
         usr->got_default_saved_searches = true;
-        send(c, NavigatorDefaultSavedSearchesComposer{});
+        for (const char* code : DEFAULT_SAVED_SEARCHES)
+            usr->saved_searches.push_back({int32_t(usr->saved_searches.size()) + 1, code, ""});
+        send(c, NavigatorSavedSearchesComposer{usr->saved_searches});
     }
     return true;
 }

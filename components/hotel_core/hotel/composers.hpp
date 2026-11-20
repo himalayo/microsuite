@@ -1,6 +1,7 @@
 // Outgoing packets. Each one is a Composer subclass that writes its fields in body().
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <span>
@@ -8,8 +9,10 @@
 
 #include "core/clock.hpp"
 #include "core/config.hpp"
+#include "hotel/achievements.hpp"
 #include "hotel/cfh.hpp"
 #include "hotel/codec.hpp"
+#include "hotel/navigator.hpp"
 #include "hotel/packets.hpp"
 #include "hotel/inventory/effects.hpp"
 #include "hotel/users.hpp"
@@ -115,19 +118,22 @@ private:
     User& user_;
 };
 
-// [int32 club level][int32 security level][bool ambassador]
+// [int32 club level][int32 security level][bool ambassador]. Club level 2 while the user is in Habbo Club, else 0, as Arcturus.
 class UserPermissionsComposer : public Composer {
 public:
-    explicit UserPermissionsComposer(const User& usr) : Composer(packets::out::USER_PERMISSIONS), user_(usr) {}
+    explicit UserPermissionsComposer(const User& usr, int64_t now_s = core::now_us() / core::US_PER_S)
+        : Composer(packets::out::USER_PERMISSIONS),
+          club_level_(usr.inventory.club.active(now_s) ? 2 : 0),
+          level_(usr.rank->level),
+          ambassador_(usr.rank->ambassador == Access::Yes) {}
 
 protected:
-    void body(Writer& w) const override {
-        // Club level: Arcturus sends 2 with an active Habbo Club subscription, else 0. There are no subscriptions here.
-        w.i32(0).i32(user_.rank->level).boolean(user_.rank->ambassador == Access::Yes);
-    }
+    void body(Writer& w) const override { w.i32(club_level_).i32(level_).boolean(ambassador_); }
 
 private:
-    const User& user_;
+    int32_t club_level_;
+    int32_t level_;
+    bool ambassador_;
 };
 
 class AvailabilityStatusMessageComposer : public Composer {
@@ -268,43 +274,74 @@ private:
     int32_t games_left_;
 };
 
-// Habbo Club status, as Arcturus sends it at login to a user without a subscription: no days left, response type 1 (login),
-// never a member, and VIP set, which Arcturus sends to everyone. Minutes since last modified is 0: there is no history to count from.
+// Habbo Club status, worked out from the user's club history as Arcturus does. The values are fixed when it is constructed.
+// Arcturus sends VIP set to everyone. Send it with send_user_club (hotel/club.hpp), which also records when it was sent.
 class UserClubComposer : public Composer {
 public:
-    UserClubComposer() : Composer(packets::out::USER_CLUB) {}
+    static constexpr int32_t RESPONSE_NORMAL = 0;
+    static constexpr int32_t RESPONSE_LOGIN = 1;
+
+    UserClubComposer(const User& usr, int32_t response_type, int64_t now_s) : Composer(packets::out::USER_CLUB), response_type_(response_type) {
+        const inventory::ClubPeriod* p = usr.inventory.club.current(now_s);
+        const int64_t remaining = p ? p->remaining_s(now_s) : 0;
+        days_ = int32_t(remaining / 86400);
+        minutes_ = int32_t((remaining + 59) / 60);  // rounded up
+        if (days_ < 1 && minutes_ > 0) days_ = 1;
+        past_s_ = usr.inventory.club.past_s(now_s);
+        minutes_since_modified_ = int32_t(std::max<int64_t>(now_s - usr.club_message_last_modified_s, 0) / 60);
+    }
 
 protected:
     void body(Writer& w) const override {
         w.str("habbo_club");
-        w.i32(0).i32(0).i32(0).i32(1);  // days to period end, member periods, periods subscribed ahead, response type
-        w.boolean(false).boolean(true);  // has ever been member, is VIP
-        w.i32(0).i32(0).i32(0).i32(0);   // past club days, past VIP days, minutes until expiration, minutes since last modified
+        w.i32(days_).i32(0).i32(0).i32(response_type_);  // days to period end, member periods, periods subscribed ahead, response type
+        w.boolean(past_s_ > 0).boolean(true);             // has ever been member, is VIP
+        w.i32(0).i32(int32_t(past_s_ / 86400));           // past club days, past VIP days
+        w.i32(minutes_).i32(minutes_since_modified_);     // minutes until expiration, minutes since last modified
     }
+
+private:
+    int32_t response_type_;
+    int32_t days_ = 0;
+    int32_t minutes_ = 0;
+    int64_t past_s_ = 0;
+    int32_t minutes_since_modified_ = 0;
 };
 
 // Achievement levels for the badge inventory: [int32 n] per achievement [str name][int32 m] per level [int32 level][int32 progress].
-// Empty: Arcturus builds it from its 1319-row achievements table, which does not fit on the board.
+// From Redis: see hotel/achievements.hpp.
 class InventoryAchievementsComposer : public Composer {
 public:
-    InventoryAchievementsComposer() : Composer(packets::out::INVENTORY_ACHIEVEMENTS) {}
-
-protected:
-    void body(Writer& w) const override { w.i32(0); }
-};
-
-// The navigator's default saved searches. Per search [int32 id][str code][str filter][str localization].
-class NavigatorDefaultSavedSearchesComposer : public Composer {
-public:
-    NavigatorDefaultSavedSearchesComposer() : Composer(packets::out::NAVIGATOR_SAVED_SEARCHES) {}
+    explicit InventoryAchievementsComposer(std::span<const AchievementLevels> achievements)
+        : Composer(packets::out::INVENTORY_ACHIEVEMENTS), achievements_(achievements) {}
 
 protected:
     void body(Writer& w) const override {
-        w.i32(3);
-        w.i32(1).str("official-root").str("").str("");
-        w.i32(2).str("my").str("").str("");
-        w.i32(3).str("favorites").str("").str("");
+        w.i32(int32_t(achievements_.size()));
+        for (const AchievementLevels& a : achievements_) {
+            w.str(badge_name(a.name)).i32(for_each_level(a.levels, [](int32_t, int32_t) {}));
+            for_each_level(a.levels, [&w](int32_t level, int32_t progress) { w.i32(level).i32(progress); });
+        }
     }
+
+private:
+    std::span<const AchievementLevels> achievements_;
+};
+
+// The navigator's saved searches. [int32 n] per search [int32 id][str code][str filter][str localization], localization empty.
+class NavigatorSavedSearchesComposer : public Composer {
+public:
+    explicit NavigatorSavedSearchesComposer(std::span<const SavedSearch> searches)
+        : Composer(packets::out::NAVIGATOR_SAVED_SEARCHES), searches_(searches) {}
+
+protected:
+    void body(Writer& w) const override {
+        w.i32(int32_t(searches_.size()));
+        for (const SavedSearch& s : searches_) w.i32(s.id).str(s.code).str(s.filter).str("");
+    }
+
+private:
+    std::span<const SavedSearch> searches_;
 };
 
 class EffectsListAddComposer : public Composer {

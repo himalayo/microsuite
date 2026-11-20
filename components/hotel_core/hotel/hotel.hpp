@@ -28,7 +28,7 @@ void start();  // listens for ended sessions
 bool on_open(int conn);                                     // the handshake completed; false refuses the connection (table full)
 bool on_message(int conn, std::span<const uint8_t> bytes);  // one binary message; false closes the connection
 void on_closed(int conn);
-void housekeeping(int64_t now_us);  // once a second: authentication timeouts
+void housekeeping(int64_t now_us);  // once a second: authentication timeouts, club periods that run out
 
 // ---- for the game ----
 
