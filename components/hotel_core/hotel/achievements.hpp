@@ -140,4 +140,8 @@ enum class Progressed {
 // there are no rooms.
 Progressed progress_achievement(User& user, const Achievement& a, int32_t amount);
 
+// The same, by the achievement's name, once Redis has answered with it: as Arcturus's progressAchievement(habbo,
+// getAchievement(name)). Nothing happens when the hotel has no such achievement, or Redis cannot be reached (logged).
+void progress_achievement_named(User& user, std::string_view name, int32_t amount);
+
 }  // namespace hotel

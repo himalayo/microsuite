@@ -163,6 +163,12 @@ struct BodyReader {
         if (pos + 1 > b.size()) return ok = false, false;
         return b[pos++] != 0;
     }
+    int16_t i16() {
+        if (pos + 2 > b.size()) return ok = false, int16_t(0);
+        const int16_t v = int16_t(uint16_t(b[pos] << 8 | b[pos + 1]));
+        pos += 2;
+        return v;
+    }
     std::string str() {
         if (pos + 2 > b.size()) return ok = false, std::string();
         const size_t n = size_t(b[pos]) << 8 | b[pos + 1];
@@ -1637,6 +1643,264 @@ void rooms_and_navigator_search() {
     end({60, 61});
 }
 
+// The first packet with this header sent to conn, or nullptr.
+const fake::Sent* sent_with(int conn, uint16_t header) {
+    for (const fake::Sent& s : fake::sent)
+        if (s.conn == conn && header_of(s) == header) return &s;
+    return nullptr;
+}
+
+void room_models() {
+    // 3 by 3, the door at (1, 0) facing 2 on an '0'; a short row, an odd character, upper case.
+    auto m = hotel::RoomModel::parse("t", "1|0|2|1|x0x\r\n0Ab\r\n0\x01");
+    CHECK(m != nullptr);
+    if (!m) return;
+    CHECK(m->name() == "t" && m->door_x() == 1 && m->door_y() == 0 && m->door_direction() == 2 && m->club_only());
+    CHECK(m->width() == 3 && m->height() == 3 && m->heightmap() == "x0x\r0Ab\r0\x01");
+    CHECK(m->tile_height(0, 0) == -1 && m->tile_height(1, 0) == 0 && m->tile_height(1, 1) == 10 && m->tile_height(2, 1) == 11);
+    CHECK(m->tile_height(0, 2) == -1);  // a row shorter than the first: no tiles, as Arcturus
+    CHECK(m->tile_height(3, 0) == -1 && m->tile_height(0, 3) == -1 && m->tile_height(-1, 0) == -1);
+    CHECK(m->door_z() == 0);
+    auto odd = hotel::RoomModel::parse("o", "0|0|4|0|00\r\n0\x01");  // a door on '0'; \x01 in a row of the right length is 9
+    CHECK(odd && odd->tile_height(1, 1) == 9);
+    // A door drawn as 'x' stands at the height of the tile in front.
+    auto xdoor = hotel::RoomModel::parse("x", "0|1|2|0|xxx\r\nx34\r\n");
+    CHECK(xdoor && xdoor->door_z() == 3 && xdoor->height() == 2);
+    CHECK(!hotel::RoomModel::parse("bad", "1|0|2|0"));
+    CHECK(!hotel::RoomModel::parse("bad", "a|0|2|0|00"));
+    CHECK(!hotel::RoomModel::parse("bad", "1|0|9|0|00"));
+    CHECK(!hotel::RoomModel::parse("bad", "1|0|2|2|00"));
+    CHECK(!hotel::RoomModel::parse("bad", "1|0|2|0|\r\n"));
+
+    // Cached while held, shared by name; gone when the last holder lets go.
+    hotel::cache_room_model(m);
+    CHECK(hotel::cached_room_model("t") == m && !hotel::cached_room_model("o"));
+    m.reset();
+    CHECK(!hotel::cached_room_model("t"));
+}
+
+void entering_rooms() {
+    namespace in = hotel::packets::in;
+    hotel::RoomStore& rooms = hotel::g_rooms;
+    begin();
+    CHECK(login(70, token_for("erin")));
+    CHECK(login(71, token_for("frank")));
+    fake::run_posted();
+    hotel::User* erin = hotel::g_users.find_by_username("erin");
+    hotel::User* frank = hotel::g_users.find_by_username("frank");
+    CHECK(erin && frank);
+    if (!erin || !frank) return end({70, 71});
+    const auto send_from = [](int fd, uint16_t header, const std::vector<uint8_t>& body) {
+        fake::sent.clear();
+        CHECK(hotel::on_message(fd, packet_with(header, body)));
+        fake::run_posted();
+    };
+    const auto enter_body = [](int32_t id, std::string_view password) {
+        std::vector<uint8_t> b;
+        put_i32(b, id);
+        put_str(b, password);
+        return b;
+    };
+    // No Redis here: the model is cached by the test, so no room has to fetch it.
+    auto model = hotel::RoomModel::parse("test_model", "1|0|2|0|x0x\r\n000\r\n001");
+    CHECK(model != nullptr);
+    if (!model) return end({70, 71});
+    hotel::cache_room_model(model);
+    hotel::Room* room = rooms.create(erin->id, "Erin's", "", "test_model", 1, 25, 0);
+    CHECK(room != nullptr);
+    if (!room) return end({70, 71});
+    const int32_t id = room->id;
+
+    // GetGuestRoom: RoomData, entering unless the flags are 0 and 1.
+    {
+        std::vector<uint8_t> b = i32_body(id);
+        put_i32(b, 1);
+        put_i32(b, 0);
+        send_from(71, in::GET_GUEST_ROOM, b);
+        CHECK(headers_sent_to(71) == std::vector<uint16_t>{out::ROOM_DATA});
+        if (const fake::Sent* s = sent_with(71, out::ROOM_DATA)) {
+            BodyReader r{s->bytes};
+            CHECK(r.boolean() && r.i32() == id && r.str() == "Erin's" && r.i32() == erin->id && r.str() == "erin");
+        }
+        b = i32_body(id);
+        put_i32(b, 0);
+        put_i32(b, 1);
+        send_from(71, in::GET_GUEST_ROOM, b);
+        if (const fake::Sent* s = sent_with(71, out::ROOM_DATA)) CHECK(!BodyReader{s->bytes}.boolean());
+        send_from(71, in::GET_GUEST_ROOM, [] { auto b = i32_body(999); put_i32(b, 0); put_i32(b, 0); return b; }());
+        CHECK(fake::sent.empty());
+    }
+
+    // Step one, for someone else's open room.
+    send_from(71, in::ROOM_ENTER, enter_body(id, ""));
+    CHECK(headers_sent_to(71) == (std::vector<uint16_t>{out::HIDE_DOORBELL, out::ROOM_OPEN, out::ROOM_READY, out::ROOM_PAINT,
+                                                       out::ROOM_RIGHTS, out::ROOM_SCORE, out::ROOM_EVENT}));
+    if (const fake::Sent* s = sent_with(71, out::ROOM_READY)) {
+        BodyReader r{s->bytes};
+        CHECK(r.str() == "test_model" && r.i32() == id && r.at_end());
+    }
+    if (const fake::Sent* s = sent_with(71, out::ROOM_PAINT)) {
+        BodyReader r{s->bytes};
+        CHECK(r.str() == "landscape" && r.str() == "0.0" && r.at_end());
+    }
+    if (const fake::Sent* s = sent_with(71, out::ROOM_RIGHTS)) CHECK(BodyReader{s->bytes}.i32() == 0);
+    if (const fake::Sent* s = sent_with(71, out::ROOM_SCORE)) {
+        BodyReader r{s->bytes};
+        CHECK(r.i32() == 0 && r.boolean() && r.at_end());  // may vote: not the owner
+    }
+    CHECK(frank->loading_room == id && !frank->room && room->model_data == model);
+    send_from(71, in::ROOM_ENTER, enter_body(id, ""));  // while loading: ignored
+    CHECK(fake::sent.empty());
+
+    // Step two: the maps, then the room.
+    send_from(71, in::FURNITURE_ALIASES, {});
+    CHECK(headers_sent_to(71) ==
+          (std::vector<uint16_t>{out::ROOM_RELATIVE_MAP, out::ROOM_HEIGHT_MAP, out::ROOM_RIGHTS, out::ROOM_USERS, out::ROOM_USER_STATUS,
+                                 out::ROOM_USERS, out::ROOM_USER_STATUS, out::ROOM_USER_EFFECT, out::ROOM_USERS, out::ROOM_PANE,
+                                 out::ROOM_THICKNESS, out::ROOM_DATA, out::ROOM_WALL_ITEMS, out::ROOM_FLOOR_ITEMS,
+                                 out::ROOM_USERS_GUILD_BADGES}));
+    if (const fake::Sent* s = sent_with(71, out::ROOM_RELATIVE_MAP)) {
+        BodyReader r{s->bytes};
+        CHECK(r.i32() == 3 && r.i32() == 9);
+        std::vector<int16_t> tiles;
+        for (int i = 0; i < 9; i++) tiles.push_back(r.i16());
+        // No tile is 32767, the door 64 * 256, a tile its height * 256.
+        CHECK(tiles == (std::vector<int16_t>{32767, 16384, 32767, 0, 0, 0, 0, 0, 256}) && r.at_end());
+    }
+    if (const fake::Sent* s = sent_with(71, out::ROOM_HEIGHT_MAP)) {
+        BodyReader r{s->bytes};
+        CHECK(r.boolean() && r.i32() == -1 && r.str() == "x0x\r000\r001" && r.at_end());
+    }
+    if (const fake::Sent* s = sent_with(71, out::ROOM_USERS)) {
+        BodyReader r{s->bytes};
+        CHECK(r.i32() == 1 && r.i32() == frank->id && r.str() == "frank" && r.str() == frank->motto() && r.str() == frank->look());
+        CHECK(r.i32() == 0 && r.i32() == 1 && r.i32() == 0 && r.str() == "0.0" && r.i32() == 2 && r.i32() == 1);  // unit 0 at the door
+        CHECK(r.str() == frank->gender() && r.i32() == -1 && r.i32() == -1 && r.str().empty() && r.str().empty());
+        CHECK(r.i32() == frank->achievement_score && r.boolean() && r.at_end());
+    }
+    if (const fake::Sent* s = sent_with(71, out::ROOM_USER_STATUS)) {
+        BodyReader r{s->bytes};
+        CHECK(r.i32() == 1 && r.i32() == 0 && r.i32() == 1 && r.i32() == 0 && r.str() == "0.0" && r.i32() == 2 && r.i32() == 2);
+        CHECK(r.str() == "/flatctrl 0/" && r.at_end());
+    }
+    CHECK(frank->room == room && frank->loading_room == 0 && frank->in_room() && room->user_count() == 1);
+    send_from(71, in::ROOM_ENTRY_DATA, {});  // entered already: nothing more
+    CHECK(fake::sent.empty());
+
+    // The owner comes in: owner and moderator rights for them; frank sees them arrive.
+    send_from(70, in::ROOM_ENTER, enter_body(id, ""));
+    CHECK(headers_sent_to(70) == (std::vector<uint16_t>{out::HIDE_DOORBELL, out::ROOM_OPEN, out::ROOM_READY, out::ROOM_PAINT,
+                                                       out::ROOM_OWNER, out::ROOM_RIGHTS, out::ROOM_RIGHTS_LIST, out::ROOM_SCORE,
+                                                       out::ROOM_EVENT}));
+    if (const fake::Sent* s = sent_with(70, out::ROOM_RIGHTS)) CHECK(BodyReader{s->bytes}.i32() == 5);
+    if (const fake::Sent* s = sent_with(70, out::ROOM_SCORE)) {
+        BodyReader r{s->bytes};
+        CHECK(r.i32() == 0 && !r.boolean());  // the owner may not vote
+    }
+    send_from(70, in::ROOM_ENTRY_DATA, {});
+    CHECK(headers_sent_to(71) == (std::vector<uint16_t>{out::ROOM_USERS, out::ROOM_USER_STATUS, out::ROOM_USER_EFFECT}));
+    if (const fake::Sent* s = sent_with(71, out::ROOM_USERS)) {
+        BodyReader r{s->bytes};
+        CHECK(r.i32() == 1 && r.i32() == erin->id && r.str() == "erin");
+    }
+    // erin's full list: both, in the order they came.
+    {
+        int users = 0;
+        for (const fake::Sent& s : fake::sent)
+            if (s.conn == 70 && header_of(s) == out::ROOM_USERS && ++users == 2) {
+                BodyReader r{s.bytes};
+                CHECK(r.i32() == 2 && r.i32() == frank->id);
+            }
+    }
+    if (const fake::Sent* s = sent_with(70, out::ROOM_USER_STATUS)) {
+        BodyReader r{s->bytes};
+        CHECK(r.i32() == 1 && r.i32() == 1);  // erin's unit is 1
+        CHECK(r.i32() == 1 && r.i32() == 0 && r.str() == "0.0" && r.i32() == 2 && r.i32() == 2);
+        CHECK(r.str() == "/flatctrl 5/" && r.at_end());
+    }
+    if (const fake::Sent* s = sent_with(70, out::ROOM_PANE)) {
+        BodyReader r{s->bytes};
+        CHECK(r.i32() == id && r.boolean() && r.at_end());
+    }
+    // The navigator counts them.
+    CHECK(room->user_count() == 2);
+
+    // Back to the hotel view: HotelView, and the others see the unit go.
+    send_from(71, in::HOTEL_VIEW, {});
+    CHECK(headers_sent_to(71) == std::vector<uint16_t>{out::HOTEL_VIEW});
+    CHECK(headers_sent_to(70) == std::vector<uint16_t>{out::ROOM_USER_REMOVE});
+    if (const fake::Sent* s = sent_with(70, out::ROOM_USER_REMOVE)) CHECK(BodyReader{s->bytes}.str() == "0");
+    CHECK(!frank->room && !frank->in_room() && room->user_count() == 1);
+
+    // Locked: closed to all but the owner (no doorbell yet). Password: any case; the wrong one is an error.
+    room->state = hotel::RoomState::Locked;
+    send_from(71, in::ROOM_ENTER, enter_body(id, ""));
+    CHECK(headers_sent_to(71) == (std::vector<uint16_t>{out::ROOM_ACCESS_DENIED, out::HOTEL_VIEW}));
+    room->state = hotel::RoomState::Password;
+    room->password = "Secret";
+    send_from(71, in::ROOM_ENTER, enter_body(id, "nope"));
+    CHECK(headers_sent_to(71) == (std::vector<uint16_t>{out::GENERIC_ERROR, out::HOTEL_VIEW}));
+    if (const fake::Sent* s = sent_with(71, out::GENERIC_ERROR)) CHECK(BodyReader{s->bytes}.i32() == -100002);
+    send_from(71, in::ROOM_ENTER, enter_body(id, "sECRET"));
+    CHECK(headers_sent_to(71).size() == 7 && frank->loading_room == id);
+    send_from(71, in::HOTEL_VIEW, {});  // gives up while loading
+    CHECK(frank->loading_room == 0 && !frank->room);
+    room->state = hotel::RoomState::Invisible;
+    send_from(71, in::ROOM_ENTER, enter_body(id, ""));
+    CHECK(headers_sent_to(71) == std::vector<uint16_t>{out::HOTEL_VIEW});
+    // Full: an error after HideDoorbell.
+    room->state = hotel::RoomState::Open;
+    room->users_max = 1;
+    send_from(71, in::ROOM_ENTER, enter_body(id, ""));
+    CHECK(headers_sent_to(71) == (std::vector<uint16_t>{out::HIDE_DOORBELL, out::ROOM_ENTER_ERROR}));
+    if (const fake::Sent* s = sent_with(71, out::ROOM_ENTER_ERROR)) {
+        BodyReader r{s->bytes};
+        CHECK(r.i32() == 1 && r.str().empty() && r.at_end());
+    }
+    CHECK(frank->loading_room == 0);
+    room->users_max = 25;
+    send_from(71, in::ROOM_ENTER, enter_body(999, ""));  // no such room
+    CHECK(fake::sent.empty());
+
+    // A model Redis has to give: none here, so back to the hotel view.
+    hotel::Room* other = rooms.create(frank->id, "Frank's", "", "not_cached", 1, 25, 0);
+    CHECK(other != nullptr);
+    if (other) {
+        send_from(71, in::ROOM_ENTER, enter_body(other->id, ""));
+        CHECK(headers_sent_to(71) == (std::vector<uint16_t>{out::HIDE_DOORBELL, out::HOTEL_VIEW}));
+        CHECK(frank->loading_room == 0 && !other->model_data);
+    }
+
+    // Entering another room leaves the first.
+    send_from(71, in::ROOM_ENTER, enter_body(id, ""));
+    send_from(71, in::ROOM_ENTRY_DATA, {});
+    CHECK(frank->room == room && room->user_count() == 2);
+    hotel::Room* third = rooms.create(frank->id, "Third", "", "test_model", 1, 25, 0);
+    CHECK(third != nullptr);
+    if (third) {
+        send_from(71, in::ROOM_ENTER, enter_body(third->id, ""));
+        CHECK(headers_sent_to(70) == std::vector<uint16_t>{out::ROOM_USER_REMOVE} && room->user_count() == 1);
+        send_from(71, in::ROOM_ENTRY_DATA, {});
+        CHECK(frank->room == third && third->model_data == room->model_data);  // one model, shared
+    }
+
+    // Going offline leaves the room.
+    hotel::on_closed(71);
+    fake::run_posted();
+    CHECK(!frank->room && !frank->in_room() && (!third || third->user_count() == 0));
+    CHECK(!third || !third->model_data);  // nobody in it: let go of its model
+
+    // Deleting a room puts everyone in it back at the hotel view.
+    send_from(70, in::DELETE_ROOM, i32_body(id));
+    CHECK(headers_sent_to(70) == std::vector<uint16_t>{out::HOTEL_VIEW});
+    CHECK(!erin->room && !rooms.find(id));
+
+    while (!rooms.all().empty()) rooms.remove(rooms.all().front().id);
+    erin->visited_rooms.clear();
+    frank->visited_rooms.clear();
+    end({70});
+}
+
 int main() {
     hotel::start();
     struct Test {
@@ -1680,6 +1944,8 @@ int main() {
         {"room_categories_from_redis", room_categories_from_redis},
         {"navigator_window", navigator_window},
         {"rooms_and_navigator_search", rooms_and_navigator_search},
+        {"room_models", room_models},
+        {"entering_rooms", entering_rooms},
         {"progressing_an_achievement", progressing_an_achievement},
         {"rank_table", rank_table},
         {"access_values", access_values},

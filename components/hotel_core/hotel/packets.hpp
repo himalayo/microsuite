@@ -34,6 +34,11 @@ constexpr uint16_t NAVIGATOR_SEARCH = 249;
 constexpr uint16_t CAN_CREATE_ROOM = 2128;
 constexpr uint16_t CREATE_ROOM = 2752;
 constexpr uint16_t DELETE_ROOM = 532;
+constexpr uint16_t GET_GUEST_ROOM = 2230;
+constexpr uint16_t ROOM_ENTER = 2312;
+constexpr uint16_t FURNITURE_ALIASES = 3898;  // Arcturus's RequestHeightmapEvent
+constexpr uint16_t ROOM_ENTRY_DATA = 2300;    // Arcturus's RequestRoomHeightmapEvent
+constexpr uint16_t HOTEL_VIEW = 105;          // Nitro's DESKTOP_VIEW
 }
 
 // server -> client
@@ -85,6 +90,31 @@ constexpr uint16_t ROOM_CATEGORIES = 1562;
 constexpr uint16_t NEW_NAVIGATOR_SEARCH_RESULTS = 2690;
 constexpr uint16_t CAN_CREATE_ROOM = 378;
 constexpr uint16_t ROOM_CREATED = 1304;
+constexpr uint16_t ROOM_DATA = 687;
+constexpr uint16_t ROOM_OPEN = 758;
+constexpr uint16_t ROOM_READY = 2031;  // Arcturus's RoomModelComposer
+constexpr uint16_t ROOM_PAINT = 2454;
+constexpr uint16_t ROOM_RIGHTS = 780;
+constexpr uint16_t ROOM_OWNER = 339;
+constexpr uint16_t ROOM_RIGHTS_LIST = 1284;
+constexpr uint16_t ROOM_SCORE = 482;
+constexpr uint16_t ROOM_EVENT = 1840;  // Arcturus's RoomPromotionMessageComposer
+constexpr uint16_t HIDE_DOORBELL = 3783;
+constexpr uint16_t ROOM_ENTER_ERROR = 899;
+constexpr uint16_t ROOM_ACCESS_DENIED = 878;
+constexpr uint16_t GENERIC_ERROR = 1600;
+constexpr uint16_t ROOM_RELATIVE_MAP = 2753;
+constexpr uint16_t ROOM_HEIGHT_MAP = 1301;
+constexpr uint16_t ROOM_USERS = 374;
+constexpr uint16_t ROOM_USER_STATUS = 1640;
+constexpr uint16_t ROOM_USER_REMOVE = 2661;
+constexpr uint16_t ROOM_USER_EFFECT = 1167;
+constexpr uint16_t ROOM_USERS_GUILD_BADGES = 2402;
+constexpr uint16_t ROOM_PANE = 749;
+constexpr uint16_t ROOM_THICKNESS = 3547;
+constexpr uint16_t ROOM_WALL_ITEMS = 1369;
+constexpr uint16_t ROOM_FLOOR_ITEMS = 1778;
+constexpr uint16_t HOTEL_VIEW = 122;
 }  // namespace out
 
 }  // namespace hotel::packets

@@ -16,6 +16,8 @@
 
 namespace hotel {
 
+struct Room;
+
 constexpr int32_t DEFAULT_CURRENCIES[] = {0, 1, 2, 3, 4, 5, 101, 102, 103, 104, 105};
 
 struct Currency {
@@ -112,6 +114,11 @@ struct User {
     bool got_default_saved_searches = false;  // DEFAULT_SAVED_SEARCHES have been added and sent, on the first login since boot
     int64_t club_message_last_modified_s = 0;  // when UserClub was last sent, for its "minutes since last modified"
     int64_t last_private_message_us = 0;       // FriendPrivateMessage's flood limit, as Arcturus's lastChat
+    // Rooms (hotel/room_entry.hpp). room is where the user is, with a unit in room->units; loading_room the room they asked to
+    // enter and have not finished entering (Arcturus's loadingRoom), 0 when none.
+    Room* room = nullptr;
+    int32_t loading_room = 0;
+    std::vector<int32_t> visited_rooms;  // for RoomEntry: rooms of others entered since boot
     inventory::UserInventory inventory;
 
 private:

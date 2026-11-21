@@ -6,6 +6,7 @@
 #include "core/clock.hpp"
 #include "core/redis.hpp"
 #include "hotel/composers.hpp"
+#include "hotel/room_entry.hpp"
 #include "hotel/rooms.hpp"
 #include "hotel/text.hpp"
 #include "hotel/users.hpp"
@@ -466,6 +467,7 @@ bool on_delete_room(Connection& c, Reader& r) {
         return true;
     }
     if (u.home_room == id) return true;  // as Arcturus: a home room stays
+    eject_all(*g_rooms.find(id));
     g_rooms.remove(id);
     return true;
 }

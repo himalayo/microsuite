@@ -1,5 +1,6 @@
 #include "hotel/achievements.hpp"
 
+#include "core/redis.hpp"
 #include "hotel/composers.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/users.hpp"
@@ -90,6 +91,21 @@ void send_achievement_list(User& user) {
     with_achievements(user, "AchievementList", [&user](Connection& c, std::span<const Achievement> a) {
         return send(c, AchievementListComposer{user, a});
     });
+}
+
+void progress_achievement_named(User& user, std::string_view name, int32_t amount) {
+    // Users are never removed from g_users, so the reference is still valid when the reply arrives.
+    const bool queued = core::redis::query({{"HGET", "achievements", std::string(name)}},
+                                           [&user, name = std::string(name), amount](core::redis::Result& res) {
+                                               if (!res.ok)
+                                                   return LOGW(TAG, "Redis unavailable: %s not progressed for user %ld",
+                                                               name.c_str(), long(user.id));
+                                               Achievement a;
+                                               if (!res.replies[0].is_bulk() || !parse_achievement(name, res.replies[0].str, a))
+                                                   return;  // not in the database
+                                               progress_achievement(user, a, amount);
+                                           });
+    if (!queued) LOGW(TAG, "Redis queue full: %.*s not progressed for user %ld", int(name.size()), name.data(), long(user.id));
 }
 
 }  // namespace hotel

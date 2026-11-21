@@ -173,6 +173,20 @@ PKT_CREATE_ROOM = 2752
 PKT_ROOM_CREATED = 1304
 PKT_DELETE_ROOM = 532
 MAXIMUM_ROOMS_USER = 50  # Arcturus's hotel.users.max.rooms
+PKT_GET_GUEST_ROOM = 2230
+PKT_ROOM_ENTER = 2312
+PKT_FURNITURE_ALIASES = 3898
+PKT_DESKTOP_VIEW = 105
+PKT_ROOM_DATA = 687
+PKT_ROOM_READY = 2031
+PKT_ROOM_RELATIVE_MAP = 2753
+PKT_ROOM_HEIGHT_MAP = 1301
+PKT_ROOM_USERS = 374
+PKT_HOTEL_VIEW = 122
+# RoomEnter for one's own room: HideDoorbell, RoomOpen, RoomReady, the landscape, RoomOwner, rights 5, the rights list, score, event
+ROOM_ENTER_OWNER = [3783, 758, 2031, 2454, 339, 780, 1284, 482, 1840]
+# Then FurnitureAliases: the maps, rights again, oneself, everyone, the effect, bots, pane, thickness, RoomData, items, badges
+ROOM_ENTRY_OWNER = [2753, 1301, 339, 780, 1284, 374, 1640, 374, 1640, 1167, 374, 749, 3547, 687, 1369, 1778, 2402]
 PKT_USER_CREDITS = 3475
 PKT_USER_CURRENCY = 2018
 SEASONAL_TYPES = [0, 1, 2, 3, 4, 5, 101, 102, 103, 104, 105]  # Arcturus's default seasonal.types
@@ -840,6 +854,37 @@ res = search_results(h.raw())
 check("NavigatorSearch hotel_view: popular, then its category with \"more\"",
       res is not None and [code for code, _ in res[2]][:1] == ["popular"]
       and any((room_id, room_name, USER) in rooms for _, rooms in res[2][1:]), res)
+h.frame(2, packet(PKT_GET_GUEST_ROOM, struct.pack(">iii", room_id or 0, 1, 0)))
+f = h.raw()
+check("GetGuestRoom gets RoomData for it, telling the client to enter",
+      header_of(f) == PKT_ROOM_DATA and f[1][6:7] == b"\x01" and f[1][7:11] == struct.pack(">i", room_id or 0), f)
+h.frame(2, packet(PKT_ROOM_ENTER, struct.pack(">i", room_id or 0) + pstr("")))
+frames = [h.raw() for _ in ROOM_ENTER_OWNER]
+check("RoomEnter for one's own room: doorbell hidden, open, ready, landscape, owner rights, score, event",
+      [header_of(f) for f in frames] == ROOM_ENTER_OWNER, [header_of(f) for f in frames])
+ready = next((f for f in frames if header_of(f) == PKT_ROOM_READY), None)
+check("  RoomReady names the model, fetched from Redis", ready is not None and ready[1][6:] == pstr("model_a") +
+      struct.pack(">i", room_id or 0), ready)
+h.frame(2, packet(PKT_FURNITURE_ALIASES))
+frames = [h.raw() for _ in ROOM_ENTRY_OWNER]
+check("FurnitureAliases enters it: maps, rights, users, the room's data and items",
+      [header_of(f) for f in frames] == ROOM_ENTRY_OWNER, [header_of(f) for f in frames])
+rel = next((f for f in frames if header_of(f) == PKT_ROOM_RELATIVE_MAP), None)
+hm = next((f for f in frames if header_of(f) == PKT_ROOM_HEIGHT_MAP), None)
+rows = hm[1][13:].decode().split("\r") if hm is not None and len(hm[1]) > 13 else []
+width, tiles = struct.unpack(">ii", rel[1][6:14]) if rel is not None and len(rel[1]) >= 14 else (None, None)
+check("  the heightmap and the relative map agree on the room's size",
+      rows and width == len(rows[0]) and tiles == width * len(rows) and len(rel[1]) == 14 + 2 * tiles, (width, tiles, rows[:2]))
+users = next((f for f in frames if header_of(f) == PKT_ROOM_USERS), None)
+check("  and the user is in it", users is not None and users[1][6:10] == struct.pack(">i", 1) and
+      struct.pack(">H", len(USER.encode())) + USER.encode() in users[1], users)
+h.frame(2, packet(PKT_NAVIGATOR_SEARCH, pstr("hotel_view") + pstr("")))
+res = search_results(h.raw())
+check("  with someone in it, the room is popular", res is not None and res[2] and res[2][0][0] == "popular"
+      and (room_id, room_name, USER) in res[2][0][1], res)
+h.frame(2, packet(PKT_DESKTOP_VIEW))
+f = h.raw()
+check("DesktopView leaves the room: HotelView", header_of(f) == PKT_HOTEL_VIEW, f)
 h.frame(2, packet(PKT_DELETE_ROOM, struct.pack(">i", room_id or 0)))
 h.frame(2, packet(PKT_NAVIGATOR_SEARCH, pstr("hotel_view") + pstr("roomname:" + room_name)))
 res = search_results(h.raw())

@@ -1,5 +1,5 @@
-// Rooms, kept in RAM like users: what Arcturus's rooms table holds for a room that nobody has to be in. They last until reboot.
-// What is in a room while people are in it (units, furniture, the heightmap) is not here yet: nobody can enter one.
+// Rooms, kept in RAM like users: what Arcturus's rooms table holds, and who is in each. They last until reboot. While a room is
+// occupied (or someone is entering it) it holds its model, shared with other rooms of the same model (hotel/room_models.hpp).
 //
 // Room models are read-only data in Redis, loaded from the database's room_models by scripts/load_room_models.py:
 //   room_models   hash name -> "door_x|door_y|door_dir|club_only|heightmap"   (heightmap rows separated by \r\n, as in the database)
@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "core/config.hpp"
+#include "hotel/room_models.hpp"
 
 namespace hotel {
 
@@ -28,6 +29,15 @@ constexpr size_t ROOM_NAME_MIN_CHARS = 3;   // trimmed
 constexpr size_t ROOM_NAME_MAX_CHARS = 25;
 constexpr size_t ROOM_DESCRIPTION_MAX_CHARS = 128;
 
+// A user in a room (Arcturus's RoomUnit, for users only).
+struct RoomUnit {
+    int32_t id = 0;  // the room's own numbering, from 0 (Arcturus's unitCounter)
+    User* user = nullptr;
+    int32_t x = 0, y = 0, z = 0;  // z is a tile height: no furniture to stand on yet
+    int32_t head_rotation = 0, body_rotation = 0;
+    int32_t rights_level = 0;  // the flatctrl status: Arcturus's RoomRightLevels
+};
+
 struct Room {
     int32_t id = 0;
     int32_t owner_id = 0;  // a user's id: the owner's name is read from g_users when sent
@@ -41,9 +51,29 @@ struct Room {
     int32_t trade_mode = 0;
     int32_t score = 0;
     std::vector<std::string> tags;
+    // The rooms table's defaults for what creating a room does not set.
+    std::string paper_floor = "0.0";
+    std::string paper_wall = "0.0";
+    std::string paper_landscape = "0.0";
+    int32_t wall_thickness = 0;
+    int32_t floor_thickness = 0;
+    int32_t wall_height = -1;
+    bool hide_wall = false;
+    bool allow_pets = false;
+    int32_t mute_option = 0, kick_option = 0, ban_option = 0;  // who_can_mute, who_can_kick, who_can_ban
+    int32_t chat_mode = 0, chat_weight = 1, chat_speed = 1, chat_distance = 50, chat_protection = 2;
 
-    // How many users are in the room. 0 until rooms can be entered.
-    int32_t user_count() const { return 0; }
+    // ---- while occupied ----
+    std::vector<RoomUnit> units;  // in the order they entered
+    int32_t next_unit_id = 0;
+    std::shared_ptr<const RoomModel> model_data;  // the model, while it is in use: see release_model_if_unused
+
+    int32_t user_count() const { return int32_t(units.size()); }
+    RoomUnit* unit_of(const User& u) {
+        for (RoomUnit& unit : units)
+            if (unit.user == &u) return &unit;
+        return nullptr;
+    }
 };
 
 class RoomStore {

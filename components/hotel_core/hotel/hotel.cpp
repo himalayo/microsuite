@@ -10,6 +10,7 @@
 #include "hotel/codec.hpp"
 #include "hotel/composers.hpp"
 #include "hotel/handlers.hpp"
+#include "hotel/room_entry.hpp"
 #include "hotel/user_events.hpp"
 #include "platform/platform.hpp"
 
@@ -27,7 +28,9 @@ void release_user(Connection& c) {
     User* usr = c.user;
     if (!usr) return;
     c.user = nullptr;
-    if (!connection_of(*usr)) usr->set_online(false);
+    if (connection_of(*usr)) return;
+    leave_room(*usr, false);
+    usr->set_online(false);
 }
 
 // Closed without a message: the protocol has no packet for this yet.

@@ -14,6 +14,7 @@
 #include "hotel/messenger.hpp"
 #include "hotel/navigation.hpp"
 #include "hotel/packets.hpp"
+#include "hotel/room_entry.hpp"
 #include "hotel/users.hpp"
 
 namespace hotel {
@@ -31,6 +32,7 @@ bool on_secure_login(Connection& c, Reader& r) {
     if (!usr) return false;                   // user list full
     // One connection per user: a new login replaces the old one. The old socket closes later; the user stays online through this one.
     if (Connection* old = connection_of(*usr)) disconnect(*old);
+    leave_room(*usr, false);  // the new client starts at the hotel view
     c.authed = true;
     c.session_id = s->id;
     c.user = usr;
@@ -153,6 +155,15 @@ bool handle_packet(Connection& c, uint16_t header, Reader& r) {
             return on_create_room(c, r);
         case packets::in::DELETE_ROOM:
             return on_delete_room(c, r);
+        case packets::in::GET_GUEST_ROOM:
+            return on_get_guest_room(c, r);
+        case packets::in::ROOM_ENTER:
+            return on_room_enter(c, r);
+        case packets::in::FURNITURE_ALIASES:
+        case packets::in::ROOM_ENTRY_DATA:
+            return on_room_entry_data(c);
+        case packets::in::HOTEL_VIEW:
+            return on_hotel_view(c);
         default:
             return true;  // unknown packets, and anything sent before login, are ignored
     }

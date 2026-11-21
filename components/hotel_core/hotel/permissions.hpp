@@ -40,6 +40,9 @@ struct Rank {
     // ---- permissions ----
     Access ambassador = Access::No;        // acc_ambassador
     Access infinite_friends = Access::No;  // acc_infinite_friends
+    Access any_room_owner = Access::No;    // acc_anyroomowner: owner of every room
+    Access enter_any_room = Access::No;    // acc_enteranyroom: past locks and passwords
+    Access full_rooms = Access::No;        // acc_fullrooms: into full rooms
 
     // Worked out from prefix, as Arcturus does, so the two can never disagree.
     constexpr bool has_prefix() const { return !prefix.empty(); }
@@ -54,7 +57,7 @@ inline constexpr Rank RANKS[] = {
     {.id = 5, .level = 5, .name = "Moderator"},
     {.id = 6, .level = 6, .name = "Super Mod"},
     {.id = 7, .level = 7, .name = "Administrator", .badge = "ADM", .prefix = "ADM", .prefix_color = "#A1A1A1", .ambassador = Access::Yes,
-     .infinite_friends = Access::Yes},
+     .infinite_friends = Access::Yes, .any_room_owner = Access::Yes, .enter_any_room = Access::Yes, .full_rooms = Access::Yes},
 };
 
 inline constexpr const Rank& DEFAULT_RANK = RANKS[0];  // what a new user gets
