@@ -1,4 +1,4 @@
-// Host tests for the Redis protocol code (core/resp.hpp), the clothing definitions read from Redis (hotel/clothing.hpp), the
+// Host tests for the Redis protocol code (core/resp.hpp), the clothing definitions read from Redis (hotel/users/clothing.hpp), the
 // WardrobeComponent and UserClothesComposer. Run with scripts/host_test.sh.
 #include <cstdio>
 #include <cstdlib>
@@ -6,9 +6,9 @@
 #include <vector>
 
 #include "core/resp.hpp"
-#include "hotel/clothing.hpp"
 #include "hotel/composers.hpp"
 #include "hotel/inventory/wardrobe.hpp"
+#include "hotel/users/clothing.hpp"
 
 using core::resp::Reply;
 

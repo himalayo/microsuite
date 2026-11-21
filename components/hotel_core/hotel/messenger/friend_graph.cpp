@@ -1,4 +1,4 @@
-#include "hotel/messenger.hpp"
+#include "hotel/messenger/friend_graph.hpp"
 
 namespace hotel {
 

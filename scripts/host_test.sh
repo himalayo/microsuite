@@ -5,7 +5,7 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 CORE_DIR="$ROOT/components/hotel_core"
-CORE_SOURCES=$(ls "$CORE_DIR"/core/*.cpp "$CORE_DIR"/hotel/*.cpp "$CORE_DIR"/hotel/inventory/*.cpp)
+CORE_SOURCES=$(ls "$CORE_DIR"/core/*.cpp; find "$CORE_DIR"/hotel -name "*.cpp" | sort)
 OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
 count=0

@@ -1,5 +1,5 @@
 // Telling the rest of the hotel what changed about users. A User's watched fields record their changes (see changed:: in
-// hotel/users.hpp); once the event that made them is done (a packet, an RCON command, a Redis reply), flush_user_changes hands each
+// hotel/users/users.hpp); once the event that made them is done (a packet, an RCON command, a Redis reply), flush_user_changes hands each
 // changed user to every listener, once, with all of that event's changes together. Listeners are a fixed list in user_events.cpp,
 // so there is nothing to register and nothing allocated.
 //

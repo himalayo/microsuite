@@ -11,9 +11,9 @@
 
 #include <cstdint>
 
-#include "hotel/codec.hpp"
 #include "hotel/hotel.hpp"
-#include "hotel/rooms.hpp"
+#include "hotel/protocol/codec.hpp"
+#include "hotel/rooms/rooms.hpp"
 
 namespace hotel {
 
@@ -42,7 +42,7 @@ bool on_look_at(Connection& c, Reader& r);
 void un_idle(Room& room, RoomUnit& unit);
 bool is_idle(const RoomUnit& unit);
 
-// The room tick's part (from hotel/walking.cpp): counts the unit's idle ticks, telling the room when it turns idle. True when the
+// The room tick's part (from hotel/rooms/walking.cpp): counts the unit's idle ticks, telling the room when it turns idle. True when the
 // unit has been idle long enough to be put out.
 bool tick_idle(Room& room, RoomUnit& unit);
 // Every other room tick: one message of the user's flood count forgotten.

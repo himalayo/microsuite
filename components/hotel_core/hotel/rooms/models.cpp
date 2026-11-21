@@ -1,4 +1,4 @@
-#include "hotel/room_models.hpp"
+#include "hotel/rooms/models.hpp"
 
 #include <algorithm>
 #include <charconv>

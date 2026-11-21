@@ -19,13 +19,13 @@
 #include "esp/led.hpp"
 #include "esp/rcon_uart.hpp"
 #include "esp/server.hpp"
-#include "hotel/walking.hpp"
 #include "esp_event.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
+#include "hotel/rooms/walking.hpp"
 #include "nvs_flash.h"
 #include "secrets.h"  // WIFI_SSID, WIFI_PASSWORD, API_USERNAME, API_PASSWORD, REDIS_* (scripts/setup_secrets.py)
 

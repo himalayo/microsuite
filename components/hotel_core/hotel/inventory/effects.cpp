@@ -2,7 +2,7 @@
 
 #include "hotel/composers.hpp"
 #include "hotel/hotel.hpp"
-#include "hotel/users.hpp"
+#include "hotel/users/users.hpp"
 
 namespace hotel::inventory {
 

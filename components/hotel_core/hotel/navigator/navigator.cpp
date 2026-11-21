@@ -1,15 +1,15 @@
-#include "hotel/navigation.hpp"
+#include "hotel/navigator/navigator.hpp"
 
 #include <algorithm>
 #include <string>
 
 #include "core/clock.hpp"
 #include "core/redis.hpp"
+#include "hotel/common/text.hpp"
 #include "hotel/composers.hpp"
-#include "hotel/room_entry.hpp"
-#include "hotel/rooms.hpp"
-#include "hotel/text.hpp"
-#include "hotel/users.hpp"
+#include "hotel/rooms/entry.hpp"
+#include "hotel/rooms/rooms.hpp"
+#include "hotel/users/users.hpp"
 #include "platform/platform.hpp"
 
 namespace hotel {

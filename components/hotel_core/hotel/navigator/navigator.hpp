@@ -10,9 +10,9 @@
 #include <vector>
 
 #include "core/resp.hpp"
-#include "hotel/codec.hpp"
 #include "hotel/hotel.hpp"
-#include "hotel/rooms.hpp"
+#include "hotel/protocol/codec.hpp"
+#include "hotel/rooms/rooms.hpp"
 
 namespace hotel {
 

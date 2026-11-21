@@ -1,12 +1,12 @@
-#include "hotel/room_entry.hpp"
+#include "hotel/rooms/entry.hpp"
 
 #include <string>
 
 #include "core/redis.hpp"
-#include "hotel/achievements.hpp"
-#include "hotel/room_composers.hpp"
-#include "hotel/text.hpp"
-#include "hotel/users.hpp"
+#include "hotel/common/text.hpp"
+#include "hotel/rooms/composers.hpp"
+#include "hotel/users/achievements.hpp"
+#include "hotel/users/users.hpp"
 #include "platform/platform.hpp"
 
 namespace hotel {

@@ -3,8 +3,8 @@
 
 #include <cstdint>
 
-#include "hotel/connection.hpp"
-#include "hotel/codec.hpp"
+#include "hotel/protocol/codec.hpp"
+#include "hotel/protocol/connection.hpp"
 
 namespace hotel {
 

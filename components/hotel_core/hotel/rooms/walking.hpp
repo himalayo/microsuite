@@ -11,9 +11,9 @@
 #include <cstdint>
 #include <vector>
 
-#include "hotel/codec.hpp"
 #include "hotel/hotel.hpp"
-#include "hotel/rooms.hpp"
+#include "hotel/protocol/codec.hpp"
+#include "hotel/rooms/rooms.hpp"
 
 namespace hotel {
 

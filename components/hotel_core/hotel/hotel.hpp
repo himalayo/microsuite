@@ -10,8 +10,8 @@
 #include <cstdint>
 #include <span>
 
-#include "hotel/connection.hpp"
-#include "hotel/users.hpp"
+#include "hotel/protocol/connection.hpp"
+#include "hotel/users/users.hpp"
 
 namespace hotel {
 

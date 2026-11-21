@@ -1,8 +1,8 @@
-#include "hotel/clothing.hpp"
+#include "hotel/users/clothing.hpp"
 
 #include "hotel/composers.hpp"
 #include "hotel/hotel.hpp"
-#include "hotel/users.hpp"
+#include "hotel/users/users.hpp"
 #include "platform/platform.hpp"
 
 namespace hotel {

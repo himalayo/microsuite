@@ -6,7 +6,7 @@
 #include "core/clock.hpp"
 #include "core/sessions.hpp"
 #include "hotel/hotel.hpp"
-#include "hotel/walking.hpp"
+#include "hotel/rooms/walking.hpp"
 
 namespace app {
 

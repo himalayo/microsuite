@@ -1,4 +1,4 @@
-#include "hotel/friends.hpp"
+#include "hotel/messenger/friends.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -8,10 +8,10 @@
 
 #include "core/clock.hpp"
 #include "core/redis.hpp"
-#include "hotel/achievements.hpp"
+#include "hotel/common/text.hpp"
 #include "hotel/composers.hpp"
-#include "hotel/messenger.hpp"
-#include "hotel/text.hpp"
+#include "hotel/messenger/friend_graph.hpp"
+#include "hotel/users/achievements.hpp"
 #include "platform/platform.hpp"
 
 namespace hotel {

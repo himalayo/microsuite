@@ -8,7 +8,7 @@
 namespace hotel::inventory {
 
 // The clothing a user owns, as catalog_clothing ids. The definitions (name, figure set ids) are in Redis, loaded from the
-// database by scripts/load_clothing.py: see hotel/clothing.hpp.
+// database by scripts/load_clothing.py: see hotel/users/clothing.hpp.
 class WardrobeComponent {
 public:
     bool owns(int32_t clothing_id) const { return std::ranges::find(clothing_, clothing_id) != clothing_.end(); }

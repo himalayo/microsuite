@@ -1,5 +1,5 @@
 // Rooms, kept in RAM like users: what Arcturus's rooms table holds, and who is in each. They last until reboot. While a room is
-// occupied (or someone is entering it) it holds its model, shared with other rooms of the same model (hotel/room_models.hpp).
+// occupied (or someone is entering it) it holds its model, shared with other rooms of the same model (hotel/rooms/models.hpp).
 //
 // Room models are read-only data in Redis, loaded from the database's room_models by scripts/load_room_models.py:
 //   room_models   hash name -> "door_x|door_y|door_dir|club_only|heightmap"   (heightmap rows separated by \r\n, as in the database)
@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "core/config.hpp"
-#include "hotel/room_models.hpp"
+#include "hotel/rooms/models.hpp"
 
 namespace hotel {
 
@@ -38,7 +38,7 @@ struct RoomUnit {
     int32_t head_rotation = 0, body_rotation = 0;
     int32_t rights_level = 0;  // the flatctrl status: Arcturus's RoomRightLevels
 
-    // ---- walking (hotel/walking.hpp) ----
+    // ---- walking (hotel/rooms/walking.hpp) ----
     // Where the next RoomUserStatus shows the unit: the tile it is stepping from, as Arcturus's previousLocation. Set to x, y, z
     // once the status is sent.
     int32_t prev_x = 0, prev_y = 0, prev_z = 0;
@@ -47,7 +47,7 @@ struct RoomUnit {
     bool moving = false;         // the "mv" status: stepping from prev to x, y, z
     bool leaving_by_door = false;  // stepped onto the door: out of the room on the next tick, as Arcturus's RoomUnitKick
 
-    // ---- expressions (hotel/room_actions.hpp) ----
+    // ---- expressions (hotel/rooms/actions.hpp) ----
     int32_t dance = 0;             // Arcturus's DanceType: 0 none, 1 to 4 the dances (5 is accepted too)
     std::optional<int32_t> sign;   // the "sign" status, shown on the next tick and then dropped
     bool sitting = false;          // the "sit 0.5" status, until the next step

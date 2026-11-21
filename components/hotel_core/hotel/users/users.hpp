@@ -10,9 +10,9 @@
 #include "core/clock.hpp"
 #include "core/config.hpp"
 #include "core/crypto.hpp"
+#include "hotel/common/permissions.hpp"
 #include "hotel/inventory/inventory.hpp"
-#include "hotel/navigator.hpp"
-#include "hotel/permissions.hpp"
+#include "hotel/navigator/state.hpp"
 
 namespace hotel {
 
@@ -25,7 +25,7 @@ struct Currency {
     int32_t amount;
 };
 
-// What changed about a user, as bits: what the listeners in hotel/user_events.cpp get told after the event that changed it.
+// What changed about a user, as bits: what the listeners in hotel/users/user_events.cpp get told after the event that changed it.
 namespace changed {
 constexpr uint32_t ONLINE = 1u << 0;
 constexpr uint32_t IN_ROOM = 1u << 1;
@@ -35,7 +35,7 @@ constexpr uint32_t GENDER = 1u << 4;
 }  // namespace changed
 
 // Called on a user's first change since the listeners were last told: has them told once the current event is done. In
-// hotel/user_events.cpp.
+// hotel/users/user_events.cpp.
 void schedule_user_changes();
 
 // The fields other parts of the hotel react to are private, behind a setter that records the change, so none can be changed without
@@ -75,7 +75,7 @@ struct User {
     bool allow_name_change = false;
     const Rank* rank = &DEFAULT_RANK;  // an entry of RANKS, never null
     int32_t achievement_score = 0;
-    // Progress in the achievements the user has started, by achievement id (see hotel/achievements.hpp).
+    // Progress in the achievements the user has started, by achievement id (see hotel/users/achievements.hpp).
     struct AchievementProgress {
         int32_t achievement_id;
         int32_t progress;
@@ -114,12 +114,12 @@ struct User {
     bool got_default_saved_searches = false;  // DEFAULT_SAVED_SEARCHES have been added and sent, on the first login since boot
     int64_t club_message_last_modified_s = 0;  // when UserClub was last sent, for its "minutes since last modified"
     int64_t last_private_message_us = 0;       // FriendPrivateMessage's flood limit, as Arcturus's lastChat
-    // Room chat's flood control (hotel/room_actions.hpp): messages lately, one forgotten every second; times flood muted since
+    // Room chat's flood control (hotel/rooms/actions.hpp): messages lately, one forgotten every second; times flood muted since
     // boot; when the mute ends.
     int32_t chat_counter = 0;
     int32_t muted_count = 0;
     int64_t mute_end_s = 0;
-    // Rooms (hotel/room_entry.hpp). room is where the user is, with a unit in room->units; loading_room the room they asked to
+    // Rooms (hotel/rooms/entry.hpp). room is where the user is, with a unit in room->units; loading_room the room they asked to
     // enter and have not finished entering (Arcturus's loadingRoom), 0 when none.
     Room* room = nullptr;
     int32_t loading_room = 0;

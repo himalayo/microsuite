@@ -1,7 +1,7 @@
-#include "hotel/user_events.hpp"
+#include "hotel/users/user_events.hpp"
 
-#include "hotel/friends.hpp"
-#include "hotel/users.hpp"
+#include "hotel/messenger/friends.hpp"
+#include "hotel/users/users.hpp"
 #include "platform/platform.hpp"
 
 namespace hotel {

@@ -3,21 +3,21 @@
 #include <algorithm>
 #include <string_view>
 
-#include "core/sessions.hpp"
 #include "core/clock.hpp"
-#include "hotel/achievements.hpp"
-#include "hotel/clothing.hpp"
-#include "hotel/club.hpp"
+#include "core/sessions.hpp"
 #include "hotel/composers.hpp"
-#include "hotel/friends.hpp"
 #include "hotel/hotel.hpp"
-#include "hotel/messenger.hpp"
-#include "hotel/navigation.hpp"
-#include "hotel/packets.hpp"
-#include "hotel/room_entry.hpp"
-#include "hotel/room_actions.hpp"
-#include "hotel/walking.hpp"
-#include "hotel/users.hpp"
+#include "hotel/messenger/friend_graph.hpp"
+#include "hotel/messenger/friends.hpp"
+#include "hotel/navigator/navigator.hpp"
+#include "hotel/protocol/packets.hpp"
+#include "hotel/rooms/actions.hpp"
+#include "hotel/rooms/entry.hpp"
+#include "hotel/rooms/walking.hpp"
+#include "hotel/users/achievements.hpp"
+#include "hotel/users/clothing.hpp"
+#include "hotel/users/club.hpp"
+#include "hotel/users/users.hpp"
 
 namespace hotel {
 

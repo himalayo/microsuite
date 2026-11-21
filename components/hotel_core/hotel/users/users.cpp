@@ -1,7 +1,7 @@
 #include <string_view>
 
 #include "core/crypto.hpp"
-#include "hotel/users.hpp"
+#include "hotel/users/users.hpp"
 
 namespace hotel {
 

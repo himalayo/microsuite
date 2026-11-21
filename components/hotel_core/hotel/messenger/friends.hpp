@@ -4,9 +4,9 @@
 
 #include <cstdint>
 
-#include "hotel/codec.hpp"
 #include "hotel/hotel.hpp"
-#include "hotel/users.hpp"
+#include "hotel/protocol/codec.hpp"
+#include "hotel/users/users.hpp"
 
 namespace hotel {
 
@@ -40,7 +40,7 @@ bool on_search_user(Connection& c, Reader& r);
 // Arcturus's FriendPrivateMessageEvent. Messages to offline friends are dropped, as Arcturus does unless it keeps chat logs.
 bool on_friend_private_message(Connection& c, Reader& r);
 
-// The user-change listener (see hotel/user_events.hpp): a change friends can see (online, in a room, look, motto, gender) sends
+// The user-change listener (see hotel/users/user_events.hpp): a change friends can see (online, in a room, look, motto, gender) sends
 // UpdateFriend to each online friend, as Arcturus's Messenger.connectionChanged does on login and logout.
 void friends_on_user_changed(const User& user, uint32_t what);
 

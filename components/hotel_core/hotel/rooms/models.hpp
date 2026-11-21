@@ -1,4 +1,4 @@
-// Room models: the shape of a room, read from Redis's room_models (see hotel/rooms.hpp) when someone enters a room and kept only
+// Room models: the shape of a room, read from Redis's room_models (see hotel/rooms/rooms.hpp) when someone enters a room and kept only
 // while a room using it is occupied. Rooms with the same model share one copy, through the cache here.
 //
 // The heightmap is kept as the database has it, rows separated by \r (the \n dropped): the string FloorHeightMap sends, and the map

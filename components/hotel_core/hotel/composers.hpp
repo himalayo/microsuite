@@ -12,16 +12,16 @@
 
 #include "core/clock.hpp"
 #include "core/config.hpp"
-#include "hotel/achievements.hpp"
-#include "hotel/cfh.hpp"
-#include "hotel/codec.hpp"
-#include "hotel/navigator.hpp"
-#include "hotel/packets.hpp"
-#include "hotel/rooms.hpp"
 #include "hotel/inventory/effects.hpp"
-#include "hotel/messenger.hpp"
-#include "hotel/navigation.hpp"
-#include "hotel/users.hpp"
+#include "hotel/messenger/friend_graph.hpp"
+#include "hotel/navigator/navigator.hpp"
+#include "hotel/navigator/state.hpp"
+#include "hotel/protocol/codec.hpp"
+#include "hotel/protocol/packets.hpp"
+#include "hotel/rooms/rooms.hpp"
+#include "hotel/users/achievements.hpp"
+#include "hotel/users/cfh.hpp"
+#include "hotel/users/users.hpp"
 
 namespace hotel {
 
@@ -291,7 +291,7 @@ private:
 };
 
 // Habbo Club status, worked out from the user's club history as Arcturus does. The values are fixed when it is constructed.
-// Arcturus sends VIP set to everyone. Send it with send_user_club (hotel/club.hpp), which also records when it was sent.
+// Arcturus sends VIP set to everyone. Send it with send_user_club (hotel/users/club.hpp), which also records when it was sent.
 class UserClubComposer : public Composer {
 public:
     static constexpr int32_t RESPONSE_NORMAL = 0;
@@ -326,7 +326,7 @@ private:
 };
 
 // Achievement levels for the badge inventory: [int32 n] per achievement [str name][int32 m] per level [int32 level][int32 progress].
-// From Redis: see hotel/achievements.hpp.
+// From Redis: see hotel/users/achievements.hpp.
 class InventoryAchievementsComposer : public Composer {
 public:
     explicit InventoryAchievementsComposer(std::span<const Achievement> achievements)
@@ -349,7 +349,7 @@ private:
 // [int32 id][int32 level][str badge][int32 progress at the start of the level][int32 progress needed][int32 reward amount]
 // [int32 reward type][int32 progress][bool final level reached][str category][str sub-category, unused][int32 level count]
 // [int32 display method], then [str default category], empty. "level" is the one being worked on: the next, or the last once all
-// are done. From Redis: see hotel/achievements.hpp.
+// are done. From Redis: see hotel/users/achievements.hpp.
 class AchievementListComposer : public Composer {
 public:
     AchievementListComposer(const User& usr, std::span<const Achievement> achievements)

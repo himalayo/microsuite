@@ -1,8 +1,8 @@
-#include "hotel/rooms.hpp"
+#include "hotel/rooms/rooms.hpp"
 
 #include <algorithm>
 
-#include "hotel/users.hpp"
+#include "hotel/users/users.hpp"
 
 namespace hotel {
 

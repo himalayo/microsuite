@@ -7,10 +7,10 @@
 #include "cJSON.h"
 #include "core/clock.hpp"
 #include "core/redis.hpp"
-#include "hotel/achievements.hpp"
-#include "hotel/clothing.hpp"
-#include "hotel/club.hpp"
-#include "hotel/users.hpp"
+#include "hotel/users/achievements.hpp"
+#include "hotel/users/clothing.hpp"
+#include "hotel/users/club.hpp"
+#include "hotel/users/users.hpp"
 
 namespace rcon {
 

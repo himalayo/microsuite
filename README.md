@@ -118,7 +118,14 @@ as an ordinary Linux server on uWebSockets. Both serve the same endpoints and pa
 | `components/hotel_core/platform/` | the platform interface |
 | `components/hotel_core/api/` | `http.*` the REST API and test page as plain request and response, `json_ws.*` `/ws` |
 | `components/hotel_core/core/` | sessions and tokens, connection tables, table sizes (`config.hpp`), the Redis client (`redis.*`, `resp.hpp`) |
-| `components/hotel_core/hotel/` | the `/hotel` protocol: `hotel.cpp` connections and sending, `codec.hpp` reader and writer, `packets.hpp` header IDs, `composers.hpp` outgoing packets, `handlers.cpp` incoming packets, `clothing.*` clothing from Redis, `users.*` and `inventory/` |
+| `components/hotel_core/hotel/` | the `/hotel` protocol: `hotel.cpp` connections, login and sending, `handlers.cpp` the incoming packets' dispatch, `composers.hpp` outgoing packets |
+| `hotel/protocol/` | `codec.hpp` reader and writer, `packets.hpp` every header ID, `connection.hpp` |
+| `hotel/common/` | text helpers, ranks and permissions |
+| `hotel/users/` | users and their changes, clothing, club, achievements, call-for-help topics |
+| `hotel/inventory/` | badges, effects, wardrobe, club periods |
+| `hotel/messenger/` | the friend graph and the friend list's packets |
+| `hotel/navigator/` | the navigator: its per-user state, searches, creating and deleting rooms |
+| `hotel/rooms/` | the room store, models, entering and leaving, walking, chat and expressions, the room composers |
 | `components/hotel_core/rcon/` | the RCON commands |
 | `main/main.cpp` | ESP32: Wi-Fi, server start-up, the once-a-second housekeeping timer |
 | `main/esp/` | ESP32: the platform (`platform_esp.cpp`), the endpoints on esp_http_server (`endpoints.cpp`), RCON on the serial port, the LED |
@@ -126,7 +133,7 @@ as an ordinary Linux server on uWebSockets. Both serve the same endpoints and pa
 
 hotel_core runs everything on one "game thread" (the HTTP server's task on the ESP32, the event loop's thread on Linux), so it needs
 no locks; other threads, such as the Redis client's, hand work to it with `platform::post`. To add a `/hotel` packet: its ID in
-`packets.hpp`, a composer in `composers.hpp` for a reply, and a `case` in `handlers.cpp`. `test/host/core_test.cpp` shows how a
+`hotel/protocol/packets.hpp`, a composer for a reply next to its feature, and a `case` in `hotel/handlers.cpp`. `test/host/core_test.cpp` shows how a
 platform drives the core.
 
 The tables (sessions, users, connections) are fixed-size arrays. The ESP32 keeps the defaults in `core/config.hpp`, 8 sessions and 7

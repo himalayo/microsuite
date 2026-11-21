@@ -4,7 +4,7 @@
 #include <cstdint>
 
 #include "core/clients.hpp"
-#include "hotel/users.hpp"
+#include "hotel/users/users.hpp"
 
 namespace hotel {
 

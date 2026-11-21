@@ -6,9 +6,9 @@
 // Not yet: doorbells (a locked room is closed to all but its owner and acc_enteranyroom), bans, queues, bots, pets, furniture.
 #pragma once
 
-#include "hotel/codec.hpp"
 #include "hotel/hotel.hpp"
-#include "hotel/rooms.hpp"
+#include "hotel/protocol/codec.hpp"
+#include "hotel/rooms/rooms.hpp"
 
 namespace hotel {
 

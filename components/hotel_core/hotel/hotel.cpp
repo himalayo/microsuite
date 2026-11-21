@@ -6,12 +6,12 @@
 
 #include "core/clients.hpp"
 #include "core/sessions.hpp"
-#include "hotel/club.hpp"
-#include "hotel/codec.hpp"
 #include "hotel/composers.hpp"
 #include "hotel/handlers.hpp"
-#include "hotel/room_entry.hpp"
-#include "hotel/user_events.hpp"
+#include "hotel/protocol/codec.hpp"
+#include "hotel/rooms/entry.hpp"
+#include "hotel/users/club.hpp"
+#include "hotel/users/user_events.hpp"
 #include "platform/platform.hpp"
 
 namespace hotel {

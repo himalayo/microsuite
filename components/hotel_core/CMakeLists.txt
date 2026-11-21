@@ -3,7 +3,12 @@
 set(HOTEL_CORE_SOURCES
     app.cpp api/http.cpp api/json_ws.cpp
     core/clients.cpp core/crypto.cpp core/redis.cpp core/sessions.cpp
-    hotel/achievements.cpp hotel/clothing.cpp hotel/club.cpp hotel/friends.cpp hotel/handlers.cpp hotel/hotel.cpp hotel/messenger.cpp hotel/navigation.cpp hotel/room_actions.cpp hotel/room_entry.cpp hotel/room_models.cpp hotel/rooms.cpp hotel/user_events.cpp hotel/walking.cpp hotel/users.cpp hotel/inventory/effects.cpp
+    hotel/handlers.cpp hotel/hotel.cpp
+    hotel/inventory/effects.cpp
+    hotel/messenger/friend_graph.cpp hotel/messenger/friends.cpp
+    hotel/navigator/navigator.cpp
+    hotel/rooms/actions.cpp hotel/rooms/entry.cpp hotel/rooms/models.cpp hotel/rooms/rooms.cpp hotel/rooms/walking.cpp
+    hotel/users/achievements.cpp hotel/users/clothing.cpp hotel/users/club.cpp hotel/users/user_events.cpp hotel/users/users.cpp
     rcon/commands.cpp)
 
 if(ESP_PLATFORM)

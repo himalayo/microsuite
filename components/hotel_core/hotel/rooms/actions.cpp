@@ -1,4 +1,4 @@
-#include "hotel/room_actions.hpp"
+#include "hotel/rooms/actions.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -8,11 +8,11 @@
 #include <string_view>
 
 #include "core/clock.hpp"
-#include "hotel/room_composers.hpp"
-#include "hotel/room_entry.hpp"
-#include "hotel/text.hpp"
-#include "hotel/users.hpp"
-#include "hotel/walking.hpp"
+#include "hotel/common/text.hpp"
+#include "hotel/rooms/composers.hpp"
+#include "hotel/rooms/entry.hpp"
+#include "hotel/rooms/walking.hpp"
+#include "hotel/users/users.hpp"
 
 namespace hotel {
 

@@ -1,9 +1,9 @@
-#include "hotel/achievements.hpp"
+#include "hotel/users/achievements.hpp"
 
 #include "core/redis.hpp"
 #include "hotel/composers.hpp"
 #include "hotel/hotel.hpp"
-#include "hotel/users.hpp"
+#include "hotel/users/users.hpp"
 #include "platform/platform.hpp"
 
 namespace hotel {
