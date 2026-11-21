@@ -22,6 +22,9 @@ constexpr int64_t ROOM_TICK_US = 500000;  // Arcturus's room cycle
 // [int32 x][int32 y]
 bool on_walk(Connection& c, Reader& r);
 
+// The way from (x1, y1) to (x2, y2), 0 north and clockwise to 7, as Arcturus's Rotation.Calculate.
+int32_t rotation_towards(int32_t x1, int32_t y1, int32_t x2, int32_t y2);
+
 // One tick of every occupied room. Called every ROOM_TICK_US by the platform's timer, on the game thread.
 void cycle_rooms();
 

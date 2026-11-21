@@ -31,4 +31,7 @@ void eject_all(Room& room);
 // Owner of the room: its owner, or acc_anyroomowner (Arcturus's isOwner).
 bool is_room_owner(const Room& room, const User& user);
 
+// To everyone in the room.
+void send_room(Room& room, const Composer& p);
+
 }  // namespace hotel

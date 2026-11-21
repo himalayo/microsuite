@@ -114,6 +114,11 @@ struct User {
     bool got_default_saved_searches = false;  // DEFAULT_SAVED_SEARCHES have been added and sent, on the first login since boot
     int64_t club_message_last_modified_s = 0;  // when UserClub was last sent, for its "minutes since last modified"
     int64_t last_private_message_us = 0;       // FriendPrivateMessage's flood limit, as Arcturus's lastChat
+    // Room chat's flood control (hotel/room_actions.hpp): messages lately, one forgotten every second; times flood muted since
+    // boot; when the mute ends.
+    int32_t chat_counter = 0;
+    int32_t muted_count = 0;
+    int64_t mute_end_s = 0;
     // Rooms (hotel/room_entry.hpp). room is where the user is, with a unit in room->units; loading_room the room they asked to
     // enter and have not finished entering (Arcturus's loadingRoom), 0 when none.
     Room* room = nullptr;

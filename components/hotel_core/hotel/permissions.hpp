@@ -43,6 +43,10 @@ struct Rank {
     Access any_room_owner = Access::No;    // acc_anyroomowner: owner of every room
     Access enter_any_room = Access::No;    // acc_enteranyroom: past locks and passwords
     Access full_rooms = Access::No;        // acc_fullrooms: into full rooms
+    Access chat_no_flood = Access::No;     // acc_chat_no_flood: never flood muted
+    Access chat_no_limit = Access::No;     // acc_chat_no_limit: talk heard across the whole room
+    Access no_mute = Access::No;           // acc_nomute
+    Access see_whispers = Access::No;      // acc_see_whispers: others' whispers, as "To name: ..."
 
     // Worked out from prefix, as Arcturus does, so the two can never disagree.
     constexpr bool has_prefix() const { return !prefix.empty(); }
@@ -57,7 +61,8 @@ inline constexpr Rank RANKS[] = {
     {.id = 5, .level = 5, .name = "Moderator"},
     {.id = 6, .level = 6, .name = "Super Mod"},
     {.id = 7, .level = 7, .name = "Administrator", .badge = "ADM", .prefix = "ADM", .prefix_color = "#A1A1A1", .ambassador = Access::Yes,
-     .infinite_friends = Access::Yes, .any_room_owner = Access::Yes, .enter_any_room = Access::Yes, .full_rooms = Access::Yes},
+     .infinite_friends = Access::Yes, .any_room_owner = Access::Yes, .enter_any_room = Access::Yes, .full_rooms = Access::Yes,
+     .chat_no_flood = Access::Yes, .chat_no_limit = Access::Yes, .no_mute = Access::Yes, .see_whispers = Access::Yes},
 };
 
 inline constexpr const Rank& DEFAULT_RANK = RANKS[0];  // what a new user gets

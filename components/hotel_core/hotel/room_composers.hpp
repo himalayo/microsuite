@@ -5,9 +5,11 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "hotel/composers.hpp"
 #include "hotel/rooms.hpp"
+#include "hotel/text.hpp"
 #include "hotel/users.hpp"
 
 namespace hotel {
@@ -176,7 +178,9 @@ inline void write_room_user(Writer& w, const RoomUnit& u) {
 inline void write_unit_status(Writer& w, const RoomUnit& u) {
     w.i32(u.id).i32(u.prev_x).i32(u.prev_y).str(height_string(u.prev_z)).i32(u.head_rotation).i32(u.body_rotation);
     std::string status = "/flatctrl " + std::to_string(u.rights_level) + "/";
+    if (u.sitting) status += "sit 0.5/";
     if (u.moving) status += "mv " + std::to_string(u.x) + "," + std::to_string(u.y) + "," + height_string(u.z) + "/";
+    if (u.sign) status += "sign " + std::to_string(*u.sign) + "/";
     w.str(status);
 }
 }  // namespace detail
@@ -273,6 +277,63 @@ public:
     RoomFloorItemsComposer() : Composer(packets::out::ROOM_FLOOR_ITEMS) {}
 protected:
     void body(Writer& w) const override { w.i32(0).i32(0); }
+};
+
+// Talk, shout or whisper, by the header (Arcturus's RoomChatMessage.serialize): no links in it.
+class RoomChatComposer : public Composer {
+public:
+    RoomChatComposer(uint16_t header, int32_t unit_id, std::string_view message, int32_t emotion, int32_t bubble)
+        : Composer(header), id_(unit_id), message_(message), emotion_(emotion), bubble_(bubble) {}
+protected:
+    void body(Writer& w) const override {
+        w.i32(id_).str(message_).i32(emotion_).i32(bubble_).i32(0).i32(int32_t(text::chars(message_)));
+    }
+private:
+    int32_t id_;
+    std::string_view message_;
+    int32_t emotion_, bubble_;
+};
+
+// Two ints: a unit and a value. Typing (1 or 0), dancing (the dance), an action (Arcturus's RoomUserAction).
+class RoomUnitValueComposer : public Composer {
+public:
+    RoomUnitValueComposer(uint16_t header, int32_t unit_id, int32_t value) : Composer(header), id_(unit_id), value_(value) {}
+protected:
+    void body(Writer& w) const override { w.i32(id_).i32(value_); }
+private:
+    int32_t id_, value_;
+};
+
+class RoomUnitIdleComposer : public Composer {
+public:
+    RoomUnitIdleComposer(int32_t unit_id, bool idle) : Composer(packets::out::ROOM_UNIT_IDLE), id_(unit_id), idle_(idle) {}
+protected:
+    void body(Writer& w) const override { w.i32(id_).boolean(idle_); }
+private:
+    int32_t id_;
+    bool idle_;
+};
+
+// A user's name over their head, as Arcturus's RoomUserNameChangedComposer: with the rank's prefix around a ranked user's chat.
+class RoomUserNameChangedComposer : public Composer {
+public:
+    RoomUserNameChangedComposer(int32_t user_id, int32_t unit_id, std::string name)
+        : Composer(packets::out::ROOM_USER_NAME_CHANGED), user_id_(user_id), unit_id_(unit_id), name_(std::move(name)) {}
+protected:
+    void body(Writer& w) const override { w.i32(user_id_).i32(unit_id_).str(name_); }
+private:
+    int32_t user_id_, unit_id_;
+    std::string name_;
+};
+
+// One int: FloodCounter and MutedWhisper both carry the seconds of mute left.
+class SecondsComposer : public Composer {
+public:
+    SecondsComposer(uint16_t header, int32_t seconds) : Composer(header), seconds_(seconds) {}
+protected:
+    void body(Writer& w) const override { w.i32(seconds_); }
+private:
+    int32_t seconds_;
 };
 
 }  // namespace hotel

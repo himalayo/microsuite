@@ -15,6 +15,7 @@
 #include "hotel/navigation.hpp"
 #include "hotel/packets.hpp"
 #include "hotel/room_entry.hpp"
+#include "hotel/room_actions.hpp"
 #include "hotel/walking.hpp"
 #include "hotel/users.hpp"
 
@@ -167,6 +168,26 @@ bool handle_packet(Connection& c, uint16_t header, Reader& r) {
             return on_hotel_view(c);
         case packets::in::WALK:
             return on_walk(c, r);
+        case packets::in::TALK:
+            return on_talk(c, r);
+        case packets::in::SHOUT:
+            return on_shout(c, r);
+        case packets::in::WHISPER:
+            return on_whisper(c, r);
+        case packets::in::START_TYPING:
+            return on_typing(c, true);
+        case packets::in::STOP_TYPING:
+            return on_typing(c, false);
+        case packets::in::DANCE:
+            return on_dance(c, r);
+        case packets::in::ACTION:
+            return on_action(c, r);
+        case packets::in::SIGN:
+            return on_sign(c, r);
+        case packets::in::SIT:
+            return on_sit(c);
+        case packets::in::LOOK_AT:
+            return on_look_at(c, r);
         default:
             return true;  // unknown packets, and anything sent before login, are ignored
     }

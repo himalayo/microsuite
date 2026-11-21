@@ -40,6 +40,16 @@ constexpr uint16_t FURNITURE_ALIASES = 3898;  // Arcturus's RequestHeightmapEven
 constexpr uint16_t ROOM_ENTRY_DATA = 2300;    // Arcturus's RequestRoomHeightmapEvent
 constexpr uint16_t HOTEL_VIEW = 105;          // Nitro's DESKTOP_VIEW
 constexpr uint16_t WALK = 3320;
+constexpr uint16_t TALK = 1314;
+constexpr uint16_t SHOUT = 2085;
+constexpr uint16_t WHISPER = 1543;
+constexpr uint16_t START_TYPING = 1597;
+constexpr uint16_t STOP_TYPING = 1474;
+constexpr uint16_t DANCE = 2080;
+constexpr uint16_t ACTION = 2456;  // wave, kiss, laugh, idle, jump, thumbs up
+constexpr uint16_t SIGN = 1975;
+constexpr uint16_t SIT = 2235;      // Nitro's UNIT_POSTURE
+constexpr uint16_t LOOK_AT = 3301;  // Nitro's UNIT_LOOK
 }
 
 // server -> client
@@ -115,6 +125,16 @@ constexpr uint16_t ROOM_PANE = 749;
 constexpr uint16_t ROOM_THICKNESS = 3547;
 constexpr uint16_t ROOM_WALL_ITEMS = 1369;
 constexpr uint16_t ROOM_FLOOR_ITEMS = 1778;
+constexpr uint16_t ROOM_USER_TALK = 1446;
+constexpr uint16_t ROOM_USER_SHOUT = 1036;
+constexpr uint16_t ROOM_USER_WHISPER = 2704;
+constexpr uint16_t ROOM_USER_TYPING = 1717;
+constexpr uint16_t ROOM_USER_DANCE = 2233;
+constexpr uint16_t ROOM_USER_ACTION = 1631;
+constexpr uint16_t ROOM_UNIT_IDLE = 1797;
+constexpr uint16_t ROOM_USER_NAME_CHANGED = 2182;
+constexpr uint16_t FLOOD_COUNTER = 566;
+constexpr uint16_t MUTED_WHISPER = 826;  // Nitro's REMAINING_MUTE
 constexpr uint16_t HOTEL_VIEW = 122;
 }  // namespace out
 

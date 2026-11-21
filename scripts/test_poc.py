@@ -185,6 +185,12 @@ PKT_ROOM_USERS = 374
 PKT_HOTEL_VIEW = 122
 PKT_WALK = 3320
 PKT_ROOM_USER_STATUS = 1640
+PKT_TALK = 1314
+PKT_DANCE = 2080
+PKT_SIGN = 1975
+PKT_SIT = 2235
+PKT_ROOM_USER_TALK = 1446
+PKT_ROOM_USER_DANCE = 2233
 MODEL_A_DOOR = (3, 5)  # base_database.sql's model_a: the door at (3, 5), facing east, open floor from x 4
 # RoomEnter for one's own room: HideDoorbell, RoomOpen, RoomReady, the landscape, RoomOwner, rights 5, the rights list, score, event
 ROOM_ENTER_OWNER = [3783, 758, 2031, 2454, 339, 780, 1284, 482, 1840]
@@ -929,6 +935,44 @@ frames = [h.raw() for _ in range(3)]
 check("Walking back onto the door: two steps west, then out of the room to the hotel view",
       [header_of(f) for f in frames] == [PKT_ROOM_USER_STATUS, PKT_ROOM_USER_STATUS, PKT_HOTEL_VIEW]
       and unit_statuses(frames[1]) == [(0, dx + 1, dy, "0.0", 6, 6, f"/flatctrl 5/mv {dx},{dy},0.0/")], frames)
+
+
+def body_of(f):
+    return f[1][6:] if f else b""
+
+
+def frames_until(header, limit=6):
+    """Frames up to and including the first with this header (the rank's name prefix may come around chat)."""
+    got = []
+    for _ in range(limit):
+        got.append(h.raw())
+        if got[-1] is None or header_of(got[-1]) == header:
+            break
+    return got
+
+
+h.frame(2, packet(PKT_ROOM_ENTER, struct.pack(">i", room_id or 0) + pstr("")))
+[h.raw() for _ in ROOM_ENTER_OWNER]
+h.frame(2, packet(PKT_FURNITURE_ALIASES))
+[h.raw() for _ in ROOM_ENTRY_OWNER]
+h.frame(2, packet(PKT_TALK, pstr("hello :)") + struct.pack(">i", 0)))
+frames = frames_until(PKT_ROOM_USER_TALK)
+check("Talk comes back: unit 0, the message, a smile, the normal bubble, its length",
+      body_of(frames[-1]) == struct.pack(">i", 0) + pstr("hello :)") + struct.pack(">iiii", 1, 0, 0, 8), frames)
+h.frame(2, packet(PKT_DANCE, struct.pack(">i", 1)))
+frames = frames_until(PKT_ROOM_USER_DANCE)
+check("Dance: RoomUserDance to the room", body_of(frames[-1]) == struct.pack(">ii", 0, 1), frames)
+h.frame(2, packet(PKT_SIGN, struct.pack(">i", 7)))
+frames = frames_until(PKT_ROOM_USER_STATUS)
+st = unit_statuses(frames[-1])
+check("Sign: shown in a status on the next tick", st is not None and len(st) == 1 and st[0][6].endswith("/sign 7/"), frames)
+h.frame(2, packet(PKT_SIT))
+frames = frames_until(PKT_ROOM_USER_STATUS)
+st = unit_statuses(frames[-1])
+check("Sit: a status with sit 0.5 at once, the dance stopped first",
+      PKT_ROOM_USER_DANCE in [header_of(f) for f in frames] and st is not None and "/sit 0.5/" in st[0][6], frames)
+h.frame(2, packet(PKT_DESKTOP_VIEW))
+frames_until(PKT_HOTEL_VIEW)
 h.frame(2, packet(PKT_DELETE_ROOM, struct.pack(">i", room_id or 0)))
 h.frame(2, packet(PKT_NAVIGATOR_SEARCH, pstr("hotel_view") + pstr("roomname:" + room_name)))
 res = search_results(h.raw())

@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -45,6 +46,13 @@ struct RoomUnit {
     std::vector<uint16_t> path;  // tiles (y * width + x) still to walk, the next one last
     bool moving = false;         // the "mv" status: stepping from prev to x, y, z
     bool leaving_by_door = false;  // stepped onto the door: out of the room on the next tick, as Arcturus's RoomUnitKick
+
+    // ---- expressions (hotel/room_actions.hpp) ----
+    int32_t dance = 0;             // Arcturus's DanceType: 0 none, 1 to 4 the dances (5 is accepted too)
+    std::optional<int32_t> sign;   // the "sign" status, shown on the next tick and then dropped
+    bool sitting = false;          // the "sit 0.5" status, until the next step
+    bool status_changed = false;   // send a RoomUserStatus on the next tick (a turn of the head)
+    int32_t idle_ticks = 0;        // room ticks since the user last did something; idle past IDLE_TICKS
 };
 
 struct Room {

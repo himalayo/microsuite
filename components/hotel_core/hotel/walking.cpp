@@ -1,10 +1,22 @@
 #include "hotel/walking.hpp"
 
+#include "hotel/room_actions.hpp"
 #include "hotel/room_composers.hpp"
 #include "hotel/room_entry.hpp"
 #include "hotel/users.hpp"
 
 namespace hotel {
+
+int32_t rotation_towards(int32_t x1, int32_t y1, int32_t x2, int32_t y2) {
+    if (x1 > x2 && y1 > y2) return 7;
+    if (x1 < x2 && y1 < y2) return 3;
+    if (x1 > x2 && y1 < y2) return 5;
+    if (x1 < x2 && y1 > y2) return 1;
+    if (x1 > x2) return 6;
+    if (x1 < x2) return 2;
+    if (y1 < y2) return 4;
+    return 0;
+}
 
 namespace {
 
@@ -15,17 +27,7 @@ constexpr uint8_t SEARCH_ORDER[] = {0, 2, 4, 6, 1, 3, 5, 7};
 constexpr uint8_t UNVISITED = 0xF;
 constexpr uint8_t START = 8;
 
-// Arcturus's Rotation.Calculate.
-int32_t rotation(int32_t x1, int32_t y1, int32_t x2, int32_t y2) {
-    if (x1 > x2 && y1 > y2) return 7;
-    if (x1 < x2 && y1 < y2) return 3;
-    if (x1 > x2 && y1 < y2) return 5;
-    if (x1 < x2 && y1 > y2) return 1;
-    if (x1 > x2) return 6;
-    if (x1 < x2) return 2;
-    if (y1 < y2) return 4;
-    return 0;
-}
+int32_t rotation(int32_t x1, int32_t y1, int32_t x2, int32_t y2) { return rotation_towards(x1, y1, x2, y2); }
 
 // The search's scratch: a nibble per tile, and the queue. Grown to the biggest room searched, kept for the next search.
 std::vector<uint8_t> g_came_from;
@@ -112,6 +114,7 @@ bool on_walk(Connection& c, Reader& r) {
     if (!unit || !room->model_data || unit->leaving_by_door) return true;
     if (x == unit->x && y == unit->y) return true;
     if (!is_tile(*room->model_data, x, y)) return true;
+    if (is_idle(*unit)) un_idle(*room, *unit);
     // Arcturus's setGoalLocation: a new path from here; with none, the goal is where the unit stands.
     unit->path = find_path(*room, *unit, x, y);
     if (unit->path.empty()) {
@@ -129,8 +132,9 @@ namespace {
 // One unit's tick, as Arcturus's cycleRoomUnit and RoomUnit.cycle: true when its status changed.
 bool cycle_unit(Room& room, RoomUnit& unit) {
     const RoomModel& m = *room.model_data;
+    const bool changed = std::exchange(unit.status_changed, false);  // turned to look somewhere
     if (unit.path.empty()) {
-        if (!unit.moving) return false;
+        if (!unit.moving) return changed;
         unit.moving = false;  // arrived on the last tick
         return true;
     }
@@ -139,13 +143,12 @@ bool cycle_unit(Room& room, RoomUnit& unit) {
     int32_t nx = next % w, ny = next / w;
     if (unit.path.size() == 1 && has_other_unit(room, unit, nx, ny)) {  // someone is standing on the goal
         unit.path.clear();
-        const bool was_moving = std::exchange(unit.moving, false);
-        return was_moving;
+        return std::exchange(unit.moving, false) || changed;
     }
     const int32_t dir = rotation(unit.x, unit.y, nx, ny);
     if (!can_step(m, unit.x, unit.y, nx, ny, dir)) {  // the way changed: a new path, as Arcturus
         unit.path = find_path(room, unit, unit.goal_x, unit.goal_y);
-        if (unit.path.empty()) return std::exchange(unit.moving, false);
+        if (unit.path.empty()) return std::exchange(unit.moving, false) || changed;
         next = unit.path.back();
         nx = next % w;
         ny = next / w;
@@ -159,6 +162,8 @@ bool cycle_unit(Room& room, RoomUnit& unit) {
     unit.y = ny;
     unit.z = height_at(m, nx, ny);
     unit.moving = true;
+    unit.sitting = false;  // standing up to walk
+    unit.idle_ticks = 0;   // as Arcturus's RoomUnit.cycle, without telling anyone
     if (m.is_door(nx, ny)) {  // Arcturus kicks a user who walks onto the door, 500 ms later
         unit.leaving_by_door = true;
         unit.path.clear();
@@ -166,29 +171,45 @@ bool cycle_unit(Room& room, RoomUnit& unit) {
     return true;
 }
 
+bool g_odd_tick = false;  // flood counts go down every other tick, once a second
+
 void cycle_room(Room& room) {
     // First those who stepped onto the door on the last tick: out, to the hotel view.
     for (size_t i = room.units.size(); i-- > 0;)
         if (room.units[i].leaving_by_door) leave_room(*room.units[i].user, true);
     if (room.units.empty() || !room.model_data) return;
+    // Idling, and the chat flood count (Arcturus's per-user part of the room cycle); those idle too long go after this tick.
+    std::vector<User*> idle_out;
+    for (RoomUnit& u : room.units) {
+        if (tick_idle(room, u)) idle_out.push_back(u.user);
+        if (g_odd_tick) forget_chat(*u.user);
+    }
+    // Signs: each shown once, in a status of its own, then dropped (Arcturus's cycleRoomUnit).
+    for (size_t i = 0; i < room.units.size(); i++) {
+        if (!room.units[i].sign) continue;
+        const uint16_t only[] = {uint16_t(i)};
+        send_room(room, RoomUserStatusComposer{room.units, only});
+        room.units[i].sign.reset();
+    }
     std::vector<uint16_t> updated;
     for (size_t i = 0; i < room.units.size(); i++)
         if (cycle_unit(room, room.units[i])) updated.push_back(uint16_t(i));
-    if (updated.empty()) return;
-    const RoomUserStatusComposer status{room.units, updated};
-    for (RoomUnit& u : room.units)
-        if (Connection* c = connection_of(*u.user)) send(*c, status);
-    for (const uint16_t i : updated) {  // as Arcturus's composer: the next status starts from here
-        RoomUnit& u = room.units[i];
-        u.prev_x = u.x;
-        u.prev_y = u.y;
-        u.prev_z = u.z;
+    if (!updated.empty()) {
+        send_room(room, RoomUserStatusComposer{room.units, updated});
+        for (const uint16_t i : updated) {  // as Arcturus's composer: the next status starts from here
+            RoomUnit& u = room.units[i];
+            u.prev_x = u.x;
+            u.prev_y = u.y;
+            u.prev_z = u.z;
+        }
     }
+    for (User* u : idle_out) leave_room(*u, true);
 }
 
 }  // namespace
 
 void cycle_rooms() {
+    g_odd_tick = !g_odd_tick;
     for (Room& room : g_rooms.all())
         if (!room.units.empty()) cycle_room(room);
 }

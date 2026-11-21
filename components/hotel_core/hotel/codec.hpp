@@ -14,6 +14,7 @@ class Reader {
 public:
     explicit Reader(std::span<const uint8_t> b) : buf_(b) {}
     bool ok() const { return ok_; }
+    size_t remaining() const { return buf_.size() - pos_; }
 
     int32_t i32() {
         if (!need(4)) return 0;

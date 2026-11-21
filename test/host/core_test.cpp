@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -23,6 +24,7 @@
 #include "hotel/navigation.hpp"
 #include "hotel/packets.hpp"
 #include "hotel/permissions.hpp"
+#include "hotel/room_actions.hpp"
 #include "hotel/room_entry.hpp"
 #include "hotel/rooms.hpp"
 #include "hotel/walking.hpp"
@@ -2088,6 +2090,223 @@ void walking() {
     end({80, 81});
 }
 
+void room_actions() {
+    namespace in = hotel::packets::in;
+    hotel::RoomStore& rooms = hotel::g_rooms;
+    auto model = hotel::RoomModel::parse("chat_model", "0|0|2|0|00000\r\n00000\r\n00000");
+    CHECK(model != nullptr);
+    if (!model) return;
+    hotel::cache_room_model(model);
+    begin();
+    CHECK(login(82, token_for("erin")));
+    CHECK(login(83, token_for("frank")));
+    fake::run_posted();
+    hotel::User* gina = hotel::g_users.find_by_username("erin");
+    hotel::User* hank = hotel::g_users.find_by_username("frank");
+    CHECK(gina && hank);
+    if (!gina || !hank) return end({82, 83});
+    hotel::Room* room = rooms.create(gina->id, "Chat", "", "chat_model", 1, 25, 0);
+    CHECK(room != nullptr);
+    if (!room) return end({82, 83});
+    const auto send_from = [](int fd, uint16_t header, const std::vector<uint8_t>& body) {
+        fake::sent.clear();
+        CHECK(hotel::on_message(fd, packet_with(header, body)));
+        fake::run_posted();
+    };
+    const auto tick = [] {
+        fake::sent.clear();
+        hotel::cycle_rooms();
+        fake::run_posted();
+    };
+    std::vector<uint8_t> enter = i32_body(room->id);
+    put_str(enter, "");
+    for (int fd : {82, 83}) {
+        send_from(fd, in::ROOM_ENTER, enter);
+        send_from(fd, in::ROOM_ENTRY_DATA, {});
+    }
+    CHECK(gina->room == room && hank->room == room);
+    hotel::RoomUnit* g = room->unit_of(*gina);  // unit 0, the owner
+    hotel::RoomUnit* h = room->unit_of(*hank);  // unit 1
+    if (!g || !h) return end({82, 83});
+    const auto chat_body = [](std::string_view text, std::optional<int32_t> bubble) {
+        std::vector<uint8_t> b;
+        put_str(b, text);
+        if (bubble) put_i32(b, *bubble);
+        return b;
+    };
+    struct Chat {
+        int32_t unit = -1;
+        std::string text;
+        int32_t emotion = -1, bubble = -1, links = -1, length = -1;
+    };
+    const auto chat_to = [](int fd, uint16_t header) {
+        Chat c;
+        if (const fake::Sent* s = sent_with(fd, header)) {
+            BodyReader r{s->bytes};
+            c.unit = r.i32();
+            c.text = r.str();
+            c.emotion = r.i32();
+            c.bubble = r.i32();
+            c.links = r.i32();
+            c.length = r.i32();
+            CHECK(r.at_end());
+        }
+        return c;
+    };
+    const auto status_text = [](int fd) {
+        std::string out;
+        if (const fake::Sent* s = sent_with(fd, out::ROOM_USER_STATUS)) {
+            BodyReader r{s->bytes};
+            for (int32_t n = r.i32(); n > 0 && r.ok; n--) {
+                const int32_t unit = r.i32();
+                r.i32(), r.i32(), r.str();
+                const int32_t head = r.i32();
+                const int32_t body = r.i32();
+                const std::string status = r.str();
+                out += std::to_string(unit) + " " + std::to_string(head) + "," + std::to_string(body) + " " + status + ";";
+            }
+        }
+        return out;
+    };
+
+    // Talk: not idle, not typing, then the message, with its face, bubble and length.
+    send_from(83, in::TALK, chat_body("hi :)", 3));
+    const std::vector<uint16_t> talked{out::ROOM_UNIT_IDLE, out::ROOM_USER_TYPING, out::ROOM_USER_TALK};
+    CHECK(headers_sent_to(82) == talked && headers_sent_to(83) == talked);
+    Chat c = chat_to(82, out::ROOM_USER_TALK);
+    CHECK(c.unit == 1 && c.text == "hi :)" && c.emotion == 1 && c.bubble == 3 && c.links == 0 && c.length == 5);
+    // Colours only for club members; trailing whitespace off; faces found before; bad and staff bubbles are the normal one.
+    send_from(83, in::TALK, chat_body("@red@wow :O   ", std::nullopt));
+    c = chat_to(82, out::ROOM_USER_TALK);
+    CHECK(c.text == "wow :O" && c.emotion == 3 && c.bubble == 0 && c.length == 6);
+    send_from(83, in::TALK, chat_body("   ", 37));
+    c = chat_to(82, out::ROOM_USER_TALK);
+    CHECK(c.text == " " && c.bubble == 0);
+    send_from(83, in::TALK, chat_body("x", 46));
+    CHECK(chat_to(82, out::ROOM_USER_TALK).bubble == 0);
+    // Empty: only the typing stops. Too long: nothing at all.
+    send_from(83, in::TALK, chat_body("", 0));
+    CHECK(headers_sent_to(82) == (std::vector<uint16_t>{out::ROOM_UNIT_IDLE, out::ROOM_USER_TYPING}));
+    send_from(83, in::TALK, chat_body(std::string(101, 'a'), 0));
+    CHECK(fake::sent.empty());
+    hank->chat_counter = 0;
+    // Distance: talk is heard within the room's chat distance, by the owner from anywhere; a shout everywhere.
+    room->chat_distance = 2;
+    h->x = 4;
+    h->y = 2;
+    send_from(82, in::TALK, chat_body("far", 0));
+    CHECK(!sent_with(83, out::ROOM_USER_TALK) && sent_with(82, out::ROOM_USER_TALK));
+    send_from(83, in::TALK, chat_body("far", 0));
+    CHECK(sent_with(82, out::ROOM_USER_TALK));
+    send_from(82, in::SHOUT, chat_body("FAR", 0));
+    CHECK(chat_to(83, out::ROOM_USER_SHOUT).text == "FAR");
+    h->x = 2;
+    h->y = 0;
+    send_from(82, in::TALK, chat_body("near", 0));
+    CHECK(chat_to(83, out::ROOM_USER_TALK).text == "near");
+    room->chat_distance = 50;
+    gina->chat_counter = hank->chat_counter = 0;
+    // Whisper: to its target and back to its sender; to nobody, or without a message, not at all.
+    send_from(83, in::WHISPER, chat_body("ERIN psst :(", 0));
+    c = chat_to(82, out::ROOM_USER_WHISPER);
+    CHECK(c.unit == 1 && c.text == "psst :(" && c.emotion == 4 && chat_to(83, out::ROOM_USER_WHISPER).text == "psst :(");
+    send_from(83, in::WHISPER, chat_body("nobody psst", 0));
+    CHECK(fake::sent.empty());
+    send_from(83, in::WHISPER, chat_body("erin", 0));
+    CHECK(fake::sent.empty());
+    // Flood: the sixth message in a row mutes for 30 s and 30 more for each time squared; muted, nothing is said.
+    hank->chat_counter = 0;
+    for (int i = 0; i < 5; i++) send_from(83, in::TALK, chat_body("spam", 0));
+    CHECK(sent_with(82, out::ROOM_USER_TALK));
+    send_from(83, in::TALK, chat_body("spam", 0));
+    CHECK(!sent_with(82, out::ROOM_USER_TALK));
+    const fake::Sent* flood = sent_with(83, out::FLOOD_COUNTER);
+    const fake::Sent* muted = sent_with(83, out::MUTED_WHISPER);
+    CHECK(flood && muted && hank->chat_counter == 0);
+    if (flood) CHECK(BodyReader{flood->bytes}.i32() == 60);
+    send_from(83, in::TALK, chat_body("let me", 0));
+    CHECK(fake::sent.empty());
+    hank->mute_end_s = 0;
+    hank->muted_count = 0;
+    // The owner is never flood muted; the count goes down one a second, every other tick.
+    for (int i = 0; i < 7; i++) send_from(82, in::TALK, chat_body("mine", 0));
+    CHECK(sent_with(83, out::ROOM_USER_TALK) && gina->chat_counter == 7);
+    tick();
+    tick();
+    CHECK(gina->chat_counter == 6);
+    gina->chat_counter = 0;
+    // A rank with a prefix: the name changes around the message.
+    const hotel::Rank* member = hank->rank;
+    hank->rank = hotel::find_rank(7);
+    send_from(83, in::SHOUT, chat_body("hear ye", 0));
+    CHECK(headers_sent_to(82) == (std::vector<uint16_t>{out::ROOM_UNIT_IDLE, out::ROOM_USER_TYPING, out::ROOM_USER_NAME_CHANGED,
+                                                        out::ROOM_USER_SHOUT, out::ROOM_USER_NAME_CHANGED}));
+    if (const fake::Sent* s = sent_with(82, out::ROOM_USER_NAME_CHANGED)) {
+        BodyReader r{s->bytes};
+        CHECK(r.i32() == hank->id && r.i32() == 1 && r.str() == "[<font color=\"#A1A1A1\">ADM</font>] frank" && r.at_end());
+    }
+    hank->rank = member;
+
+    // Typing, dancing, waving: to everyone.
+    send_from(83, in::START_TYPING, {});
+    CHECK(headers_sent_to(82) == std::vector<uint16_t>{out::ROOM_USER_TYPING});
+    send_from(83, in::DANCE, i32_body(2));
+    CHECK(headers_sent_to(82) == (std::vector<uint16_t>{out::ROOM_UNIT_IDLE, out::ROOM_USER_DANCE}) && h->dance == 2);
+    send_from(83, in::DANCE, i32_body(9));
+    CHECK(fake::sent.empty());
+    send_from(83, in::ACTION, i32_body(1));
+    CHECK(headers_sent_to(82) == (std::vector<uint16_t>{out::ROOM_UNIT_IDLE, out::ROOM_USER_ACTION}));
+    // The idle action: the dance stops, idle; an unknown action is none.
+    send_from(83, in::ACTION, i32_body(5));
+    CHECK(headers_sent_to(82) == (std::vector<uint16_t>{out::ROOM_USER_DANCE, out::ROOM_UNIT_IDLE, out::ROOM_USER_ACTION}));
+    CHECK(hotel::is_idle(*h) && h->dance == 0);
+    send_from(83, in::ACTION, i32_body(42));
+    if (const fake::Sent* s = sent_with(82, out::ROOM_USER_ACTION)) {
+        BodyReader r{s->bytes};
+        CHECK(r.i32() == 1 && r.i32() == 0);
+    }
+    // A sign: shown on the next tick, once.
+    send_from(83, in::SIGN, i32_body(7));
+    tick();
+    CHECK(status_text(82) == "1 2,2 /flatctrl 0/sign 7/;");
+    tick();
+    CHECK(fake::sent.empty());
+    // Sitting: at once, on a straight rotation; looking turns only the head then; walking stands up.
+    h->body_rotation = h->head_rotation = 3;
+    send_from(83, in::SIT, {});
+    CHECK(status_text(82) == "1 3,2 /flatctrl 0/sit 0.5/;");
+    std::vector<uint8_t> look = i32_body(1);
+    put_i32(look, 1);
+    send_from(83, in::LOOK_AT, look);
+    CHECK(fake::sent.empty());
+    tick();
+    CHECK(status_text(82) == "1 3,2 /flatctrl 0/sit 0.5/;");  // 3 is more than one from the body's 2
+    std::vector<uint8_t> walk = i32_body(2);
+    put_i32(walk, 1);
+    send_from(83, in::WALK, walk);
+    tick();
+    CHECK(status_text(82) == "1 4,4 /flatctrl 0/mv 2,1,0.0/;" && !h->sitting);
+    tick();
+    look = i32_body(0);
+    put_i32(look, 1);
+    send_from(83, in::LOOK_AT, look);
+    tick();
+    CHECK(status_text(82) == "1 6,6 /flatctrl 0/;");
+    // Idle after 300 ticks; out after 900, unless the owner.
+    g->idle_ticks = h->idle_ticks = hotel::IDLE_TICKS;
+    tick();
+    CHECK(headers_sent_to(82) == (std::vector<uint16_t>{out::ROOM_UNIT_IDLE, out::ROOM_UNIT_IDLE}));
+    g->idle_ticks = h->idle_ticks = hotel::IDLE_KICK_TICKS - 1;
+    tick();
+    CHECK(hank->room == nullptr && gina->room == room && headers_sent_to(83) == std::vector<uint16_t>{out::HOTEL_VIEW});
+    CHECK(headers_sent_to(82) == std::vector<uint16_t>{out::ROOM_USER_REMOVE});
+
+    hotel::leave_room(*gina, false);
+    while (!rooms.all().empty()) rooms.remove(rooms.all().front().id);
+    gina->chat_counter = hank->chat_counter = 0;
+    end({82, 83});
+}
+
 int main() {
     hotel::start();
     struct Test {
@@ -2134,6 +2353,7 @@ int main() {
         {"room_models", room_models},
         {"entering_rooms", entering_rooms},
         {"walking", walking},
+        {"room_actions", room_actions},
         {"progressing_an_achievement", progressing_an_achievement},
         {"rank_table", rank_table},
         {"access_values", access_values},

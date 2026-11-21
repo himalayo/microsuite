@@ -11,6 +11,11 @@
 
 namespace hotel {
 
+void send_room(Room& room, const Composer& p) {
+    for (RoomUnit& unit : room.units)
+        if (Connection* c = connection_of(*unit.user)) send(*c, p);
+}
+
 namespace {
 const char* TAG = "rooms";
 
@@ -19,11 +24,6 @@ constexpr int32_t RIGHTS_MODERATOR = 5;  // Arcturus's RoomRightLevels.MODERATOR
 
 void send_to(User& u, const Composer& p) {
     if (Connection* c = connection_of(u)) send(*c, p);
-}
-
-// To everyone in the room.
-void send_room(Room& room, const Composer& p) {
-    for (RoomUnit& unit : room.units) send_to(*unit.user, p);
 }
 
 // Drops the room's model when nobody is in it or entering it, as Arcturus unloads an empty room; unit ids start again from 0.
