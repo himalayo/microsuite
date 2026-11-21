@@ -15,6 +15,11 @@ constexpr uint16_t REQUEST_FRIENDS_INIT = 2781;
 constexpr uint16_t FRIEND_REQUESTS = 2448;
 constexpr uint16_t ACCEPT_FRIEND_REQUESTS = 137;
 constexpr uint16_t DECLINE_FRIEND_REQUESTS = 2890;
+constexpr uint16_t REQUEST_FRIEND = 3157;
+constexpr uint16_t REMOVE_FRIENDS = 1689;
+constexpr uint16_t CHANGE_RELATION = 3768;
+constexpr uint16_t SEARCH_USER = 1210;
+constexpr uint16_t FRIEND_PRIVATE_MESSAGE = 3567;
 constexpr uint16_t REQUEST_USER_CLUB = 3166;
 }
 
@@ -55,6 +60,9 @@ constexpr uint16_t FRIENDS = 3130;
 constexpr uint16_t LOAD_FRIEND_REQUESTS = 280;
 constexpr uint16_t UPDATE_FRIEND = 2800;
 constexpr uint16_t FRIEND_REQUEST_ERROR = 892;
+constexpr uint16_t NEW_FRIEND_REQUEST = 2219;
+constexpr uint16_t USER_SEARCH_RESULT = 973;
+constexpr uint16_t FRIEND_CHAT_MESSAGE = 1587;
 }  // namespace out
 
 }  // namespace hotel::packets

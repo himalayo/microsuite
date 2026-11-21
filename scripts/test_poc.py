@@ -153,6 +153,11 @@ PKT_LOAD_FRIEND_REQUESTS = 280
 PKT_ACCEPT_FRIEND_REQUESTS = 137
 PKT_DECLINE_FRIEND_REQUESTS = 2890
 PKT_FRIEND_REQUEST_ERROR = 892
+PKT_REQUEST_FRIEND = 3157
+PKT_REMOVE_FRIENDS = 1689
+PKT_SEARCH_USER = 1210
+PKT_USER_SEARCH_RESULT = 973
+PKT_UPDATE_FRIEND = 2800
 PKT_USER_CREDITS = 3475
 PKT_USER_CURRENCY = 2018
 SEASONAL_TYPES = [0, 1, 2, 3, 4, 5, 101, 102, 103, 104, 105]  # Arcturus's default seasonal.types
@@ -722,6 +727,20 @@ h.frame(2, packet(PKT_ACCEPT_FRIEND_REQUESTS, struct.pack(">ii", 1, 99999999)))
 f = h.raw()
 check("AcceptFriendRequests from a user who does not exist gets FriendRequestError 4",
       header_of(f) == PKT_FRIEND_REQUEST_ERROR and f[1][6:] == struct.pack(">ii", 0, 4), f)
+h.frame(2, packet(PKT_REQUEST_FRIEND, pstr("nobody-" + os.urandom(4).hex())))
+f = h.raw()
+check("RequestFriend to a name nobody has gets FriendRequestError 4",
+      header_of(f) == PKT_FRIEND_REQUEST_ERROR and f[1][6:] == struct.pack(">ii", 0, 4), f)
+h.frame(2, packet(PKT_REMOVE_FRIENDS, struct.pack(">ii", 1, 99999999)))
+f = h.raw()
+check("RemoveFriends answers with UpdateFriend removing each id sent",
+      header_of(f) == PKT_UPDATE_FRIEND and f[1][6:] == struct.pack(">iiii", 0, 1, -1, 99999999), f)
+h.frame(2, packet(PKT_SEARCH_USER, pstr(" " + USER.upper() + " ")))
+f = h.raw()
+body = f[1][6:] if header_of(f) == PKT_USER_SEARCH_RESULT else b""
+own = struct.pack(">H", len(USER.encode())) + USER.encode()
+check("SearchUser for one's own name, spaced and upper case: no friends, oneself among the others",
+      body[:4] == struct.pack(">i", 0) and own in body, f)
 h.frame(2, packet(PKT_USER_DATA_REQUEST))
 f = h.raw()
 ud = user_data(f)

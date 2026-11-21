@@ -611,6 +611,63 @@ private:
     Action action_;
 };
 
+// Friends removed from the receiver's list: UpdateFriend with only removals (Arcturus's RemoveFriendComposer).
+class RemoveFriendsComposer : public Composer {
+public:
+    explicit RemoveFriendsComposer(std::span<const int32_t> ids) : Composer(packets::out::UPDATE_FRIEND), ids_(ids) {}
+protected:
+    void body(Writer& w) const override {
+        w.i32(0).i32(int32_t(ids_.size()));  // no categories, then one removal per id
+        for (const int32_t id : ids_) w.i32(int32_t(UpdateFriendComposer::Action::Removed)).i32(id);
+    }
+private:
+    std::span<const int32_t> ids_;
+};
+
+// A friend request has arrived, from this user (Arcturus's FriendRequestComposer).
+class NewFriendRequestComposer : public Composer {
+public:
+    explicit NewFriendRequestComposer(const User& from) : Composer(packets::out::NEW_FRIEND_REQUEST), from_(from) {}
+protected:
+    void body(Writer& w) const override { w.i32(from_.id).str(from_.username()).str(from_.look()); }
+private:
+    const User& from_;
+};
+
+// The answer to SearchUser: the matching friends, then the other matching users (Arcturus's UserSearchResultComposer, with its
+// gender always 1 and its empty last-online and real-name fields). An other's look is only sent while they are online.
+class UserSearchResultComposer : public Composer {
+public:
+    UserSearchResultComposer(std::span<const User* const> friends, std::span<const User* const> others)
+        : Composer(packets::out::USER_SEARCH_RESULT), friends_(friends), others_(others) {}
+protected:
+    void body(Writer& w) const override {
+        for (const bool are_friends : {true, false}) {
+            const auto users = are_friends ? friends_ : others_;
+            w.i32(int32_t(users.size()));
+            for (const User* u : users) {
+                w.i32(u->id).str(u->username()).str(u->motto()).boolean(false).boolean(false).str("").i32(1);
+                w.str(are_friends || u->online() ? std::string_view{u->look()} : "").str("");
+            }
+        }
+    }
+private:
+    std::span<const User* const> friends_;
+    std::span<const User* const> others_;
+};
+
+// A private message from a friend (Arcturus's FriendChatMessageComposer), delivered at once: 0 seconds since it was sent.
+class FriendChatMessageComposer : public Composer {
+public:
+    FriendChatMessageComposer(int32_t from_id, std::string_view message)
+        : Composer(packets::out::FRIEND_CHAT_MESSAGE), from_id_(from_id), message_(message) {}
+protected:
+    void body(Writer& w) const override { w.i32(from_id_).str(message_).i32(0); }
+private:
+    int32_t from_id_;
+    std::string_view message_;
+};
+
 // Why a friend request could not be made or accepted (Arcturus's FriendRequestErrorComposer).
 class FriendRequestErrorComposer : public Composer {
 public:

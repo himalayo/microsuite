@@ -1,7 +1,11 @@
 #include "hotel/friends.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <limits>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include "core/clock.hpp"
 #include "core/redis.hpp"
@@ -16,10 +20,137 @@ namespace {
 const char* TAG = "friends";
 constexpr std::string_view FRIEND_LIST_SIZE = "FriendListSize";
 
+constexpr int64_t PRIVATE_MESSAGE_INTERVAL_US = 750 * 1000;
+constexpr size_t SEARCH_MAX_LENGTH = 15;
+constexpr size_t SEARCH_MAX_RESULTS = 50;  // Arcturus's hotel.messenger.search.maxresults
+constexpr size_t PRIVATE_MESSAGE_MAX_BYTES = 255;
+
 void tell(const User& to, const User& about, UpdateFriendComposer::Action action) {
     if (Connection* c = connection_of(to)) send(*c, UpdateFriendComposer{about, g_friends.relation(to.id, about.id), action});
 }
+
+char lower(char ch) { return char(std::tolower(static_cast<unsigned char>(ch))); }
+bool iequals(std::string_view a, std::string_view b) {
+    return std::ranges::equal(a, b, [](char x, char y) { return lower(x) == lower(y); });
+}
+bool icontains(std::string_view s, std::string_view part) {
+    return !std::ranges::search(s, part, [](char x, char y) { return lower(x) == lower(y); }).empty();
+}
+
+// The user with this name, in any case (as MySQL's usual collation compares Arcturus's usernames), or nullptr.
+User* find_by_name(std::string_view name) {
+    for (User& u : g_users)
+        if (u.id > 0 && iequals(u.username(), name)) return &u;
+    return nullptr;
+}
+
+// s cut to at most n bytes without splitting a UTF-8 character.
+std::string_view cut_utf8(std::string_view s, size_t n) {
+    if (s.size() <= n) return s;
+    while (n > 0 && (static_cast<unsigned char>(s[n]) & 0xC0) == 0x80) n--;
+    return s.substr(0, n);
+}
+
+// Arcturus's UserSearchResultComposer order: shorter names first, then by name in any case.
+void sort_for_search(std::vector<const User*>& users) {
+    std::ranges::sort(users, [](const User* a, const User* b) {
+        if (a->username().size() != b->username().size()) return a->username().size() < b->username().size();
+        return std::ranges::lexicographical_compare(a->username(), b->username(), [](char x, char y) { return lower(x) < lower(y); });
+    });
+}
 }  // namespace
+
+bool on_request_friend(Connection& c, Reader& r) {
+    if (!c.authed) return true;
+    const std::string_view name = r.str();
+    if (!r.ok()) return false;
+    if (name.empty()) return true;
+    User& me = *c.user;
+    User* target = find_by_name(name);
+    if (!target) return send(c, FriendRequestErrorComposer{FriendRequestErrorComposer::Error::TargetNotFound});
+    if (target == &me) return true;  // as Arcturus, which finds that "very pathetic"
+    const int64_t now_s = core::now_us() / core::US_PER_S;
+    if (int64_t(g_friends.friend_count(me.id)) >= max_friends(me, now_s))
+        return send(c, FriendRequestErrorComposer{FriendRequestErrorComposer::Error::OwnListFull});
+    if (int64_t(g_friends.friend_count(target->id)) >= max_friends(*target, now_s))
+        return send(c, FriendRequestErrorComposer{FriendRequestErrorComposer::Error::TargetListFull});
+    // Already friends, or a request either way: nothing new to tell them.
+    if (!g_friends.request_friendship(me.id, target->id)) return true;
+    if (Connection* t = connection_of(*target)) send(*t, NewFriendRequestComposer{me});
+    return true;
+}
+
+bool on_remove_friends(Connection& c, Reader& r) {
+    if (!c.authed) return true;
+    const User& me = *c.user;
+    const int32_t count = r.i32();
+    std::vector<int32_t> removed;
+    for (int32_t i = 0; i < count && r.ok(); i++) {
+        const int32_t id = r.i32();
+        if (!r.ok()) break;
+        removed.push_back(id);  // as Arcturus: every id is in the answer, a friend or not
+        if (!g_friends.unfriend(me.id, id)) continue;
+        if (const User* other = g_users.find_by_id(id); other && id > 0) {
+            const int32_t my_id[] = {me.id};
+            if (Connection* oc = connection_of(*other)) send(*oc, RemoveFriendsComposer{my_id});
+        }
+    }
+    if (!r.ok()) return false;
+    return send(c, RemoveFriendsComposer{removed});
+}
+
+bool on_change_relation(Connection& c, Reader& r) {
+    if (!c.authed) return true;
+    const int32_t id = r.i32();
+    const int32_t relation = r.i32();
+    if (!r.ok()) return false;
+    if (relation < 0 || relation > 3 || !g_friends.set_relation(c.user->id, id, Relation(relation))) return true;
+    tell(*c.user, *g_users.find_by_id(id), UpdateFriendComposer::Action::Updated);
+    return true;
+}
+
+bool on_search_user(Connection& c, Reader& r) {
+    if (!c.authed) return true;
+    const std::string_view raw = r.str();
+    if (!r.ok()) return false;
+    // No flood limit: Arcturus checks one (3 s), but never sets the time it checks, so it never applies.
+    const User& me = *c.user;
+    std::string term;
+    for (const char ch : raw)
+        if (ch != ' ') term += lower(ch);
+    if (term.empty()) return true;
+    if (term.size() > SEARCH_MAX_LENGTH) term.resize(SEARCH_MAX_LENGTH);
+
+    std::vector<const User*> friends, others;
+    for (const FriendRef f : g_friends.friends_of(me.id))
+        if (icontains(f.user().username(), term)) friends.push_back(&f.user());
+    std::vector<const User*> matches;  // LIKE 'term%', by name, at most 50, as Arcturus's searchUsers
+    for (const User& u : g_users)
+        if (u.id > 0 && u.username().size() >= term.size() && iequals(std::string_view{u.username()}.substr(0, term.size()), term))
+            matches.push_back(&u);
+    std::ranges::sort(matches, [](const User* a, const User* b) { return a->username() < b->username(); });
+    if (matches.size() > SEARCH_MAX_RESULTS) matches.resize(SEARCH_MAX_RESULTS);
+    for (const User* u : matches)
+        if (std::ranges::none_of(friends, [u](const User* f) { return f->username() == u->username(); })) others.push_back(u);
+    sort_for_search(friends);
+    sort_for_search(others);
+    return send(c, UserSearchResultComposer{friends, others});
+}
+
+bool on_friend_private_message(Connection& c, Reader& r) {
+    if (!c.authed) return true;
+    const int32_t id = r.i32();
+    const std::string_view message = r.str();
+    if (!r.ok()) return false;
+    User& me = *c.user;
+    const int64_t now_us = core::now_us();
+    if (now_us - me.last_private_message_us < PRIVATE_MESSAGE_INTERVAL_US) return true;
+    me.last_private_message_us = now_us;
+    if (!g_friends.are_friends(me.id, id)) return true;
+    const User* to = g_users.find_by_id(id);
+    if (Connection* tc = to ? connection_of(*to) : nullptr) send(*tc, FriendChatMessageComposer{me.id, cut_utf8(message, PRIVATE_MESSAGE_MAX_BYTES)});
+    return true;
+}
 
 void friends_on_user_changed(const User& user, uint32_t what) {
     constexpr uint32_t SEEN_BY_FRIENDS = changed::ONLINE | changed::IN_ROOM | changed::LOOK | changed::MOTTO | changed::GENDER;

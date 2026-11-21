@@ -113,6 +113,16 @@ bool handle_packet(Connection& c, uint16_t header, Reader& r) {
             return on_accept_friend_requests(c, r);
         case packets::in::DECLINE_FRIEND_REQUESTS:
             return on_decline_friend_requests(c, r);
+        case packets::in::REQUEST_FRIEND:
+            return on_request_friend(c, r);
+        case packets::in::REMOVE_FRIENDS:
+            return on_remove_friends(c, r);
+        case packets::in::CHANGE_RELATION:
+            return on_change_relation(c, r);
+        case packets::in::SEARCH_USER:
+            return on_search_user(c, r);
+        case packets::in::FRIEND_PRIVATE_MESSAGE:
+            return on_friend_private_message(c, r);
         case packets::in::REQUEST_USER_CLUB:
             if (!c.authed) return true;
             return send_user_club(c, *c.user, UserClubComposer::RESPONSE_NORMAL, core::now_us() / core::US_PER_S);

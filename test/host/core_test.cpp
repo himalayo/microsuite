@@ -128,6 +128,16 @@ std::vector<uint8_t> packet_with(uint16_t header, const std::vector<uint8_t>& bo
 void put_i32(std::vector<uint8_t>& b, int32_t v) {
     for (int shift = 24; shift >= 0; shift -= 8) b.push_back(uint8_t(uint32_t(v) >> shift));
 }
+void put_str(std::vector<uint8_t>& b, std::string_view v) {
+    b.push_back(uint8_t(v.size() >> 8));
+    b.push_back(uint8_t(v.size()));
+    b.insert(b.end(), v.begin(), v.end());
+}
+std::vector<uint8_t> str_body(std::string_view v) {
+    std::vector<uint8_t> b;
+    put_str(b, v);
+    return b;
+}
 std::vector<uint8_t> ids_body(std::initializer_list<int32_t> ids, int32_t count = -1) {
     std::vector<uint8_t> b;
     put_i32(b, count < 0 ? int32_t(ids.size()) : count);
@@ -1065,6 +1075,126 @@ void user_changes_reach_friends() {
     end({48, 49});
 }
 
+void messenger_packets() {
+    namespace in = hotel::packets::in;
+    hotel::FriendGraph& g = hotel::g_friends;
+    begin();
+    CHECK(login(50, token_for("erin")));
+    CHECK(login(51, token_for("frank")));
+    fake::run_posted();
+    hotel::User* erin = hotel::g_users.find_by_username("erin");
+    hotel::User* frank = hotel::g_users.find_by_username("frank");
+    hotel::User* dave = hotel::g_users.find_by_username("dave");  // offline
+    CHECK(erin && frank && dave && !dave->online());
+    if (!erin || !frank || !dave) return end({50, 51});
+    const auto send_from = [](int conn, uint16_t header, const std::vector<uint8_t>& body) {
+        fake::sent.clear();
+        CHECK(hotel::on_message(conn, packet_with(header, body)));
+        fake::run_posted();
+    };
+
+    // RequestFriend: by name in any case; Frank is told who asked. Asking again, asking oneself: nothing. An unknown name: error 4.
+    send_from(50, in::REQUEST_FRIEND, str_body("FRANK"));
+    CHECK(g.has_request(erin->id, frank->id) && headers_sent_to(50).empty());
+    CHECK(headers_sent_to(51) == std::vector<uint16_t>{out::NEW_FRIEND_REQUEST});
+    if (fake::sent.size() == 1) {
+        BodyReader r{fake::sent[0].bytes};
+        CHECK(r.i32() == erin->id && r.str() == "erin" && r.str() == erin->look() && r.at_end());
+    }
+    send_from(50, in::REQUEST_FRIEND, str_body("frank"));
+    CHECK(fake::sent.empty());
+    send_from(50, in::REQUEST_FRIEND, str_body("erin"));
+    CHECK(fake::sent.empty());
+    send_from(50, in::REQUEST_FRIEND, str_body("nobody"));
+    CHECK(headers_sent_to(50) == std::vector<uint16_t>{out::FRIEND_REQUEST_ERROR});
+    send_from(51, in::ACCEPT_FRIEND_REQUESTS, ids_body({erin->id}));
+    CHECK(g.are_friends(erin->id, frank->id));
+
+    // ChangeRelation: Erin's pick for Frank, sent back to her; out of range or a non-friend: nothing.
+    std::vector<uint8_t> rel;
+    put_i32(rel, frank->id), put_i32(rel, 2);
+    send_from(50, in::CHANGE_RELATION, rel);
+    CHECK(g.relation(erin->id, frank->id) == hotel::Relation::Smile && g.relation(frank->id, erin->id) == hotel::Relation::None);
+    CHECK(fake::sent.size() == 1 && fake::sent[0].conn == 50);
+    if (fake::sent.size() == 1) {
+        const FriendUpdate u = read_friend_update(fake::sent[0]);
+        CHECK(u.action == 0 && u.id == frank->id && u.relation == 2);
+    }
+    rel.clear(), put_i32(rel, frank->id), put_i32(rel, 7);
+    send_from(50, in::CHANGE_RELATION, rel);
+    rel.clear(), put_i32(rel, dave->id), put_i32(rel, 1);
+    send_from(50, in::CHANGE_RELATION, rel);
+    CHECK(fake::sent.empty() && g.relation(erin->id, frank->id) == hotel::Relation::Smile);
+
+    // FriendPrivateMessage: to an online friend, at most one per 750 ms; cut at 255 bytes, not inside a character.
+    const auto message = [](int32_t to, std::string_view text) {
+        std::vector<uint8_t> b;
+        put_i32(b, to);
+        put_str(b, text);
+        return b;
+    };
+    send_from(50, in::FRIEND_PRIVATE_MESSAGE, message(frank->id, "hello"));
+    CHECK(headers_sent_to(51) == std::vector<uint16_t>{out::FRIEND_CHAT_MESSAGE} && headers_sent_to(50).empty());
+    if (fake::sent.size() == 1) {
+        BodyReader r{fake::sent[0].bytes};
+        CHECK(r.i32() == erin->id && r.str() == "hello" && r.i32() == 0 && r.at_end());
+    }
+    send_from(50, in::FRIEND_PRIVATE_MESSAGE, message(frank->id, "too soon"));
+    CHECK(fake::sent.empty());
+    fake::now_us += core::US_PER_S;
+    std::string long_text(254, 'a');
+    long_text += "\xC3\xA9\xC3\xA9";  // two 2-byte characters: the first would straddle byte 255
+    send_from(50, in::FRIEND_PRIVATE_MESSAGE, message(frank->id, long_text));
+    if (fake::sent.size() == 1) {
+        BodyReader r{fake::sent[0].bytes};
+        CHECK(r.i32() == erin->id && r.str() == std::string(254, 'a'));
+    }
+    fake::now_us += core::US_PER_S;
+    send_from(50, in::FRIEND_PRIVATE_MESSAGE, message(dave->id, "not a friend"));
+    CHECK(fake::sent.empty());
+
+    // SearchUser: names starting with the term, spaces out and any case; friends (names containing it) in the first list.
+    const auto search = [&](std::string_view term) {
+        send_from(50, in::SEARCH_USER, str_body(term));
+        std::vector<std::vector<std::pair<std::string, std::string>>> lists;  // per list: name, look
+        if (fake::sent.size() != 1 || header_of(fake::sent[0]) != out::USER_SEARCH_RESULT) return lists;
+        BodyReader r{fake::sent[0].bytes};
+        for (int l = 0; l < 2; l++) {
+            lists.emplace_back();
+            for (int32_t n = r.i32(); n > 0 && r.ok; n--) {
+                r.i32();
+                std::string name = r.str();
+                r.str(), r.boolean(), r.boolean(), r.str(), r.i32();
+                lists.back().emplace_back(name, r.str());
+                r.str();
+            }
+        }
+        CHECK(r.at_end());
+        return lists;
+    };
+    auto found = search("Fr");
+    CHECK(found.size() == 2 && found[0] == (std::vector<std::pair<std::string, std::string>>{{"frank", frank->look()}}) && found[1].empty());
+    found = search(" DA ve");
+    CHECK(found.size() == 2 && found[0].empty() && found[1] == (std::vector<std::pair<std::string, std::string>>{{"dave", ""}}));
+    found = search("   ");
+    CHECK(found.empty());  // nothing to search for: no answer
+
+    // RemoveFriends: Erin's answer lists every id she sent; Frank, online, is told she is gone.
+    send_from(50, in::REMOVE_FRIENDS, ids_body({frank->id, 999}));
+    CHECK(!g.are_friends(erin->id, frank->id));
+    CHECK(headers_sent_to(50) == std::vector<uint16_t>{out::UPDATE_FRIEND} && headers_sent_to(51) == std::vector<uint16_t>{out::UPDATE_FRIEND});
+    for (const fake::Sent& sent : fake::sent) {
+        BodyReader r{sent.bytes};
+        if (sent.conn == 50)
+            CHECK(r.i32() == 0 && r.i32() == 2 && r.i32() == -1 && r.i32() == frank->id && r.i32() == -1 && r.i32() == 999 && r.at_end());
+        else
+            CHECK(r.i32() == 0 && r.i32() == 1 && r.i32() == -1 && r.i32() == erin->id && r.at_end());
+    }
+
+    g.remove_user(erin->id);
+    end({50, 51});
+}
+
 void accept_and_decline_friend_requests() {
     using hotel::packets::in::ACCEPT_FRIEND_REQUESTS;
     using hotel::packets::in::DECLINE_FRIEND_REQUESTS;
@@ -1190,6 +1320,7 @@ int main() {
         {"get_friend_requests", get_friend_requests},
         {"accept_and_decline_friend_requests", accept_and_decline_friend_requests},
         {"user_changes_reach_friends", user_changes_reach_friends},
+        {"messenger_packets", messenger_packets},
         {"progressing_an_achievement", progressing_an_achievement},
         {"rank_table", rank_table},
         {"access_values", access_values},

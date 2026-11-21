@@ -109,6 +109,7 @@ struct User {
     std::vector<SavedSearch> saved_searches;
     bool got_default_saved_searches = false;  // DEFAULT_SAVED_SEARCHES have been added and sent, on the first login since boot
     int64_t club_message_last_modified_s = 0;  // when UserClub was last sent, for its "minutes since last modified"
+    int64_t last_private_message_us = 0;       // FriendPrivateMessage's flood limit, as Arcturus's lastChat
     inventory::UserInventory inventory;
 
 private:
