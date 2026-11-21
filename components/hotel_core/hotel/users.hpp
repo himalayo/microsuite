@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/clock.hpp"
@@ -21,6 +22,22 @@ struct Currency {
     int32_t type;
     int32_t amount;
 };
+
+// What changed about a user, as bits: what the listeners in hotel/user_events.cpp get told after the event that changed it.
+namespace changed {
+constexpr uint32_t ONLINE = 1u << 0;
+constexpr uint32_t IN_ROOM = 1u << 1;
+constexpr uint32_t LOOK = 1u << 2;
+constexpr uint32_t MOTTO = 1u << 3;
+constexpr uint32_t GENDER = 1u << 4;
+}  // namespace changed
+
+// Called on a user's first change since the listeners were last told: has them told once the current event is done. In
+// hotel/user_events.cpp.
+void schedule_user_changes();
+
+// The fields other parts of the hotel react to are private, behind a setter that records the change, so none can be changed without
+// the listeners hearing of it. The rest are plain fields until something needs to react to them.
 struct User {
     User() : inventory(*this) {}
     // The inventory refers back to this User, so a copy would point at the original: users stay in place in UserStore.
@@ -28,17 +45,27 @@ struct User {
     User& operator=(const User&) = delete;
 
     int32_t id = -1;
-    std::string username = "";
-    std::string motto = "";
-    std::string look = "hr-115-42.hd-195-19.ch-3030-82.lg-275-1408.fa-1201.ca-1804-64";
+    const std::string& username() const { return username_; }  // set once, by UserStore::add
+
+    // ---- watched: each setter records what changed, when it did ----
+    bool online() const { return online_; }  // true while the user has a /hotel connection
+    void set_online(bool v) { set(online_, v, changed::ONLINE); }
+    bool in_room() const { return in_room_; }
+    void set_in_room(bool v) { set(in_room_, v, changed::IN_ROOM); }
+    const std::string& look() const { return look_; }
+    void set_look(std::string_view v) { set(look_, v, changed::LOOK); }
+    const std::string& motto() const { return motto_; }
+    void set_motto(std::string_view v) { set(motto_, v, changed::MOTTO); }
+    const std::string& gender() const { return gender_; }  // "M" or "F"
+    void set_gender(std::string_view v) { set(gender_, v, changed::GENDER); }
+    // What changed since the last call, as changed:: bits, and forgets it: for flush_user_changes.
+    uint32_t take_changes() { return std::exchange(changes_, 0); }
+
     core::Digest username_hash{};
     int32_t home_room = 0;
-    bool online = false;  // true while the user has a /hotel connection
-    bool in_room = false;
     int32_t credits = 2500;
     int32_t pixels = 500;
     int32_t points = 10;
-    std::string gender = "M";
     uint32_t respect_points_received = 0;
     uint32_t respect_points_given = 0;
     uint32_t respect_points_to_give = 3;
@@ -83,6 +110,25 @@ struct User {
     bool got_default_saved_searches = false;  // DEFAULT_SAVED_SEARCHES have been added and sent, on the first login since boot
     int64_t club_message_last_modified_s = 0;  // when UserClub was last sent, for its "minutes since last modified"
     inventory::UserInventory inventory;
+
+private:
+    friend class UserStore;
+
+    template <class T, class V>
+    void set(T& field, const V& v, uint32_t what) {
+        if (field == v) return;  // no change, nothing to tell
+        field = v;
+        if (changes_ == 0) schedule_user_changes();
+        changes_ |= what;
+    }
+
+    std::string username_;
+    bool online_ = false;
+    bool in_room_ = false;
+    std::string look_ = "hr-115-42.hd-195-19.ch-3030-82.lg-275-1408.fa-1201.ca-1804-64";
+    std::string motto_;
+    std::string gender_ = "M";
+    uint32_t changes_ = 0;
 };
 
 class UserStore {
@@ -99,7 +145,7 @@ public:
         usr->id = this->count_;
         this->count_++;
         usr->username_hash = core::sha256(username);
-        usr->username = std::string(username.data(), username.size());
+        usr->username_ = std::string(username.data(), username.size());
         usr->club_message_last_modified_s = core::now_us() / core::US_PER_S;  // as Arcturus starts it, when the user is loaded
         return usr;
     }

@@ -33,7 +33,7 @@ bool on_secure_login(Connection& c, Reader& r) {
     c.authed = true;
     c.session_id = s->id;
     c.user = usr;
-    usr->online = true;
+    usr->set_online(true);
     const int64_t now_s = core::now_us() / core::US_PER_S;
 
     send(c, SecureLoginOKComposer{});
@@ -113,6 +113,9 @@ bool handle_packet(Connection& c, uint16_t header, Reader& r) {
             return on_accept_friend_requests(c, r);
         case packets::in::DECLINE_FRIEND_REQUESTS:
             return on_decline_friend_requests(c, r);
+        case packets::in::REQUEST_USER_CLUB:
+            if (!c.authed) return true;
+            return send_user_club(c, *c.user, UserClubComposer::RESPONSE_NORMAL, core::now_us() / core::US_PER_S);
         default:
             return true;  // unknown packets, and anything sent before login, are ignored
     }

@@ -10,6 +10,7 @@
 #include "hotel/codec.hpp"
 #include "hotel/composers.hpp"
 #include "hotel/handlers.hpp"
+#include "hotel/user_events.hpp"
 #include "platform/platform.hpp"
 
 namespace hotel {
@@ -26,7 +27,7 @@ void release_user(Connection& c) {
     User* usr = c.user;
     if (!usr) return;
     c.user = nullptr;
-    if (!connection_of(*usr)) usr->online = false;
+    if (!connection_of(*usr)) usr->set_online(false);
 }
 
 // Closed without a message: the protocol has no packet for this yet.
@@ -85,6 +86,7 @@ void housekeeping(int64_t now_us) {
     for (Connection& c : g_clients)
         if (c.fd >= 0 && !c.authed && !c.closing && now_us >= c.auth_deadline_us) disconnect(c);
     expire_club(now_us / core::US_PER_S);
+    flush_user_changes();  // in case posting the flush failed
 }
 
 bool send(Connection& c, const Composer& packet) {

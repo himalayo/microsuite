@@ -115,11 +115,11 @@ public:
 protected:
     void body(Writer& w) const override {
         w.i32(user_.id)
-            .str(user_.username)
-            .str(user_.look)
-            .str(user_.gender)
-            .str(user_.motto)
-            .str(user_.username)
+            .str(user_.username())
+            .str(user_.look())
+            .str(user_.gender())
+            .str(user_.motto())
+            .str(user_.username())
             .boolean(false)
             .i32(user_.respect_points_received)
             .i32(user_.respect_points_to_give)
@@ -541,8 +541,8 @@ private:
 namespace detail {
 // One friend, as Friends and UpdateFriend write them (Arcturus's MessengerBuddy.serialize). relation is the one the receiver picked.
 inline void write_friend(Writer& w, const User& u, Relation relation, bool with_look) {
-    w.i32(u.id).str(u.username).i32(u.gender == "M" ? 0 : 1).boolean(u.online).boolean(u.in_room);
-    w.str(with_look ? std::string_view{u.look} : "").i32(0).str(u.motto);  // category: none, Arcturus never creates any
+    w.i32(u.id).str(u.username()).i32(u.gender() == "M" ? 0 : 1).boolean(u.online()).boolean(u.in_room());
+    w.str(with_look ? std::string_view{u.look()} : "").i32(0).str(u.motto());  // category: none, Arcturus never creates any
     w.str("").str("");  // last seen, real name
     w.boolean(false).boolean(false).boolean(false);  // offline messaging, and two unknowns
     w.i16(int16_t(relation));
@@ -559,7 +559,7 @@ protected:
         auto friends = graph_.friends_of(user_id_) | std::views::drop(size_t(page_) * FRIENDS_PER_PAGE) |
                        std::views::take(FRIENDS_PER_PAGE);
         w.i32(total_pages_).i32(page_).i32(int32_t(std::ranges::distance(friends)));
-        for (const FriendRef f : friends) detail::write_friend(w, f.user(), f.relation(), f.user().online);
+        for (const FriendRef f : friends) detail::write_friend(w, f.user(), f.relation(), f.user().online());
     }
 private:
     const FriendGraph& graph_;
@@ -581,7 +581,7 @@ protected:
         w.i32(count).i32(count);  // the total, then the number in this packet: always all of them
         for (const int32_t id : senders) {
             const User& u = *graph_.users().find_by_id(id);  // senders are users: remove_user drops their requests
-            w.i32(id).str(u.username).str(u.look);
+            w.i32(id).str(u.username()).str(u.look());
         }
     }
 private:

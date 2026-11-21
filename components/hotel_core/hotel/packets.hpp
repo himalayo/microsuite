@@ -15,6 +15,7 @@ constexpr uint16_t REQUEST_FRIENDS_INIT = 2781;
 constexpr uint16_t FRIEND_REQUESTS = 2448;
 constexpr uint16_t ACCEPT_FRIEND_REQUESTS = 137;
 constexpr uint16_t DECLINE_FRIEND_REQUESTS = 2890;
+constexpr uint16_t REQUEST_USER_CLUB = 3166;
 }
 
 // server -> client

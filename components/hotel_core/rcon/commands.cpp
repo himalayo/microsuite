@@ -58,7 +58,7 @@ void give_effect(const cJSON* data) {
     const cJSON* duration = cJSON_GetObjectItemCaseSensitive(data, "duration");
     if (duration && !cJSON_IsNumber(duration)) return reply(ERROR, "duration must be a number");
     usr->inventory.effects.create_effect(effect->valueint, duration ? duration->valueint : 86400);
-    reply(OK, usr->online ? "" : "user offline; effect stored");
+    reply(OK, usr->online() ? "" : "user offline; effect stored");
 }
 
 // {"user_id" or "username", "clothing_id"}: the catalog_clothing id, as Arcturus's GiveUserClothing. An online user is sent the
@@ -69,8 +69,8 @@ void give_clothing(const cJSON* data) {
     const cJSON* clothing = cJSON_GetObjectItemCaseSensitive(data, "clothing_id");
     if (!cJSON_IsNumber(clothing)) return reply(ERROR, "clothing_id required");
     if (!usr->inventory.wardrobe.add_clothing(clothing->valueint)) return reply(ERROR, "already owned");
-    if (usr->online) hotel::send_user_clothes(*usr);
-    reply(OK, usr->online ? "" : "user offline; clothing stored");
+    if (usr->online()) hotel::send_user_clothes(*usr);
+    reply(OK, usr->online() ? "" : "user offline; clothing stored");
 }
 
 // {"user_id" or "username", "type": "HABBO_CLUB", "action": "add"/"+"/"a" or "remove"/"-"/"r", "duration": seconds}, as
@@ -98,7 +98,7 @@ void modify_subscription(const cJSON* data) {
         return reply(ERROR, "action must be add, +, remove or -");
     }
     hotel::club_changed(*usr, now_s);
-    reply(OK, usr->online ? "" : "user offline; subscription stored");
+    reply(OK, usr->online() ? "" : "user offline; subscription stored");
 }
 
 // {"user_id" or "username", "achievement_id", "progress"}, as Arcturus's ProgressAchievement: adds progress to an online user's
@@ -106,7 +106,7 @@ void modify_subscription(const cJSON* data) {
 // Like Arcturus, which only finds online users here, an offline user is "not found".
 void progress_achievement(const cJSON* data) {
     hotel::User* usr = find_user(data);
-    if (!usr || !usr->online) return reply(USER_NOT_FOUND, usr ? "user offline" : "user not found");
+    if (!usr || !usr->online()) return reply(USER_NOT_FOUND, usr ? "user offline" : "user not found");
     const cJSON* id = cJSON_GetObjectItemCaseSensitive(data, "achievement_id");
     const cJSON* amount = cJSON_GetObjectItemCaseSensitive(data, "progress");
     if (!cJSON_IsNumber(id)) return reply(ERROR, "achievement_id required");
@@ -121,7 +121,7 @@ void progress_achievement(const cJSON* data) {
         hotel::read_achievements(r.replies[0], all);
         const auto it = std::ranges::find(all, achievement_id, &hotel::Achievement::id);
         if (it == all.end()) return done(reply_json(ERROR, "achievement not found"));
-        if (!usr->online) return done(reply_json(USER_NOT_FOUND, "user offline"));
+        if (!usr->online()) return done(reply_json(USER_NOT_FOUND, "user offline"));
         switch (hotel::progress_achievement(*usr, *it, progress)) {
             case hotel::Progressed::Progress: return done(reply_json(OK, ""));
             case hotel::Progressed::LevelUp: return done(reply_json(OK, "level up"));

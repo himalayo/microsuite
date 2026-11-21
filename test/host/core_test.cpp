@@ -173,9 +173,9 @@ void login_sends_the_login_packets() {
     fake::run_posted();
     CHECK(headers_sent_to(10) == LOGIN_PACKETS);
     hotel::User* alice = hotel::g_users.find_by_username("alice");
-    CHECK(alice && alice->online && hotel::connection_of(*alice));
+    CHECK(alice && alice->online() && hotel::connection_of(*alice));
     end({10});
-    CHECK(alice && !alice->online);
+    CHECK(alice && !alice->online());
 }
 
 void bad_ticket_closes() {
@@ -236,9 +236,9 @@ void second_login_replaces_the_first() {
     hotel::User* dave = hotel::g_users.find_by_username("dave");
     CHECK(dave && hotel::connection_of(*dave) && hotel::connection_of(*dave)->fd == 17);
     hotel::on_closed(16);  // the old socket closes: dave stays online through the new one
-    CHECK(dave && dave->online);
+    CHECK(dave && dave->online());
     hotel::on_closed(17);
-    CHECK(dave && !dave->online);
+    CHECK(dave && !dave->online());
     end({});
 }
 
@@ -346,9 +346,9 @@ void user_data_request_sends_user_data() {
     BodyReader r{b};
     CHECK(r.i32() == alice->id && alice->id > 0);
     CHECK(r.str() == "alice");                      // username
-    CHECK(r.str() == alice->look && !alice->look.empty());  // figure
+    CHECK(r.str() == alice->look() && !alice->look().empty());  // figure
     CHECK(r.str() == "M");                         // gender
-    CHECK(r.str() == alice->motto);                 // motto
+    CHECK(r.str() == alice->motto());                 // motto
     CHECK(r.str() == "alice");                      // real name
     CHECK(r.boolean() == false);                   // direct mail
     CHECK(r.i32() == 0);                           // respects received
@@ -856,11 +856,11 @@ void friend_graph() {
 
     // The view resolves the friends' Users: a change to one shows without touching the graph.
     std::vector<std::string> names;
-    for (const hotel::FriendRef f : g.friends_of(a)) names.push_back(f.user().username);
+    for (const hotel::FriendRef f : g.friends_of(a)) names.push_back(f.user().username());
     CHECK(names == (std::vector<std::string>{"fg_b", "fg_c"}));  // oldest friendship first
-    store.find_by_id(b)->motto = "a much longer motto than the empty one, so the string has to reallocate";
+    store.find_by_id(b)->set_motto("a much longer motto than the empty one, so the string has to reallocate");
     for (const hotel::FriendRef f : g.friends_of(a))
-        if (f.id() == b) CHECK(f.user().motto.starts_with("a much longer") && f.relation() == Relation::Heart);
+        if (f.id() == b) CHECK(f.user().motto().starts_with("a much longer") && f.relation() == Relation::Heart);
 
     CHECK(g.unfriend(b, a) && !g.unfriend(a, b) && g.friend_count(a) == 1 && g.relation(a, b) == Relation::None);
     CHECK(g.befriend(b, c));
@@ -911,10 +911,11 @@ void request_friends_init() {
 
     CHECK(hotel::g_friends.befriend(erin->id, frank->id));
     CHECK(hotel::g_friends.set_relation(erin->id, frank->id, hotel::Relation::Smile));
-    frank->motto = "hi";
-    frank->gender = "F";
+    frank->set_motto("hi");
+    frank->set_gender("F");
     for (const bool online : {true, false}) {
-        frank->online = online;
+        frank->set_online(online);
+        fake::run_posted();  // the change goes to Erin as UpdateFriend first (see user_changes_reach_friends)
         fake::sent.clear();
         CHECK(hotel::on_message(40, request_packet(hotel::packets::in::REQUEST_FRIENDS_INIT)));
         fake::run_posted();
@@ -924,7 +925,7 @@ void request_friends_init() {
         CHECK(r.i32() == 1 && r.i32() == 0 && r.i32() == 1);  // pages, page, friends
         CHECK(r.i32() == frank->id && r.str() == "frank" && r.i32() == 1);  // id, name, gender: 1 for F
         CHECK(r.boolean() == online && r.boolean() == false);  // online, in a room
-        CHECK(r.str() == (online ? frank->look : ""));  // the look only while online
+        CHECK(r.str() == (online ? frank->look() : ""));  // the look only while online
         CHECK(r.i32() == 0 && r.str() == "hi" && r.str().empty() && r.str().empty());  // category, motto, last seen, real name
         CHECK(!r.boolean() && !r.boolean() && !r.boolean());
         CHECK(r.ok && r.pos + 2 == r.b.size() && r.b[r.pos] == 0 && r.b[r.pos + 1] == 2);  // int16 relation: Smile
@@ -967,16 +968,101 @@ void get_friend_requests() {
     // Erin got two, oldest first; the one she sent is not hers to answer.
     CHECK(hotel::g_friends.request_friendship(frank->id, erin->id) && hotel::g_friends.request_friendship(alice->id, erin->id));
     CHECK(hotel::g_friends.request_friendship(erin->id, dave->id));
-    frank->online = false;  // the look is sent anyway, as Arcturus
+    frank->set_online(false);  // the look is sent anyway, as Arcturus
     requests_sent();
     if (fake::sent.size() == 1) {
         BodyReader r{fake::sent[0].bytes};
         CHECK(r.i32() == 2 && r.i32() == 2);
-        CHECK(r.i32() == frank->id && r.str() == "frank" && r.str() == frank->look);
-        CHECK(r.i32() == alice->id && r.str() == "alice" && r.str() == alice->look && r.at_end());
+        CHECK(r.i32() == frank->id && r.str() == "frank" && r.str() == frank->look());
+        CHECK(r.i32() == alice->id && r.str() == "alice" && r.str() == alice->look() && r.at_end());
     }
     hotel::g_friends.remove_user(erin->id);
     end({43, 44});
+}
+
+// An UpdateFriend body with one update: {action, id, online, look, motto, relation}, or action -2 when it is not one.
+struct FriendUpdate {
+    int32_t action = -2, id = 0;
+    bool online = false;
+    std::string look, motto;
+    int16_t relation = -1;
+};
+FriendUpdate read_friend_update(const fake::Sent& s) {
+    FriendUpdate u;
+    BodyReader r{s.bytes};
+    if (header_of(s) != out::UPDATE_FRIEND || r.i32() != 0 || r.i32() != 1) return u;
+    u.action = r.i32();
+    u.id = r.i32();
+    if (u.action == -1) return r.at_end() ? u : FriendUpdate{};
+    r.str(), r.i32();  // name, gender
+    u.online = r.boolean();
+    r.boolean();  // in a room
+    u.look = r.str();
+    r.i32();  // category
+    u.motto = r.str();
+    r.str(), r.str(), r.boolean(), r.boolean(), r.boolean();
+    if (!r.ok || r.pos + 2 != r.b.size()) return FriendUpdate{};
+    u.relation = int16_t(r.b[r.pos] << 8 | r.b[r.pos + 1]);
+    return u;
+}
+
+void user_changes_reach_friends() {
+    hotel::FriendGraph& g = hotel::g_friends;
+    begin();
+    CHECK(login(47, token_for("erin")));
+    CHECK(login(48, token_for("frank")));
+    fake::run_posted();
+    hotel::User* erin = hotel::g_users.find_by_username("erin");
+    hotel::User* frank = hotel::g_users.find_by_username("frank");
+    hotel::User* dave = hotel::g_users.find_by_username("dave");
+    CHECK(erin && frank && dave);
+    if (!erin || !frank || !dave) return end({47, 48});
+    CHECK(g.befriend(erin->id, frank->id) && g.set_relation(erin->id, frank->id, hotel::Relation::Heart));
+    fake::sent.clear();
+
+    // Two changes in one event: Erin is told once, with both, and her own relation to Frank. Frank is told nothing.
+    frank->set_motto("changed motto");
+    frank->set_look("hd-180-1.ch-210-66");
+    CHECK(fake::sent.empty());  // not before the event is done
+    fake::run_posted();
+    CHECK(headers_sent_to(47) == std::vector<uint16_t>{out::UPDATE_FRIEND} && headers_sent_to(48).empty());
+    if (fake::sent.size() == 1) {
+        const FriendUpdate u = read_friend_update(fake::sent[0]);
+        CHECK(u.action == 0 && u.id == frank->id && u.online && u.look == "hd-180-1.ch-210-66" && u.motto == "changed motto");
+        CHECK(u.relation == 1);  // Heart
+    }
+
+    // Setting what is already there is no change; nor is a change nobody's friend can see, or one of a user with no friends.
+    fake::sent.clear();
+    frank->set_motto("changed motto");
+    dave->set_motto("dave's motto");
+    fake::run_posted();
+    CHECK(fake::sent.empty());
+
+    // Logging out tells friends; an offline friend is told nothing; logging in again tells them.
+    hotel::on_closed(47);
+    fake::run_posted();
+    CHECK(fake::sent.size() == 1 && fake::sent[0].conn == 48);
+    if (fake::sent.size() == 1) {
+        const FriendUpdate u = read_friend_update(fake::sent[0]);
+        CHECK(u.action == 0 && u.id == erin->id && !u.online && u.relation == 0);
+    }
+    fake::sent.clear();
+    frank->set_gender("F");
+    fake::run_posted();
+    CHECK(fake::sent.empty());
+    CHECK(login(49, token_for("erin")));
+    fake::run_posted();
+    const auto to_frank = headers_sent_to(48);
+    CHECK(to_frank == std::vector<uint16_t>{out::UPDATE_FRIEND});
+    for (const fake::Sent& sent : fake::sent)
+        if (sent.conn == 48) CHECK(read_friend_update(sent).online && read_friend_update(sent).id == erin->id);
+
+    g.remove_user(erin->id);
+    frank->set_gender("M");
+    frank->set_motto("");
+    fake::run_posted();
+    end({48, 49});
 }
 
 void accept_and_decline_friend_requests() {
@@ -993,7 +1079,7 @@ void accept_and_decline_friend_requests() {
     hotel::User* dave = hotel::g_users.find_by_username("dave");
     CHECK(erin && frank && alice && dave);
     if (!erin || !frank || !alice || !dave) return end({45, 46});
-    frank->online = true;  // an earlier test took him offline by hand
+    frank->set_online(true);  // an earlier test took him offline by hand
 
     // Frank asked; Erin accepts. Both are told, each about the other; Redis is down, so FriendListSize is left (logged).
     CHECK(g.request_friendship(frank->id, erin->id));
@@ -1006,9 +1092,9 @@ void accept_and_decline_friend_requests() {
         const hotel::User& about = sent.conn == 45 ? *frank : *erin;
         BodyReader r{sent.bytes};
         CHECK(r.i32() == 0 && r.i32() == 1 && r.i32() == 1);  // no categories, one update: added
-        CHECK(r.i32() == about.id && r.str() == about.username);
-        CHECK(r.i32() == (about.gender == "M" ? 0 : 1) && r.boolean() == about.online && !r.boolean());  // gender, online, in a room
-        CHECK(r.str() == about.look && r.i32() == 0 && r.str() == about.motto);  // look, category, motto
+        CHECK(r.i32() == about.id && r.str() == about.username());
+        CHECK(r.i32() == (about.gender() == "M" ? 0 : 1) && r.boolean() == about.online() && !r.boolean());  // gender, online, in a room
+        CHECK(r.str() == about.look() && r.i32() == 0 && r.str() == about.motto());  // look, category, motto
         CHECK(r.str().empty() && r.str().empty() && !r.boolean() && !r.boolean() && !r.boolean());
         CHECK(r.ok && r.pos + 2 == r.b.size() && r.b[r.pos] == 0 && r.b[r.pos + 1] == 0);  // relation: none yet
     }
@@ -1103,6 +1189,7 @@ int main() {
         {"request_friends_init", request_friends_init},
         {"get_friend_requests", get_friend_requests},
         {"accept_and_decline_friend_requests", accept_and_decline_friend_requests},
+        {"user_changes_reach_friends", user_changes_reach_friends},
         {"progressing_an_achievement", progressing_an_achievement},
         {"rank_table", rank_table},
         {"access_values", access_values},

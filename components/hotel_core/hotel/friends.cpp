@@ -21,6 +21,12 @@ void tell(const User& to, const User& about, UpdateFriendComposer::Action action
 }
 }  // namespace
 
+void friends_on_user_changed(const User& user, uint32_t what) {
+    constexpr uint32_t SEEN_BY_FRIENDS = changed::ONLINE | changed::IN_ROOM | changed::LOOK | changed::MOTTO | changed::GENDER;
+    if (!(what & SEEN_BY_FRIENDS)) return;
+    for (const FriendRef f : g_friends.friends_of(user.id)) tell(f.user(), user, UpdateFriendComposer::Action::Updated);
+}
+
 int32_t max_friends(const User& user, int64_t now_s) {
     if (allowed(user.rank->infinite_friends, false)) return std::numeric_limits<int32_t>::max();
     return user.inventory.club.active(now_s) ? MAXIMUM_FRIENDS_HC : MAXIMUM_FRIENDS;
