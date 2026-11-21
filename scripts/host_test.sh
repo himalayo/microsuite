@@ -1,22 +1,39 @@
 #!/bin/bash
 # Builds and runs the host unit tests in test/host with the system g++ (and OpenSSL's libcrypto, for SHA-256), without ESP-IDF or a
 # board. Each test links test/host/fake_platform.cpp, hotel_core's platform for tests. A test whose first line is
-# "// host_test: link hotel_core" also links all of hotel_core except the RCON commands, which need cJSON.
+# "// host_test: link hotel_core" also links all of hotel_core except the RCON commands, which need cJSON. hotel_core is compiled
+# once, in parallel, and linked into each of those tests; every test is a program of its own, so each starts with a fresh hotel.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 CORE_DIR="$ROOT/components/hotel_core"
-CORE_SOURCES=$(ls "$CORE_DIR"/core/*.cpp; find "$CORE_DIR"/hotel -name "*.cpp" | sort)
 OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
+FLAGS=(-std=gnu++20 -Wall -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=all -I"$ROOT/test/host" -I"$CORE_DIR")
+export OUT
+export FLAGS_LINE="${FLAGS[*]}"
+
+# One object per source, named after its path so hotel/club.cpp and hotel/inventory/club.cpp cannot clash.
+compile() {
+    local rel="${1#"$2"/}"
+    local obj="$OUT/obj/$(echo "${rel%.cpp}" | tr / _).o"
+    # shellcheck disable=SC2086
+    g++ $FLAGS_LINE -c "$1" -o "$obj"
+}
+export -f compile
+mkdir -p "$OUT/obj"
+{ ls "$CORE_DIR"/core/*.cpp; find "$CORE_DIR"/hotel -name "*.cpp"; echo "$ROOT/test/host/fake_platform.cpp"; } |
+    xargs -P "$(nproc)" -I{} bash -c 'compile "$1" "$2"' _ {} "$ROOT"
+CORE_OBJECTS=$(ls "$OUT"/obj/components_*.o)
+PLATFORM_OBJECT="$OUT/obj/test_host_fake_platform.o"
+
 count=0
 for t in "$ROOT"/test/host/*_test.cpp; do
     name=$(basename "$t" .cpp)
     count=$((count + 1))
     extra=""
-    if head -1 "$t" | grep -q "^// host_test: link hotel_core"; then extra=$CORE_SOURCES; fi
+    if head -1 "$t" | grep -q "^// host_test: link hotel_core"; then extra=$CORE_OBJECTS; fi
     # shellcheck disable=SC2086
-    g++ -std=gnu++20 -Wall -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=all \
-        -I"$ROOT/test/host" -I"$CORE_DIR" "$t" "$ROOT/test/host/fake_platform.cpp" $extra -lcrypto -o "$OUT/$name"
+    g++ "${FLAGS[@]}" "$t" "$PLATFORM_OBJECT" $extra -lcrypto -o "$OUT/$name"
     echo "== $name"
     "$OUT/$name"
 done

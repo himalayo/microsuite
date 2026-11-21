@@ -133,8 +133,8 @@ as an ordinary Linux server on uWebSockets. Both serve the same endpoints and pa
 
 hotel_core runs everything on one "game thread" (the HTTP server's task on the ESP32, the event loop's thread on Linux), so it needs
 no locks; other threads, such as the Redis client's, hand work to it with `platform::post`. To add a `/hotel` packet: its ID in
-`hotel/protocol/packets.hpp`, a composer for a reply next to its feature, and a `case` in `hotel/handlers.cpp`. `test/host/core_test.cpp` shows how a
-platform drives the core.
+`hotel/protocol/packets.hpp`, a composer for a reply in its feature's `composers.hpp`, and a `case` in `hotel/handlers.cpp`. The
+tests in `test/host/`, one per feature sharing `helpers.hpp`, show how a platform drives the core.
 
 The tables (sessions, users, connections) are fixed-size arrays. The ESP32 keeps the defaults in `core/config.hpp`, 8 sessions and 7
 sockets; the Linux build raises them to 256 and 1024 in `linux/CMakeLists.txt`.
