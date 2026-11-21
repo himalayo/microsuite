@@ -141,6 +141,8 @@ int main() {
 
     us_timer_t* timer = us_create_timer(reinterpret_cast<us_loop_t*>(uWS::Loop::get()), 0, 0);
     us_timer_set(timer, [](us_timer_t*) { app::housekeeping(); }, 1000, 1000);
+    us_timer_t* room_timer = us_create_timer(reinterpret_cast<us_loop_t*>(uWS::Loop::get()), 0, 0);
+    us_timer_set(room_timer, [](us_timer_t*) { app::room_tick(); }, 500, 500);
 
     server::start_rcon(env_int("HOTEL_RCON_PORT", 0));
     app.run();

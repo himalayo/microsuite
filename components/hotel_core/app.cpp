@@ -6,6 +6,7 @@
 #include "core/clock.hpp"
 #include "core/sessions.hpp"
 #include "hotel/hotel.hpp"
+#include "hotel/walking.hpp"
 
 namespace app {
 
@@ -22,6 +23,8 @@ void housekeeping() {
     ws::housekeeping(now);
     hotel::housekeeping(now);
 }
+
+void room_tick() { hotel::cycle_rooms(); }
 
 void on_closed(int conn) {
     ws::on_closed(conn);

@@ -19,6 +19,7 @@
 #include "esp/led.hpp"
 #include "esp/rcon_uart.hpp"
 #include "esp/server.hpp"
+#include "hotel/walking.hpp"
 #include "esp_event.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
@@ -45,6 +46,10 @@ void housekeeping(void*) {
 
 void housekeeping_timer(void*) { httpd_queue_work(esp::g_server, housekeeping, nullptr); }
 
+// Every half second, on the HTTP server's task like everything else in the game.
+void room_tick(void*) { app::room_tick(); }
+void room_tick_timer(void*) { httpd_queue_work(esp::g_server, room_tick, nullptr); }
+
 void start_server() {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.stack_size = 10240;
@@ -64,6 +69,13 @@ void start_server() {
     esp_timer_handle_t timer;
     ESP_ERROR_CHECK(esp_timer_create(&timer_args, &timer));
     ESP_ERROR_CHECK(esp_timer_start_periodic(timer, 1000000));
+
+    esp_timer_create_args_t room_timer_args{};
+    room_timer_args.callback = room_tick_timer;
+    room_timer_args.name = "room_tick";
+    esp_timer_handle_t room_timer;
+    ESP_ERROR_CHECK(esp_timer_create(&room_timer_args, &room_timer));
+    ESP_ERROR_CHECK(esp_timer_start_periodic(room_timer, hotel::ROOM_TICK_US));
 }
 
 void on_wifi_event(void*, esp_event_base_t base, int32_t id, void* data) {

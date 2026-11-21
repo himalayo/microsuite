@@ -115,8 +115,14 @@ void enter_room(User& u, Room& room) {
     const RoomModel& m = *room.model_data;
     u.loading_room = 0;
     const int32_t level = send_rights(u, room);
-    RoomUnit unit{.id = room.next_unit_id++, .user = &u, .x = m.door_x(), .y = m.door_y(), .z = m.door_z(),
-                  .head_rotation = m.door_direction(), .body_rotation = m.door_direction(), .rights_level = level};
+    RoomUnit unit;
+    unit.id = room.next_unit_id++;
+    unit.user = &u;
+    unit.x = unit.prev_x = unit.goal_x = m.door_x();
+    unit.y = unit.prev_y = unit.goal_y = m.door_y();
+    unit.z = unit.prev_z = m.door_z();
+    unit.head_rotation = unit.body_rotation = m.door_direction();
+    unit.rights_level = level;
     room.units.push_back(unit);
     u.room = &room;
     u.set_in_room(true);

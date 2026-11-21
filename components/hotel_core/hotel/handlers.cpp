@@ -15,6 +15,7 @@
 #include "hotel/navigation.hpp"
 #include "hotel/packets.hpp"
 #include "hotel/room_entry.hpp"
+#include "hotel/walking.hpp"
 #include "hotel/users.hpp"
 
 namespace hotel {
@@ -164,6 +165,8 @@ bool handle_packet(Connection& c, uint16_t header, Reader& r) {
             return on_room_entry_data(c);
         case packets::in::HOTEL_VIEW:
             return on_hotel_view(c);
+        case packets::in::WALK:
+            return on_walk(c, r);
         default:
             return true;  // unknown packets, and anything sent before login, are ignored
     }

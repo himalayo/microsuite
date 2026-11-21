@@ -23,7 +23,9 @@
 #include "hotel/navigation.hpp"
 #include "hotel/packets.hpp"
 #include "hotel/permissions.hpp"
+#include "hotel/room_entry.hpp"
 #include "hotel/rooms.hpp"
+#include "hotel/walking.hpp"
 #include "hotel/users.hpp"
 
 namespace {
@@ -1901,6 +1903,191 @@ void entering_rooms() {
     end({70});
 }
 
+void walking() {
+    namespace in = hotel::packets::in;
+    hotel::RoomStore& rooms = hotel::g_rooms;
+    // The door at (0, 0); a wall across row 1; a slope at (2, 3) and (2, 4).
+    auto model = hotel::RoomModel::parse("walk_model", "0|0|2|0|00000\r\n0xxx0\r\n00000\r\n00100\r\n00200");
+    CHECK(model != nullptr);
+    if (!model) return;
+    hotel::cache_room_model(model);
+    hotel::Room* room = rooms.create(1, "Walk", "", "walk_model", 1, 25, 0);
+    CHECK(room != nullptr);
+    if (!room) return;
+    room->model_data = model;
+    const auto at = [](int32_t x, int32_t y) { return uint16_t(y * 5 + x); };
+    hotel::RoomUnit a;
+    a.x = 0;
+    a.y = 0;
+    room->units.push_back(a);
+    const auto path = [&](int32_t fx, int32_t fy, int32_t x, int32_t y) {
+        room->units[0].x = fx;
+        room->units[0].y = fy;
+        return hotel::find_path(*room, room->units[0], x, y);
+    };
+    // Straight along the top: the next step is last.
+    CHECK(path(0, 0, 4, 0) == (std::vector<uint16_t>{at(4, 0), at(3, 0), at(2, 0), at(1, 0)}));
+    CHECK(path(0, 0, 4, 2).size() == 5);  // around the wall
+    CHECK(path(0, 0, 0, 0).empty() && path(0, 0, 2, 1).empty() && path(0, 0, 7, 7).empty());
+    // A step climbs 1 at most, and falls any height: (1, 4) to (2, 4) goes up the slope at (2, 3).
+    CHECK(path(1, 4, 2, 4) == (std::vector<uint16_t>{at(2, 4), at(2, 3)}));
+    CHECK(path(2, 4, 1, 4) == std::vector<uint16_t>{at(1, 4)});
+    // Other units: avoided away from the door; when that leaves no way, walked through; never stood on.
+    hotel::RoomUnit b;
+    b.x = 3;
+    b.y = 0;
+    room->units.push_back(b);
+    std::vector<uint16_t> p = path(2, 0, 4, 0);
+    CHECK(!p.empty() && std::ranges::find(p, at(3, 0)) == p.end());
+    room->units[1].x = 4;
+    room->units[1].y = 2;
+    CHECK(path(4, 0, 4, 2).empty());  // the goal is taken
+    room->units[1].x = 4;
+    room->units[1].y = 1;
+    p = path(4, 0, 4, 2);  // the long way round, past the door, rather than through them
+    CHECK(p.size() == 8 && std::ranges::find(p, at(4, 1)) == p.end());
+    room->units.clear();
+    room->model_data.reset();
+    // A diagonal needs one of the two tiles beside it.
+    {
+        auto corner = hotel::RoomModel::parse("corner", "0|0|2|0|0x\r\nx0");
+        auto open = hotel::RoomModel::parse("open", "0|0|2|0|00\r\nx0");
+        CHECK(corner && open);
+        if (corner && open) {
+            hotel::Room r;
+            hotel::RoomUnit u;
+            r.model_data = corner;
+            r.units.push_back(u);
+            CHECK(hotel::find_path(r, r.units[0], 1, 1).empty());
+            r.model_data = open;
+            CHECK(hotel::find_path(r, r.units[0], 1, 1) == std::vector<uint16_t>{3});
+        }
+        // A corridor with someone in it, 3 from the door: the only way is through them.
+        auto corridor = hotel::RoomModel::parse("corridor", "0|0|2|0|000000");
+        CHECK(corridor != nullptr);
+        if (corridor) {
+            hotel::Room r;
+            r.model_data = corridor;
+            hotel::RoomUnit u, other;
+            u.x = 2;
+            other.x = 3;
+            r.units = {u, other};
+            CHECK(hotel::find_path(r, r.units[0], 5, 0) == (std::vector<uint16_t>{5, 4, 3}));
+            CHECK(hotel::find_path(r, r.units[0], 3, 0).empty());  // but not onto them
+        }
+    }
+
+    // In a room: one step a tick, everyone told, from the tile being left.
+    begin();
+    CHECK(login(80, token_for("erin")));
+    CHECK(login(81, token_for("frank")));
+    fake::run_posted();
+    hotel::User* erin = hotel::g_users.find_by_username("erin");
+    hotel::User* frank = hotel::g_users.find_by_username("frank");
+    CHECK(erin && frank);
+    if (!erin || !frank) return end({80, 81});
+    const auto send_from = [](int fd, uint16_t header, const std::vector<uint8_t>& body) {
+        fake::sent.clear();
+        CHECK(hotel::on_message(fd, packet_with(header, body)));
+        fake::run_posted();
+    };
+    const auto walk_to = [&](int fd, int32_t x, int32_t y) {
+        std::vector<uint8_t> b = i32_body(x);
+        put_i32(b, y);
+        send_from(fd, in::WALK, b);
+    };
+    const auto tick = [] {
+        fake::sent.clear();
+        hotel::cycle_rooms();
+        fake::run_posted();
+    };
+    struct Status {
+        int32_t unit, x, y;
+        std::string z;
+        int32_t head, body;
+        std::string status;
+    };
+    const auto statuses = [](int fd) {
+        std::vector<Status> out;
+        if (const fake::Sent* s = sent_with(fd, out::ROOM_USER_STATUS)) {
+            BodyReader r{s->bytes};
+            for (int32_t n = r.i32(); n > 0 && r.ok; n--) {
+                Status st;
+                st.unit = r.i32();
+                st.x = r.i32();
+                st.y = r.i32();
+                st.z = r.str();
+                st.head = r.i32();
+                st.body = r.i32();
+                st.status = r.str();
+                out.push_back(st);
+            }
+            CHECK(r.at_end());
+        }
+        return out;
+    };
+    std::vector<uint8_t> enter = i32_body(room->id);
+    put_str(enter, "");
+    for (int fd : {80, 81}) {
+        send_from(fd, in::ROOM_ENTER, enter);
+        send_from(fd, in::ROOM_ENTRY_DATA, {});
+    }
+    CHECK(erin->room == room && frank->room == room);
+    tick();
+    CHECK(fake::sent.empty());  // nobody walking: nothing to tell
+    // frank, unit 1, walks two tiles east of the door, 4 to the ground below.
+    walk_to(81, 0, 2);
+    CHECK(fake::sent.empty());
+    tick();
+    std::vector<Status> st = statuses(80);
+    CHECK(st.size() == 1 && headers_sent_to(81) == std::vector<uint16_t>{out::ROOM_USER_STATUS});
+    if (st.size() == 1) {
+        CHECK(st[0].unit == 1 && st[0].x == 0 && st[0].y == 0 && st[0].z == "0.0" && st[0].head == 4 && st[0].body == 4);
+        CHECK(st[0].status == "/flatctrl 0/mv 0,1,0.0/");
+    }
+    tick();
+    st = statuses(80);
+    CHECK(st.size() == 1 && st[0].x == 0 && st[0].y == 1 && st[0].status == "/flatctrl 0/mv 0,2,0.0/");
+    tick();  // arrived: the status without "mv"
+    st = statuses(80);
+    CHECK(st.size() == 1 && st[0].x == 0 && st[0].y == 2 && st[0].status == "/flatctrl 0/");
+    tick();
+    CHECK(fake::sent.empty());
+    // Up the slope: z goes with the tile.
+    // Up the slope, by (1, 2) and (2, 3): (1, 3) to (2, 4) would climb 2. z goes with the tile.
+    walk_to(81, 2, 4);
+    for (int i = 0; i < 3; i++) tick();
+    st = statuses(80);
+    CHECK(st.size() == 1 && st[0].x == 2 && st[0].y == 3 && st[0].z == "1.0" && st[0].status == "/flatctrl 0/mv 2,4,2.0/");
+    tick();
+    // Walks to where they stand, to no tile, or out of the map: ignored.
+    walk_to(81, 2, 4);
+    walk_to(81, 2, 1);
+    walk_to(81, 9, 9);
+    tick();
+    tick();
+    CHECK(fake::sent.empty());
+    // Malformed: closed.
+    CHECK(!hotel::on_message(81, packet_with(in::WALK, i32_body(1))));
+
+    // Onto the door: out of the room on the next tick, to the hotel view; erin sees them go.
+    walk_to(80, 1, 0);
+    tick();
+    walk_to(80, 0, 0);
+    tick();
+    CHECK(statuses(81).size() == 1 && erin->room == room);
+    tick();
+    CHECK(headers_sent_to(80) == std::vector<uint16_t>{out::HOTEL_VIEW});
+    CHECK(headers_sent_to(81) == std::vector<uint16_t>{out::ROOM_USER_REMOVE});
+    CHECK(!erin->room && room->user_count() == 1);
+
+    hotel::leave_room(*frank, false);
+    while (!rooms.all().empty()) rooms.remove(rooms.all().front().id);
+    erin->visited_rooms.clear();
+    frank->visited_rooms.clear();
+    end({80, 81});
+}
+
 int main() {
     hotel::start();
     struct Test {
@@ -1946,6 +2133,7 @@ int main() {
         {"rooms_and_navigator_search", rooms_and_navigator_search},
         {"room_models", room_models},
         {"entering_rooms", entering_rooms},
+        {"walking", walking},
         {"progressing_an_achievement", progressing_an_achievement},
         {"rank_table", rank_table},
         {"access_values", access_values},

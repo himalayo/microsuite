@@ -39,6 +39,7 @@ constexpr uint16_t ROOM_ENTER = 2312;
 constexpr uint16_t FURNITURE_ALIASES = 3898;  // Arcturus's RequestHeightmapEvent
 constexpr uint16_t ROOM_ENTRY_DATA = 2300;    // Arcturus's RequestRoomHeightmapEvent
 constexpr uint16_t HOTEL_VIEW = 105;          // Nitro's DESKTOP_VIEW
+constexpr uint16_t WALK = 3320;
 }
 
 // server -> client

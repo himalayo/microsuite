@@ -172,9 +172,12 @@ inline void write_room_user(Writer& w, const RoomUnit& u) {
     w.i32(-1).i32(-1).str("").str("");  // no group
     w.i32(user.achievement_score).boolean(true);
 }
+// From the tile the unit is stepping from, with "mv" to where it is going (Arcturus's RoomUserStatusComposer).
 inline void write_unit_status(Writer& w, const RoomUnit& u) {
-    w.i32(u.id).i32(u.x).i32(u.y).str(height_string(u.z)).i32(u.head_rotation).i32(u.body_rotation);
-    w.str("/flatctrl " + std::to_string(u.rights_level) + "/");
+    w.i32(u.id).i32(u.prev_x).i32(u.prev_y).str(height_string(u.prev_z)).i32(u.head_rotation).i32(u.body_rotation);
+    std::string status = "/flatctrl " + std::to_string(u.rights_level) + "/";
+    if (u.moving) status += "mv " + std::to_string(u.x) + "," + std::to_string(u.y) + "," + height_string(u.z) + "/";
+    w.str(status);
 }
 }  // namespace detail
 
@@ -194,13 +197,23 @@ private:
 class RoomUserStatusComposer : public Composer {
 public:
     explicit RoomUserStatusComposer(std::span<const RoomUnit> units) : Composer(packets::out::ROOM_USER_STATUS), units_(units) {}
+    // Only the units at these indices of units: a tick's updated ones.
+    RoomUserStatusComposer(std::span<const RoomUnit> units, std::span<const uint16_t> only)
+        : Composer(packets::out::ROOM_USER_STATUS), units_(units), only_(only), filtered_(true) {}
 protected:
     void body(Writer& w) const override {
-        w.i32(int32_t(units_.size()));
-        for (const RoomUnit& u : units_) detail::write_unit_status(w, u);
+        if (!filtered_) {
+            w.i32(int32_t(units_.size()));
+            for (const RoomUnit& u : units_) detail::write_unit_status(w, u);
+            return;
+        }
+        w.i32(int32_t(only_.size()));
+        for (const uint16_t i : only_) detail::write_unit_status(w, units_[i]);
     }
 private:
     std::span<const RoomUnit> units_;
+    std::span<const uint16_t> only_;
+    bool filtered_ = false;
 };
 
 class RoomUserRemoveComposer : public Composer {
