@@ -38,7 +38,8 @@ struct Rank {
     int32_t gotw_timer_amount = 0;
 
     // ---- permissions ----
-    Access ambassador = Access::No;  // acc_ambassador
+    Access ambassador = Access::No;        // acc_ambassador
+    Access infinite_friends = Access::No;  // acc_infinite_friends
 
     // Worked out from prefix, as Arcturus does, so the two can never disagree.
     constexpr bool has_prefix() const { return !prefix.empty(); }
@@ -52,7 +53,8 @@ inline constexpr Rank RANKS[] = {
     {.id = 4, .level = 4, .name = "Support"},
     {.id = 5, .level = 5, .name = "Moderator"},
     {.id = 6, .level = 6, .name = "Super Mod"},
-    {.id = 7, .level = 7, .name = "Administrator", .badge = "ADM", .prefix = "ADM", .prefix_color = "#A1A1A1", .ambassador = Access::Yes},
+    {.id = 7, .level = 7, .name = "Administrator", .badge = "ADM", .prefix = "ADM", .prefix_color = "#A1A1A1", .ambassador = Access::Yes,
+     .infinite_friends = Access::Yes},
 };
 
 inline constexpr const Rank& DEFAULT_RANK = RANKS[0];  // what a new user gets

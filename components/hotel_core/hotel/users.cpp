@@ -16,6 +16,12 @@ User* UserStore::find_by_id(int32_t id) {
     return nullptr;
 }
 
+const User* UserStore::find_by_id(int32_t id) const {
+    for (const User& usr : slots_)
+        if (usr.id == id) return &usr;
+    return nullptr;
+}
+
 User* UserStore::find_by_username(std::string_view username) {
     core::Digest user_hash = core::sha256(username);
     for (User& user : slots_) {

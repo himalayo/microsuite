@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -16,7 +17,9 @@
 #include "hotel/achievements.hpp"
 #include "hotel/club.hpp"
 #include "hotel/composers.hpp"
+#include "hotel/friends.hpp"
 #include "hotel/hotel.hpp"
+#include "hotel/messenger.hpp"
 #include "hotel/packets.hpp"
 #include "hotel/permissions.hpp"
 #include "hotel/users.hpp"
@@ -113,6 +116,23 @@ const std::vector<uint16_t> LOGIN_PACKETS = login_packets(true);
 
 std::vector<uint8_t> request_packet(uint16_t header) {
     return {0, 0, 0, 2, uint8_t(header >> 8), uint8_t(header)};
+}
+
+// A packet whose body is the bytes of body: put_i32 and put_bool add to it.
+std::vector<uint8_t> packet_with(uint16_t header, const std::vector<uint8_t>& body) {
+    const uint32_t n = uint32_t(body.size() + 2);
+    std::vector<uint8_t> p = {uint8_t(n >> 24), uint8_t(n >> 16), uint8_t(n >> 8), uint8_t(n), uint8_t(header >> 8), uint8_t(header)};
+    p.insert(p.end(), body.begin(), body.end());
+    return p;
+}
+void put_i32(std::vector<uint8_t>& b, int32_t v) {
+    for (int shift = 24; shift >= 0; shift -= 8) b.push_back(uint8_t(uint32_t(v) >> shift));
+}
+std::vector<uint8_t> ids_body(std::initializer_list<int32_t> ids, int32_t count = -1) {
+    std::vector<uint8_t> b;
+    put_i32(b, count < 0 ? int32_t(ids.size()) : count);
+    for (int32_t id : ids) put_i32(b, id);
+    return b;
 }
 
 // Reads a packet body the way Nitro does: big-endian int32, int16-prefixed strings, one-byte booleans.
@@ -817,6 +837,234 @@ void access_values() {
 
 }  // namespace
 
+void friend_graph() {
+    // A store of its own: the graph only needs the users it is given.
+    static hotel::UserStore store;
+    const int32_t a = store.add("fg_a")->id, b = store.add("fg_b")->id, c = store.add("fg_c")->id;
+    hotel::FriendGraph g{store};
+    using hotel::Relation;
+
+    CHECK(g.befriend(a, b) && g.befriend(c, a));
+    CHECK(!g.befriend(b, a) && !g.befriend(a, a) && !g.befriend(a, 999) && !g.befriend(a, -1));  // again, self, no such users
+    CHECK(g.are_friends(b, a) && !g.are_friends(b, c));
+    CHECK(g.friend_count(a) == 2 && g.friend_count(b) == 1 && g.friend_count(c) == 1);
+
+    // Each side picks its own relation.
+    CHECK(g.set_relation(a, b, Relation::Heart) && g.set_relation(b, a, Relation::Bobba));
+    CHECK(g.relation(a, b) == Relation::Heart && g.relation(b, a) == Relation::Bobba && g.relation(a, c) == Relation::None);
+    CHECK(!g.set_relation(b, c, Relation::Smile) && g.relation(b, c) == Relation::None);
+
+    // The view resolves the friends' Users: a change to one shows without touching the graph.
+    std::vector<std::string> names;
+    for (const hotel::FriendRef f : g.friends_of(a)) names.push_back(f.user().username);
+    CHECK(names == (std::vector<std::string>{"fg_b", "fg_c"}));  // oldest friendship first
+    store.find_by_id(b)->motto = "a much longer motto than the empty one, so the string has to reallocate";
+    for (const hotel::FriendRef f : g.friends_of(a))
+        if (f.id() == b) CHECK(f.user().motto.starts_with("a much longer") && f.relation() == Relation::Heart);
+
+    CHECK(g.unfriend(b, a) && !g.unfriend(a, b) && g.friend_count(a) == 1 && g.relation(a, b) == Relation::None);
+    CHECK(g.befriend(b, c));
+    g.remove_user(c);
+    CHECK(g.friend_count(a) == 0 && g.friend_count(b) == 0 && g.friend_count(c) == 0);
+    CHECK(std::ranges::empty(g.friends_of(a)));
+
+    // Requests: one per pair, whichever way, and none between friends.
+    const int32_t d = store.add("fg_d")->id;
+    CHECK(g.request_friendship(b, a) && g.request_friendship(c, a) && g.request_friendship(a, d));
+    CHECK(!g.request_friendship(b, a) && !g.request_friendship(a, b) && !g.request_friendship(a, a) && !g.request_friendship(a, 999));
+    CHECK(g.befriend(b, d) && !g.request_friendship(d, b));
+    CHECK(g.has_request(b, a) && !g.has_request(a, b));
+    CHECK(std::ranges::equal(g.requests_to(a), std::vector<int32_t>{b, c}) && std::ranges::equal(g.requests_to(d), std::vector<int32_t>{a}));
+    CHECK(std::ranges::empty(g.requests_to(b)));
+    // A removed user's requests go, sent and received, along with their friendships; the others stay.
+    g.remove_user(a);
+    CHECK(std::ranges::empty(g.requests_to(a)) && std::ranges::empty(g.requests_to(d)) && !g.has_request(b, a) && !g.has_request(c, a));
+    CHECK(g.are_friends(b, d) && g.request_friendship(c, b) && std::ranges::equal(g.requests_to(b), std::vector<int32_t>{c}));
+    // Becoming friends answers the request between them, whichever way it went, and only that one.
+    const int32_t e = store.add("fg_e")->id;
+    CHECK(g.request_friendship(e, d) && g.befriend(b, c) && std::ranges::empty(g.requests_to(b)) && g.has_request(e, d));
+    CHECK(g.befriend(e, d) && !g.has_request(e, d) && std::ranges::empty(g.requests_to(d)));
+}
+
+void request_friends_init() {
+    begin();
+    CHECK(login(40, token_for("erin")));
+    CHECK(login(41, token_for("frank")));
+    fake::run_posted();
+    hotel::User* erin = hotel::g_users.find_by_username("erin");
+    hotel::User* frank = hotel::g_users.find_by_username("frank");
+    CHECK(erin && frank);
+    if (!erin || !frank) return end({40, 41});
+
+    // No friends: MessengerInit, then one empty page with 0 pages in all, as Arcturus.
+    fake::sent.clear();
+    CHECK(hotel::on_message(40, request_packet(hotel::packets::in::REQUEST_FRIENDS_INIT)));
+    fake::run_posted();
+    CHECK(headers_sent_to(40) == (std::vector<uint16_t>{out::MESSENGER_INIT, out::FRIENDS}));
+    if (fake::sent.size() == 2) {
+        BodyReader init{fake::sent[0].bytes};
+        CHECK(init.i32() == hotel::MAXIMUM_FRIENDS && init.i32() == 1337 && init.i32() == hotel::MAXIMUM_FRIENDS_HC);
+        CHECK(init.i32() == 0 && init.at_end());  // no categories
+        BodyReader friends{fake::sent[1].bytes};
+        CHECK(friends.i32() == 0 && friends.i32() == 0 && friends.i32() == 0 && friends.at_end());
+    }
+
+    CHECK(hotel::g_friends.befriend(erin->id, frank->id));
+    CHECK(hotel::g_friends.set_relation(erin->id, frank->id, hotel::Relation::Smile));
+    frank->motto = "hi";
+    frank->gender = "F";
+    for (const bool online : {true, false}) {
+        frank->online = online;
+        fake::sent.clear();
+        CHECK(hotel::on_message(40, request_packet(hotel::packets::in::REQUEST_FRIENDS_INIT)));
+        fake::run_posted();
+        CHECK(headers_sent_to(40) == (std::vector<uint16_t>{out::MESSENGER_INIT, out::FRIENDS}));
+        if (fake::sent.size() != 2) continue;
+        BodyReader r{fake::sent[1].bytes};
+        CHECK(r.i32() == 1 && r.i32() == 0 && r.i32() == 1);  // pages, page, friends
+        CHECK(r.i32() == frank->id && r.str() == "frank" && r.i32() == 1);  // id, name, gender: 1 for F
+        CHECK(r.boolean() == online && r.boolean() == false);  // online, in a room
+        CHECK(r.str() == (online ? frank->look : ""));  // the look only while online
+        CHECK(r.i32() == 0 && r.str() == "hi" && r.str().empty() && r.str().empty());  // category, motto, last seen, real name
+        CHECK(!r.boolean() && !r.boolean() && !r.boolean());
+        CHECK(r.ok && r.pos + 2 == r.b.size() && r.b[r.pos] == 0 && r.b[r.pos + 1] == 2);  // int16 relation: Smile
+    }
+    hotel::g_friends.remove_user(erin->id);
+    end({40, 41});
+}
+
+void get_friend_requests() {
+    begin();
+    CHECK(hotel::on_open(42));
+    CHECK(hotel::on_message(42, request_packet(hotel::packets::in::FRIEND_REQUESTS)));  // before login: ignored
+    fake::run_posted();
+    CHECK(fake::sent.empty() && fake::closed.empty());
+    end({42});
+
+    begin();
+    CHECK(login(43, token_for("erin")));
+    CHECK(login(44, token_for("frank")));
+    fake::run_posted();
+    hotel::User* erin = hotel::g_users.find_by_username("erin");
+    hotel::User* frank = hotel::g_users.find_by_username("frank");
+    hotel::User* alice = hotel::g_users.find_by_username("alice");
+    hotel::User* dave = hotel::g_users.find_by_username("dave");  // logged in by earlier tests
+    CHECK(erin && frank && alice && dave);
+    if (!erin || !frank || !alice || !dave) return end({43, 44});
+
+    const auto requests_sent = [] {
+        fake::sent.clear();
+        CHECK(hotel::on_message(43, request_packet(hotel::packets::in::FRIEND_REQUESTS)));
+        fake::run_posted();
+        CHECK(headers_sent_to(43) == std::vector<uint16_t>{out::LOAD_FRIEND_REQUESTS});
+    };
+    requests_sent();
+    if (fake::sent.size() == 1) {
+        BodyReader r{fake::sent[0].bytes};
+        CHECK(r.i32() == 0 && r.i32() == 0 && r.at_end());
+    }
+
+    // Erin got two, oldest first; the one she sent is not hers to answer.
+    CHECK(hotel::g_friends.request_friendship(frank->id, erin->id) && hotel::g_friends.request_friendship(alice->id, erin->id));
+    CHECK(hotel::g_friends.request_friendship(erin->id, dave->id));
+    frank->online = false;  // the look is sent anyway, as Arcturus
+    requests_sent();
+    if (fake::sent.size() == 1) {
+        BodyReader r{fake::sent[0].bytes};
+        CHECK(r.i32() == 2 && r.i32() == 2);
+        CHECK(r.i32() == frank->id && r.str() == "frank" && r.str() == frank->look);
+        CHECK(r.i32() == alice->id && r.str() == "alice" && r.str() == alice->look && r.at_end());
+    }
+    hotel::g_friends.remove_user(erin->id);
+    end({43, 44});
+}
+
+void accept_and_decline_friend_requests() {
+    using hotel::packets::in::ACCEPT_FRIEND_REQUESTS;
+    using hotel::packets::in::DECLINE_FRIEND_REQUESTS;
+    hotel::FriendGraph& g = hotel::g_friends;
+    begin();
+    CHECK(login(45, token_for("erin")));
+    CHECK(login(46, token_for("frank")));
+    fake::run_posted();
+    hotel::User* erin = hotel::g_users.find_by_username("erin");
+    hotel::User* frank = hotel::g_users.find_by_username("frank");
+    hotel::User* alice = hotel::g_users.find_by_username("alice");
+    hotel::User* dave = hotel::g_users.find_by_username("dave");
+    CHECK(erin && frank && alice && dave);
+    if (!erin || !frank || !alice || !dave) return end({45, 46});
+    frank->online = true;  // an earlier test took him offline by hand
+
+    // Frank asked; Erin accepts. Both are told, each about the other; Redis is down, so FriendListSize is left (logged).
+    CHECK(g.request_friendship(frank->id, erin->id));
+    fake::sent.clear();
+    CHECK(hotel::on_message(45, packet_with(ACCEPT_FRIEND_REQUESTS, ids_body({frank->id}))));
+    fake::run_posted();
+    CHECK(g.are_friends(erin->id, frank->id) && !g.has_request(frank->id, erin->id));
+    CHECK(headers_sent_to(45) == std::vector<uint16_t>{out::UPDATE_FRIEND} && headers_sent_to(46) == std::vector<uint16_t>{out::UPDATE_FRIEND});
+    for (const fake::Sent& sent : fake::sent) {
+        const hotel::User& about = sent.conn == 45 ? *frank : *erin;
+        BodyReader r{sent.bytes};
+        CHECK(r.i32() == 0 && r.i32() == 1 && r.i32() == 1);  // no categories, one update: added
+        CHECK(r.i32() == about.id && r.str() == about.username);
+        CHECK(r.i32() == (about.gender == "M" ? 0 : 1) && r.boolean() == about.online && !r.boolean());  // gender, online, in a room
+        CHECK(r.str() == about.look && r.i32() == 0 && r.str() == about.motto);  // look, category, motto
+        CHECK(r.str().empty() && r.str().empty() && !r.boolean() && !r.boolean() && !r.boolean());
+        CHECK(r.ok && r.pos + 2 == r.b.size() && r.b[r.pos] == 0 && r.b[r.pos + 1] == 0);  // relation: none yet
+    }
+
+    // Accepting again, accepting a request never made, and accepting one's own request do nothing; an unknown user is an error.
+    CHECK(g.request_friendship(erin->id, alice->id));
+    fake::sent.clear();
+    CHECK(hotel::on_message(45, packet_with(ACCEPT_FRIEND_REQUESTS, ids_body({frank->id, dave->id, alice->id, 999}))));
+    fake::run_posted();
+    CHECK(g.friend_count(erin->id) == 1 && g.has_request(erin->id, alice->id));
+    CHECK(headers_sent_to(45) == std::vector<uint16_t>{out::FRIEND_REQUEST_ERROR} && headers_sent_to(46).empty());
+    if (fake::sent.size() == 1) {
+        BodyReader r{fake::sent[0].bytes};
+        CHECK(r.i32() == 0 && r.i32() == 4 && r.at_end());  // target not found
+    }
+
+    // A 0 stops the list, as Arcturus.
+    CHECK(g.request_friendship(dave->id, erin->id));
+    CHECK(hotel::on_message(45, packet_with(ACCEPT_FRIEND_REQUESTS, ids_body({0, dave->id}))));
+    fake::run_posted();
+    CHECK(!g.are_friends(erin->id, dave->id) && g.has_request(dave->id, erin->id));
+
+    // Declining some: the requests between them go, either way. Declining all: every request to Erin goes, not hers to others.
+    std::vector<uint8_t> some = {0};
+    for (uint8_t b : ids_body({alice->id})) some.push_back(b);
+    CHECK(hotel::on_message(45, packet_with(DECLINE_FRIEND_REQUESTS, some)));
+    fake::run_posted();
+    CHECK(!g.has_request(erin->id, alice->id) && g.has_request(dave->id, erin->id));
+    CHECK(g.request_friendship(erin->id, alice->id));
+    CHECK(hotel::on_message(45, packet_with(DECLINE_FRIEND_REQUESTS, {1})));
+    fake::run_posted();
+    CHECK(std::ranges::empty(g.requests_to(erin->id)) && g.has_request(erin->id, alice->id));
+    CHECK(fake::closed.empty());
+
+    // A list shorter than its count is malformed: the connection closes.
+    CHECK(g.request_friendship(dave->id, erin->id));
+    CHECK(!hotel::on_message(45, packet_with(ACCEPT_FRIEND_REQUESTS, ids_body({dave->id}, 2))));
+
+    // Limits: 200, 500 in Habbo Club, none with acc_infinite_friends.
+    const int64_t now_s = fake::now_us / core::US_PER_S;
+    CHECK(hotel::max_friends(*dave, now_s) == hotel::MAXIMUM_FRIENDS);
+    dave->inventory.club.add(60, now_s);
+    CHECK(hotel::max_friends(*dave, now_s) == hotel::MAXIMUM_FRIENDS_HC);
+    dave->inventory.club.remove(-1, now_s);
+    CHECK(hotel::max_friends(*dave, now_s) == hotel::MAXIMUM_FRIENDS);
+    const hotel::Rank* rank = dave->rank;
+    dave->rank = &hotel::RANKS[6];  // Administrator
+    CHECK(hotel::max_friends(*dave, now_s) == std::numeric_limits<int32_t>::max());
+    dave->rank = rank;
+
+    g.remove_user(erin->id);
+    g.remove_user(alice->id);
+    g.remove_user(dave->id);
+    end({45, 46});
+}
+
 int main() {
     hotel::start();
     struct Test {
@@ -851,6 +1099,10 @@ int main() {
         {"achievement_list_follows_progress", achievement_list_follows_progress},
         {"request_achievements", request_achievements},
         {"request_credits", request_credits},
+        {"friend_graph", friend_graph},
+        {"request_friends_init", request_friends_init},
+        {"get_friend_requests", get_friend_requests},
+        {"accept_and_decline_friend_requests", accept_and_decline_friend_requests},
         {"progressing_an_achievement", progressing_an_achievement},
         {"rank_table", rank_table},
         {"access_values", access_values},

@@ -145,6 +145,14 @@ PKT_ADD_USER_BADGE = 2493
 PKT_ADD_HABBO_ITEM = 2103
 PKT_USER_POINTS = 2275
 PKT_REQUEST_CREDITS = 273
+PKT_REQUEST_FRIENDS_INIT = 2781
+PKT_MESSENGER_INIT = 1605
+PKT_FRIENDS = 3130
+PKT_GET_FRIEND_REQUESTS = 2448
+PKT_LOAD_FRIEND_REQUESTS = 280
+PKT_ACCEPT_FRIEND_REQUESTS = 137
+PKT_DECLINE_FRIEND_REQUESTS = 2890
+PKT_FRIEND_REQUEST_ERROR = 892
 PKT_USER_CREDITS = 3475
 PKT_USER_CURRENCY = 2018
 SEASONAL_TYPES = [0, 1, 2, 3, 4, 5, 101, 102, 103, 104, 105]  # Arcturus's default seasonal.types
@@ -700,6 +708,20 @@ check("RequestCredits gets UserCredits, the balance as \"N.0\" (a new user has 2
 cur = user_currency(f2)
 check(f"  then UserCurrency: the {len(SEASONAL_TYPES)} seasonal types in order, none negative",
       cur is not None and [t for t, _ in cur] == SEASONAL_TYPES and all(a >= 0 for _, a in cur), (f2, cur))
+h.frame(2, packet(PKT_REQUEST_FRIENDS_INIT))
+f, f2 = h.raw(), h.raw()
+check("RequestInitFriends gets MessengerInit: limits 200 and 500 (the API user is a member), no categories",
+      header_of(f) == PKT_MESSENGER_INIT and f[1][6:] == struct.pack(">iiii", 200, 1337, 500, 0), f)
+check("  then Friends: no friends, 0 pages", header_of(f2) == PKT_FRIENDS and f2[1][6:] == struct.pack(">iii", 0, 0, 0), f2)
+h.frame(2, packet(PKT_GET_FRIEND_REQUESTS))
+f = h.raw()
+check("GetFriendRequests gets LoadFriendRequests: none", header_of(f) == PKT_LOAD_FRIEND_REQUESTS and f[1][6:] == struct.pack(">ii", 0, 0), f)
+h.frame(2, packet(PKT_DECLINE_FRIEND_REQUESTS, b"\x01"))
+check("DeclineFriendRequests (all) with none is answered by nothing", nothing_arrives(h, 1))
+h.frame(2, packet(PKT_ACCEPT_FRIEND_REQUESTS, struct.pack(">ii", 1, 99999999)))
+f = h.raw()
+check("AcceptFriendRequests from a user who does not exist gets FriendRequestError 4",
+      header_of(f) == PKT_FRIEND_REQUEST_ERROR and f[1][6:] == struct.pack(">ii", 0, 4), f)
 h.frame(2, packet(PKT_USER_DATA_REQUEST))
 f = h.raw()
 ud = user_data(f)

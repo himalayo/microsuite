@@ -3,7 +3,7 @@
 set(HOTEL_CORE_SOURCES
     app.cpp api/http.cpp api/json_ws.cpp
     core/clients.cpp core/crypto.cpp core/redis.cpp core/sessions.cpp
-    hotel/achievements.cpp hotel/clothing.cpp hotel/club.cpp hotel/handlers.cpp hotel/hotel.cpp hotel/users.cpp hotel/inventory/effects.cpp
+    hotel/achievements.cpp hotel/clothing.cpp hotel/club.cpp hotel/friends.cpp hotel/handlers.cpp hotel/hotel.cpp hotel/messenger.cpp hotel/users.cpp hotel/inventory/effects.cpp
     rcon/commands.cpp)
 
 if(ESP_PLATFORM)

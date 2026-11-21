@@ -34,6 +34,7 @@ struct User {
     core::Digest username_hash{};
     int32_t home_room = 0;
     bool online = false;  // true while the user has a /hotel connection
+    bool in_room = false;
     int32_t credits = 2500;
     int32_t pixels = 500;
     int32_t points = 10;
@@ -87,6 +88,7 @@ struct User {
 class UserStore {
 public:
     User* find_by_id(int32_t id);
+    const User* find_by_id(int32_t id) const;
     User* find_by_username(std::string_view username);
     // The existing user, or a new one. nullptr when every slot is taken: users are never removed.
     User* add(std::string_view username) {

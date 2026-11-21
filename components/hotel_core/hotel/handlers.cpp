@@ -1,5 +1,6 @@
 #include "hotel/handlers.hpp"
 
+#include <algorithm>
 #include <string_view>
 
 #include "core/sessions.hpp"
@@ -8,7 +9,9 @@
 #include "hotel/clothing.hpp"
 #include "hotel/club.hpp"
 #include "hotel/composers.hpp"
+#include "hotel/friends.hpp"
 #include "hotel/hotel.hpp"
+#include "hotel/messenger.hpp"
 #include "hotel/packets.hpp"
 #include "hotel/users.hpp"
 
@@ -78,6 +81,17 @@ bool on_user_credits(Connection& c)
     return out;
 }
 
+// RequestInitFriends: MessengerInit, then the friend list in pages, at least one, as Arcturus's RequestInitFriendsEvent.
+bool on_friends_init(Connection& c) {
+    if (!c.authed) return true;
+    if (!send(c, MessengerInitComposer{*c.user})) return false;
+    const size_t count = g_friends.friend_count(c.user->id);
+    const int32_t pages = int32_t((count + FRIENDS_PER_PAGE - 1) / FRIENDS_PER_PAGE);  // 0 with no friends, as Arcturus
+    for (int32_t page = 0; page < std::max<int32_t>(pages, 1); page++)
+        if (!send(c, FriendsComposer{g_friends, *c.user, pages, page})) return false;
+    return true;
+}
+
 }  // namespace
 
 bool handle_packet(Connection& c, uint16_t header, Reader& r) {
@@ -91,6 +105,14 @@ bool handle_packet(Connection& c, uint16_t header, Reader& r) {
             return true;
         case packets::in::REQUEST_CREDITS:
             return on_user_credits(c);
+        case packets::in::REQUEST_FRIENDS_INIT:
+            return on_friends_init(c);
+        case packets::in::FRIEND_REQUESTS:
+            return !c.authed || send(c, LoadFriendRequestsComposer{g_friends, *c.user});
+        case packets::in::ACCEPT_FRIEND_REQUESTS:
+            return on_accept_friend_requests(c, r);
+        case packets::in::DECLINE_FRIEND_REQUESTS:
+            return on_decline_friend_requests(c, r);
         default:
             return true;  // unknown packets, and anything sent before login, are ignored
     }
