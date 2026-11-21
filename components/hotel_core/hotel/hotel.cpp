@@ -6,9 +6,9 @@
 
 #include "core/clients.hpp"
 #include "core/sessions.hpp"
-#include "hotel/composers.hpp"
 #include "hotel/handlers.hpp"
 #include "hotel/protocol/codec.hpp"
+#include "hotel/protocol/composer.hpp"
 #include "hotel/rooms/entry.hpp"
 #include "hotel/users/club.hpp"
 #include "hotel/users/user_events.hpp"

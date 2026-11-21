@@ -31,7 +31,19 @@ void eject_all(Room& room);
 // Owner of the room: its owner, or acc_anyroomowner (Arcturus's isOwner).
 bool is_room_owner(const Room& room, const User& user);
 
+// Rights in the room, as Arcturus's hasRights: there are no rights lists yet, so the owner.
+bool has_rights(const Room& room, const User& user);
+
 // To everyone in the room.
 void send_room(Room& room, const Composer& p);
+// To the user, when online.
+void send_to(User& user, const Composer& p);
+
+// Where the user on c is, with their unit; both null when not in a room (or not logged in).
+struct InRoom {
+    Room* room = nullptr;
+    RoomUnit* unit = nullptr;
+};
+InRoom in_room(Connection& c);
 
 }  // namespace hotel

@@ -1,7 +1,7 @@
 #include "hotel/users/club.hpp"
 
-#include "hotel/composers.hpp"
 #include "hotel/hotel.hpp"
+#include "hotel/users/composers.hpp"
 #include "hotel/users/users.hpp"
 
 namespace hotel {

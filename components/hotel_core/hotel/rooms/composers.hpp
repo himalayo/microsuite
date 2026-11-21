@@ -8,7 +8,8 @@
 #include <utility>
 
 #include "hotel/common/text.hpp"
-#include "hotel/composers.hpp"
+#include "hotel/protocol/composer.hpp"
+#include "hotel/protocol/packets.hpp"
 #include "hotel/rooms/rooms.hpp"
 #include "hotel/users/users.hpp"
 

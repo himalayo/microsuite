@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "fake_platform.hpp"
-#include "hotel/composers.hpp"
+#include "hotel/inventory/composers.hpp"
 #include "hotel/inventory/effects.hpp"
 
 using hotel::inventory::UserEffect;

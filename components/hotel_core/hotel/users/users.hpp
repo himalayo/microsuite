@@ -114,7 +114,7 @@ struct User {
     bool got_default_saved_searches = false;  // DEFAULT_SAVED_SEARCHES have been added and sent, on the first login since boot
     int64_t club_message_last_modified_s = 0;  // when UserClub was last sent, for its "minutes since last modified"
     int64_t last_private_message_us = 0;       // FriendPrivateMessage's flood limit, as Arcturus's lastChat
-    // Room chat's flood control (hotel/rooms/actions.hpp): messages lately, one forgotten every second; times flood muted since
+    // Room chat's flood control (hotel/rooms/chat.hpp): messages lately, one forgotten every second; times flood muted since
     // boot; when the mute ends.
     int32_t chat_counter = 0;
     int32_t muted_count = 0;

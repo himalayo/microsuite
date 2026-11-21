@@ -11,6 +11,18 @@
 
 namespace hotel {
 
+void send_to(User& u, const Composer& p) {
+    if (Connection* c = connection_of(u)) send(*c, p);
+}
+
+InRoom in_room(Connection& c) {
+    if (!c.authed || !c.user->room) return {};
+    RoomUnit* unit = c.user->room->unit_of(*c.user);
+    return unit ? InRoom{c.user->room, unit} : InRoom{};
+}
+
+bool has_rights(const Room& room, const User& u) { return is_room_owner(room, u); }
+
 void send_room(Room& room, const Composer& p) {
     for (RoomUnit& unit : room.units)
         if (Connection* c = connection_of(*unit.user)) send(*c, p);
@@ -22,9 +34,6 @@ const char* TAG = "rooms";
 constexpr int32_t RIGHTS_NONE = 0;
 constexpr int32_t RIGHTS_MODERATOR = 5;  // Arcturus's RoomRightLevels.MODERATOR, which owners get
 
-void send_to(User& u, const Composer& p) {
-    if (Connection* c = connection_of(u)) send(*c, p);
-}
 
 // Drops the room's model when nobody is in it or entering it, as Arcturus unloads an empty room; unit ids start again from 0.
 void release_model_if_unused(Room& room) {

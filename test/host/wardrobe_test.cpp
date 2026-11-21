@@ -6,8 +6,9 @@
 #include <vector>
 
 #include "core/resp.hpp"
-#include "hotel/composers.hpp"
+#include "hotel/inventory/composers.hpp"
 #include "hotel/inventory/wardrobe.hpp"
+#include "hotel/protocol/composer.hpp"
 #include "hotel/users/clothing.hpp"
 
 using core::resp::Reply;

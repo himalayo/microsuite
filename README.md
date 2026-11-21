@@ -118,16 +118,16 @@ as an ordinary Linux server on uWebSockets. Both serve the same endpoints and pa
 | `components/hotel_core/platform/` | the platform interface |
 | `components/hotel_core/api/` | `http.*` the REST API and test page as plain request and response, `json_ws.*` `/ws` |
 | `components/hotel_core/core/` | sessions and tokens, connection tables, table sizes (`config.hpp`), the Redis client (`redis.*`, `resp.hpp`) |
-| `components/hotel_core/hotel/` | the `/hotel` protocol: `hotel.cpp` connections, login and sending, `handlers.cpp` the incoming packets' dispatch, `composers.hpp` outgoing packets |
-| `hotel/protocol/` | `codec.hpp` reader and writer, `packets.hpp` every header ID, `connection.hpp` |
+| `components/hotel_core/hotel/` | the `/hotel` protocol: `hotel.cpp` connections, login and sending, `handlers.cpp` the incoming packets' dispatch; every feature folder has its own `composers.hpp` for its outgoing packets |
+| `hotel/protocol/` | `codec.hpp` reader and writer, `packets.hpp` every header ID, `composer.hpp` the outgoing packets' base, `connection.hpp` |
 | `hotel/common/` | text helpers, ranks and permissions |
 | `hotel/users/` | users and their changes, clothing, club, achievements, call-for-help topics |
 | `hotel/inventory/` | badges, effects, wardrobe, club periods |
 | `hotel/messenger/` | the friend graph and the friend list's packets |
 | `hotel/navigator/` | the navigator: its per-user state, searches, creating and deleting rooms |
-| `hotel/rooms/` | the room store, models, entering and leaving, walking, chat and expressions, the room composers |
+| `hotel/rooms/` | the room store, models, entering and leaving, pathfinding and walking, the 500 ms room tick (`cycle.*`), chat, expressions |
 | `components/hotel_core/rcon/` | the RCON commands |
-| `main/main.cpp` | ESP32: Wi-Fi, server start-up, the once-a-second housekeeping timer |
+| `main/main.cpp` | ESP32: Wi-Fi, server start-up, the once-a-second housekeeping timer and the room tick's timer |
 | `main/esp/` | ESP32: the platform (`platform_esp.cpp`), the endpoints on esp_http_server (`endpoints.cpp`), RCON on the serial port, the LED |
 | `linux/` | Linux: the platform (`platform_linux.cpp`), the endpoints on uWebSockets (`main.cpp`), RCON on stdin and TCP (`rcon.cpp`) |
 

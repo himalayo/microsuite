@@ -25,7 +25,7 @@
 #include "esp_netif.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
-#include "hotel/rooms/walking.hpp"
+#include "hotel/rooms/cycle.hpp"
 #include "nvs_flash.h"
 #include "secrets.h"  // WIFI_SSID, WIFI_PASSWORD, API_USERNAME, API_PASSWORD, REDIS_* (scripts/setup_secrets.py)
 

@@ -1,8 +1,9 @@
 #include "hotel/users/achievements.hpp"
 
 #include "core/redis.hpp"
-#include "hotel/composers.hpp"
 #include "hotel/hotel.hpp"
+#include "hotel/inventory/composers.hpp"
+#include "hotel/users/composers.hpp"
 #include "hotel/users/users.hpp"
 #include "platform/platform.hpp"
 

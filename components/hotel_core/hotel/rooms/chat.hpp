@@ -1,0 +1,30 @@
+// Room chat, as Arcturus's Room.talk: talk is heard within the room's chat distance (by the owner from anywhere), a shout by
+// everyone, a whisper by its target and staff with acc_see_whispers. A ranked user's chat goes out between two RoomUserNameChanged,
+// the first with the rank's prefix. More than 5 messages lately (the room's chat protection, 2 by default) mutes for 30 seconds,
+// longer each time; one message is forgotten a second. Typing shows to everyone.
+// Not yet: chat commands, the word filter, ignoring users, muted rooms, tents, wired.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+#include "hotel/hotel.hpp"
+#include "hotel/protocol/codec.hpp"
+#include "hotel/users/users.hpp"
+
+namespace hotel {
+
+constexpr size_t CHAT_MAX_LENGTH = 100;  // hotel.chat.max.length
+constexpr int32_t FLOOD_MUTE_S = 30;     // hotel.flood.mute.time
+
+// [str message][int32 bubble], the bubble optional (Arcturus falls back to the normal one).
+bool on_talk(Connection& c, Reader& r);
+bool on_shout(Connection& c, Reader& r);
+// [str "name message"][int32 bubble]
+bool on_whisper(Connection& c, Reader& r);
+bool on_typing(Connection& c, bool typing);
+
+// Every other room tick: one message of the user's flood count forgotten.
+void forget_chat(User& user);
+
+}  // namespace hotel

@@ -9,7 +9,7 @@
 #include "core/clock.hpp"
 #include "core/redis.hpp"
 #include "hotel/common/text.hpp"
-#include "hotel/composers.hpp"
+#include "hotel/messenger/composers.hpp"
 #include "hotel/messenger/friend_graph.hpp"
 #include "hotel/users/achievements.hpp"
 #include "platform/platform.hpp"

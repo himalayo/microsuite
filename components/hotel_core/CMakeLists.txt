@@ -7,7 +7,8 @@ set(HOTEL_CORE_SOURCES
     hotel/inventory/effects.cpp
     hotel/messenger/friend_graph.cpp hotel/messenger/friends.cpp
     hotel/navigator/navigator.cpp
-    hotel/rooms/actions.cpp hotel/rooms/entry.cpp hotel/rooms/models.cpp hotel/rooms/rooms.cpp hotel/rooms/walking.cpp
+    hotel/rooms/chat.cpp hotel/rooms/cycle.cpp hotel/rooms/entry.cpp hotel/rooms/expressions.cpp hotel/rooms/models.cpp
+    hotel/rooms/pathfinding.cpp hotel/rooms/rooms.cpp hotel/rooms/walking.cpp
     hotel/users/achievements.cpp hotel/users/clothing.cpp hotel/users/club.cpp hotel/users/user_events.cpp hotel/users/users.cpp
     rcon/commands.cpp)
 

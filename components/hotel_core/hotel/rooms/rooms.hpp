@@ -47,7 +47,7 @@ struct RoomUnit {
     bool moving = false;         // the "mv" status: stepping from prev to x, y, z
     bool leaving_by_door = false;  // stepped onto the door: out of the room on the next tick, as Arcturus's RoomUnitKick
 
-    // ---- expressions (hotel/rooms/actions.hpp) ----
+    // ---- expressions (hotel/rooms/expressions.hpp) ----
     int32_t dance = 0;             // Arcturus's DanceType: 0 none, 1 to 4 the dances (5 is accepted too)
     std::optional<int32_t> sign;   // the "sign" status, shown on the next tick and then dropped
     bool sitting = false;          // the "sit 0.5" status, until the next step

@@ -1,7 +1,7 @@
 #include "hotel/inventory/effects.hpp"
 
-#include "hotel/composers.hpp"
 #include "hotel/hotel.hpp"
+#include "hotel/inventory/composers.hpp"
 #include "hotel/users/users.hpp"
 
 namespace hotel::inventory {

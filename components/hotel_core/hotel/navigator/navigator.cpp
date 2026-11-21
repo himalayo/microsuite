@@ -6,7 +6,7 @@
 #include "core/clock.hpp"
 #include "core/redis.hpp"
 #include "hotel/common/text.hpp"
-#include "hotel/composers.hpp"
+#include "hotel/navigator/composers.hpp"
 #include "hotel/rooms/entry.hpp"
 #include "hotel/rooms/rooms.hpp"
 #include "hotel/users/users.hpp"
