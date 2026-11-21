@@ -12,6 +12,7 @@
 #include "hotel/friends.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/messenger.hpp"
+#include "hotel/navigation.hpp"
 #include "hotel/packets.hpp"
 #include "hotel/users.hpp"
 
@@ -126,6 +127,32 @@ bool handle_packet(Connection& c, uint16_t header, Reader& r) {
         case packets::in::REQUEST_USER_CLUB:
             if (!c.authed) return true;
             return send_user_club(c, *c.user, UserClubComposer::RESPONSE_NORMAL, core::now_us() / core::US_PER_S);
+        case packets::in::REQUEST_NAVIGATOR_INIT:
+            return on_navigator_init(c);
+        case packets::in::NAVIGATOR_SETTINGS_SAVE:
+            return on_navigator_settings_save(c, r);
+        case packets::in::NAVIGATOR_LIST_COLLAPSE:
+            return on_navigator_list_collapse(c, r, true);
+        case packets::in::NAVIGATOR_LIST_OPEN:
+            return on_navigator_list_collapse(c, r, false);
+        case packets::in::NAVIGATOR_LIST_MODE:
+            return on_navigator_list_mode(c, r);
+        case packets::in::NAVIGATOR_SAVED_SEARCH_ADD:
+            return on_saved_search_add(c, r);
+        case packets::in::NAVIGATOR_SAVED_SEARCH_DELETE:
+            return on_saved_search_delete(c, r);
+        case packets::in::GET_USER_FLAT_CATS:
+            return on_room_categories(c);
+        case packets::in::GET_USER_EVENT_CATS:
+            return on_event_categories(c);
+        case packets::in::NAVIGATOR_SEARCH:
+            return on_navigator_search(c, r);
+        case packets::in::CAN_CREATE_ROOM:
+            return on_can_create_room(c);
+        case packets::in::CREATE_ROOM:
+            return on_create_room(c, r);
+        case packets::in::DELETE_ROOM:
+            return on_delete_room(c, r);
         default:
             return true;  // unknown packets, and anything sent before login, are ignored
     }

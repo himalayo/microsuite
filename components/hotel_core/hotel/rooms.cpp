@@ -1,0 +1,45 @@
+#include "hotel/rooms.hpp"
+
+#include <algorithm>
+
+#include "hotel/users.hpp"
+
+namespace hotel {
+
+RoomStore g_rooms;
+
+Room* RoomStore::create(int32_t owner_id, std::string_view name, std::string_view description, std::string_view model,
+                        int32_t category, int32_t users_max, int32_t trade_mode) {
+    if (rooms_.size() >= core::MAX_ROOMS) return nullptr;
+    Room& r = *rooms_.emplace_back(std::make_unique<Room>());
+    r.id = next_id_++;
+    r.owner_id = owner_id;
+    r.name = name;
+    r.description = description;
+    r.model = model;
+    r.category = category;
+    r.users_max = users_max;
+    r.trade_mode = trade_mode;
+    return &r;
+}
+
+Room* RoomStore::find(int32_t id) {
+    const auto it = std::ranges::find_if(rooms_, [id](const std::unique_ptr<Room>& r) { return r->id == id; });
+    return it == rooms_.end() ? nullptr : it->get();
+}
+
+const Room* RoomStore::find(int32_t id) const { return const_cast<RoomStore*>(this)->find(id); }
+
+bool RoomStore::remove(int32_t id) {
+    return std::erase_if(rooms_, [id](const std::unique_ptr<Room>& r) { return r->id == id; }) > 0;
+}
+
+size_t RoomStore::owned_by(int32_t user_id) const {
+    return size_t(std::ranges::count(all(), user_id, &Room::owner_id));
+}
+
+int32_t max_rooms(const User& user, int64_t now_s) {
+    return user.inventory.club.active(now_s) ? MAXIMUM_ROOMS_HC : MAXIMUM_ROOMS_USER;
+}
+
+}  // namespace hotel

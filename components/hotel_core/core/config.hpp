@@ -14,10 +14,14 @@ constexpr int SESSION_TTL_MIN_S = 5;  // shortest lifetime a client may request
 #ifndef HOTEL_MAX_SESSIONS
 #define HOTEL_MAX_SESSIONS 8
 #endif
+#ifndef HOTEL_MAX_ROOMS
+#define HOTEL_MAX_ROOMS 32  // in the whole hotel: Arcturus lets each user have 50 (75 in Habbo Club), which the board has no RAM for
+#endif
 #ifndef HOTEL_MAX_SOCKETS
 #define HOTEL_MAX_SOCKETS 7  // the ESP32's httpd max_open_sockets, shared by every endpoint
 #endif
 constexpr size_t MAX_SESSIONS = HOTEL_MAX_SESSIONS;
+constexpr size_t MAX_ROOMS = HOTEL_MAX_ROOMS;
 constexpr size_t MAX_SOCKETS = HOTEL_MAX_SOCKETS;  // the most WebSockets open at once on each endpoint
 constexpr int64_t AUTH_TIMEOUT_US = 5 * US_PER_S;  // a new WebSocket must authenticate within this
 

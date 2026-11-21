@@ -21,6 +21,19 @@ constexpr uint16_t CHANGE_RELATION = 3768;
 constexpr uint16_t SEARCH_USER = 1210;
 constexpr uint16_t FRIEND_PRIVATE_MESSAGE = 3567;
 constexpr uint16_t REQUEST_USER_CLUB = 3166;
+constexpr uint16_t REQUEST_NAVIGATOR_INIT = 2110;
+constexpr uint16_t NAVIGATOR_SETTINGS_SAVE = 3159;
+constexpr uint16_t NAVIGATOR_LIST_COLLAPSE = 1834;
+constexpr uint16_t NAVIGATOR_LIST_OPEN = 637;
+constexpr uint16_t NAVIGATOR_LIST_MODE = 1202;
+constexpr uint16_t NAVIGATOR_SAVED_SEARCH_ADD = 2226;
+constexpr uint16_t NAVIGATOR_SAVED_SEARCH_DELETE = 1954;
+constexpr uint16_t GET_USER_FLAT_CATS = 3027;
+constexpr uint16_t GET_USER_EVENT_CATS = 1782;
+constexpr uint16_t NAVIGATOR_SEARCH = 249;
+constexpr uint16_t CAN_CREATE_ROOM = 2128;
+constexpr uint16_t CREATE_ROOM = 2752;
+constexpr uint16_t DELETE_ROOM = 532;
 }
 
 // server -> client
@@ -63,6 +76,15 @@ constexpr uint16_t FRIEND_REQUEST_ERROR = 892;
 constexpr uint16_t NEW_FRIEND_REQUEST = 2219;
 constexpr uint16_t USER_SEARCH_RESULT = 973;
 constexpr uint16_t FRIEND_CHAT_MESSAGE = 1587;
+constexpr uint16_t NEW_NAVIGATOR_META_DATA = 3052;
+constexpr uint16_t NEW_NAVIGATOR_SETTINGS = 518;
+constexpr uint16_t NEW_NAVIGATOR_LIFTED_ROOMS = 3104;
+constexpr uint16_t NEW_NAVIGATOR_COLLAPSED_CATEGORIES = 1543;
+constexpr uint16_t NEW_NAVIGATOR_EVENT_CATEGORIES = 3244;
+constexpr uint16_t ROOM_CATEGORIES = 1562;
+constexpr uint16_t NEW_NAVIGATOR_SEARCH_RESULTS = 2690;
+constexpr uint16_t CAN_CREATE_ROOM = 378;
+constexpr uint16_t ROOM_CREATED = 1304;
 }  // namespace out
 
 }  // namespace hotel::packets

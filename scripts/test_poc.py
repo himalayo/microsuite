@@ -158,6 +158,21 @@ PKT_REMOVE_FRIENDS = 1689
 PKT_SEARCH_USER = 1210
 PKT_USER_SEARCH_RESULT = 973
 PKT_UPDATE_FRIEND = 2800
+PKT_NAVIGATOR_INIT = 2110
+PKT_NAVIGATOR_INIT_REPLIES = [518, 3052, 3104, 1543, 3984, 3244]  # settings, views, lifted, collapsed, saved searches, event cats
+PKT_GET_USER_FLAT_CATS = 3027
+PKT_ROOM_CATEGORIES = 1562
+# base_database.sql's navigator_flatcats, as scripts/load_navigator.py loads it: 9, of which 8 for members (official needs rank 7)
+MEMBER_ROOM_CATEGORIES = 8
+OFFICIAL_ROOM_CATEGORY = 8  # min_rank 7: a member may not create a room in it
+PKT_NAVIGATOR_SEARCH = 249
+PKT_NAVIGATOR_SEARCH_RESULTS = 2690
+PKT_CAN_CREATE_ROOM = 2128
+PKT_CAN_CREATE_ROOM_REPLY = 378
+PKT_CREATE_ROOM = 2752
+PKT_ROOM_CREATED = 1304
+PKT_DELETE_ROOM = 532
+MAXIMUM_ROOMS_USER = 50  # Arcturus's hotel.users.max.rooms
 PKT_USER_CREDITS = 3475
 PKT_USER_CURRENCY = 2018
 SEASONAL_TYPES = [0, 1, 2, 3, 4, 5, 101, 102, 103, 104, 105]  # Arcturus's default seasonal.types
@@ -186,6 +201,47 @@ def pstr(s):
 
 def header_of(f):
     return struct.unpack(">H", f[1][4:6])[0] if f is not None and f[0] == 2 and len(f[1]) >= 6 else None
+
+
+def search_results(f):
+    """(view, query, [(code, [(room id, name, owner name)])]) from a NewNavigatorSearchResults, read as Nitro does; None if not one."""
+    if header_of(f) != PKT_NAVIGATOR_SEARCH_RESULTS:
+        return None
+    b, pos = f[1], 6
+
+    def i32():
+        nonlocal pos
+        pos += 4
+        return struct.unpack(">i", b[pos - 4:pos])[0]
+
+    def text():
+        nonlocal pos
+        n = struct.unpack(">H", b[pos:pos + 2])[0]
+        pos += 2 + n
+        return b[pos - n:pos].decode()
+
+    try:
+        view, query, lists = text(), text(), []
+        for _ in range(i32()):
+            code = text()
+            text(), i32()  # query, action
+            pos += 1  # collapsed
+            i32()  # mode
+            rooms = []
+            for _ in range(i32()):
+                rid, name, _owner_id, owner = i32(), text(), i32(), text()
+                i32(), i32(), i32(), text(), i32(), i32(), i32(), i32()  # state, users, max, description, 0, score, 0, category
+                [text() for _ in range(i32())]
+                i32()  # flags
+                rooms.append((rid, name, owner))
+            lists.append((code, rooms))
+        return (view, query, lists) if pos == len(b) else None
+    except (struct.error, UnicodeDecodeError):
+        return None
+
+
+def create_room_body(name, model="model_a", category=1, description="Made by test_poc", users_max=25, trade=0):
+    return pstr(name) + pstr(description) + pstr(model) + struct.pack(">iii", category, users_max, trade)
 
 
 def tail_bodies():
@@ -741,6 +797,53 @@ body = f[1][6:] if header_of(f) == PKT_USER_SEARCH_RESULT else b""
 own = struct.pack(">H", len(USER.encode())) + USER.encode()
 check("SearchUser for one's own name, spaced and upper case: no friends, oneself among the others",
       body[:4] == struct.pack(">i", 0) and own in body, f)
+h.frame(2, packet(PKT_NAVIGATOR_INIT))
+got = [header_of(h.raw()) for _ in PKT_NAVIGATOR_INIT_REPLIES]
+check("NewNavigatorInit gets settings, views, lifted rooms, collapsed lists, saved searches and event categories",
+      got == PKT_NAVIGATOR_INIT_REPLIES, got)
+h.frame(2, packet(PKT_GET_USER_FLAT_CATS))
+f = h.raw()
+count = struct.unpack(">i", f[1][6:10])[0] if header_of(f) == PKT_ROOM_CATEGORIES and len(f[1]) >= 10 else None
+check(f"GetUserFlatCats gets RoomCategories from Redis: the {MEMBER_ROOM_CATEGORIES} a member may see", count == MEMBER_ROOM_CATEGORIES,
+      (count, f))
+h.frame(2, packet(PKT_CAN_CREATE_ROOM))
+f = h.raw()
+owned = struct.unpack(">ii", f[1][6:14]) if header_of(f) == PKT_CAN_CREATE_ROOM_REPLY and len(f[1]) == 14 else None
+check(f"RequestCanCreateRoom gets CanCreateRoom: may create, at most {MAXIMUM_ROOMS_USER}", owned == (0, MAXIMUM_ROOMS_USER), f)
+room_name = "poc " + os.urandom(4).hex()
+# Each wrong one is dropped without an answer, as Arcturus does, so CanCreateRoom is the next packet after them.
+for why, body in [("a model that does not exist", create_room_body(room_name, model="model_nope")),
+                  ("a category above the user's rank", create_room_body(room_name, category=OFFICIAL_ROOM_CATEGORY)),
+                  ("a category that does not exist", create_room_body(room_name, category=99999)),
+                  ("a name under 3 characters, trimmed", create_room_body("  ab  ")),
+                  ("over 250 users", create_room_body(room_name, users_max=251))]:
+    h.frame(2, packet(PKT_CREATE_ROOM, body))
+    h.frame(2, packet(PKT_CAN_CREATE_ROOM))
+    f = h.raw()
+    check(f"RequestCreateRoom with {why} creates nothing", header_of(f) == PKT_CAN_CREATE_ROOM_REPLY, f)
+h.frame(2, packet(PKT_CREATE_ROOM, create_room_body(room_name)))
+f = h.raw()
+room_id = struct.unpack(">i", f[1][6:10])[0] if header_of(f) == PKT_ROOM_CREATED and len(f[1]) >= 10 else None
+check("RequestCreateRoom with a model and category from Redis gets RoomCreated with its id and name",
+      room_id is not None and f[1][10:] == pstr(room_name), f)
+h.frame(2, packet(PKT_NAVIGATOR_SEARCH, pstr("myworld_view") + pstr("")))
+res = search_results(h.raw())
+check("NavigatorSearch myworld_view lists it in my rooms",
+      res is not None and res[0] == "myworld_view" and res[2][:1] and res[2][0][0] == "my"
+      and (room_id, room_name, USER) in res[2][0][1], res)
+h.frame(2, packet(PKT_NAVIGATOR_SEARCH, pstr("hotel_view") + pstr("roomname:" + room_name.upper())))
+res = search_results(h.raw())
+check("  and a roomname: search finds it, in one query list",
+      res is not None and [code for code, _ in res[2]] == ["query"] and res[2][0][1] == [(room_id, room_name, USER)], res)
+h.frame(2, packet(PKT_NAVIGATOR_SEARCH, pstr("hotel_view") + pstr("")))
+res = search_results(h.raw())
+check("NavigatorSearch hotel_view: popular, then its category with \"more\"",
+      res is not None and [code for code, _ in res[2]][:1] == ["popular"]
+      and any((room_id, room_name, USER) in rooms for _, rooms in res[2][1:]), res)
+h.frame(2, packet(PKT_DELETE_ROOM, struct.pack(">i", room_id or 0)))
+h.frame(2, packet(PKT_NAVIGATOR_SEARCH, pstr("hotel_view") + pstr("roomname:" + room_name)))
+res = search_results(h.raw())
+check("RequestDeleteRoom deletes it: the search finds nothing", res is not None and res[2] == [("query", [])], res)
 h.frame(2, packet(PKT_USER_DATA_REQUEST))
 f = h.raw()
 ud = user_data(f)

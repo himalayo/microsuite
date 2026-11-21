@@ -1,7 +1,6 @@
 #include "hotel/friends.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -12,12 +11,16 @@
 #include "hotel/achievements.hpp"
 #include "hotel/composers.hpp"
 #include "hotel/messenger.hpp"
+#include "hotel/text.hpp"
 #include "platform/platform.hpp"
 
 namespace hotel {
 
 namespace {
 const char* TAG = "friends";
+using text::icontains;
+using text::iequals;
+using text::lower;
 constexpr std::string_view FRIEND_LIST_SIZE = "FriendListSize";
 
 constexpr int64_t PRIVATE_MESSAGE_INTERVAL_US = 750 * 1000;
@@ -29,26 +32,12 @@ void tell(const User& to, const User& about, UpdateFriendComposer::Action action
     if (Connection* c = connection_of(to)) send(*c, UpdateFriendComposer{about, g_friends.relation(to.id, about.id), action});
 }
 
-char lower(char ch) { return char(std::tolower(static_cast<unsigned char>(ch))); }
-bool iequals(std::string_view a, std::string_view b) {
-    return std::ranges::equal(a, b, [](char x, char y) { return lower(x) == lower(y); });
-}
-bool icontains(std::string_view s, std::string_view part) {
-    return !std::ranges::search(s, part, [](char x, char y) { return lower(x) == lower(y); }).empty();
-}
 
 // The user with this name, in any case (as MySQL's usual collation compares Arcturus's usernames), or nullptr.
 User* find_by_name(std::string_view name) {
     for (User& u : g_users)
         if (u.id > 0 && iequals(u.username(), name)) return &u;
     return nullptr;
-}
-
-// s cut to at most n bytes without splitting a UTF-8 character.
-std::string_view cut_utf8(std::string_view s, size_t n) {
-    if (s.size() <= n) return s;
-    while (n > 0 && (static_cast<unsigned char>(s[n]) & 0xC0) == 0x80) n--;
-    return s.substr(0, n);
 }
 
 // Arcturus's UserSearchResultComposer order: shorter names first, then by name in any case.
@@ -126,7 +115,7 @@ bool on_search_user(Connection& c, Reader& r) {
         if (icontains(f.user().username(), term)) friends.push_back(&f.user());
     std::vector<const User*> matches;  // LIKE 'term%', by name, at most 50, as Arcturus's searchUsers
     for (const User& u : g_users)
-        if (u.id > 0 && u.username().size() >= term.size() && iequals(std::string_view{u.username()}.substr(0, term.size()), term))
+        if (u.id > 0 && text::istarts_with(u.username(), term))
             matches.push_back(&u);
     std::ranges::sort(matches, [](const User* a, const User* b) { return a->username() < b->username(); });
     if (matches.size() > SEARCH_MAX_RESULTS) matches.resize(SEARCH_MAX_RESULTS);
@@ -148,7 +137,7 @@ bool on_friend_private_message(Connection& c, Reader& r) {
     me.last_private_message_us = now_us;
     if (!g_friends.are_friends(me.id, id)) return true;
     const User* to = g_users.find_by_id(id);
-    if (Connection* tc = to ? connection_of(*to) : nullptr) send(*tc, FriendChatMessageComposer{me.id, cut_utf8(message, PRIVATE_MESSAGE_MAX_BYTES)});
+    if (Connection* tc = to ? connection_of(*to) : nullptr) send(*tc, FriendChatMessageComposer{me.id, text::cut_bytes(message, PRIVATE_MESSAGE_MAX_BYTES)});
     return true;
 }
 

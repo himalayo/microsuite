@@ -31,7 +31,7 @@ public:
     std::string_view str() {  // [int16 length][utf8]; points into the packet, no copy
         const auto n = uint16_t(i16());
         if (!need(n)) return {};
-        std::string_view s(reinterpret_cast<const char*>(&buf_[pos_]), n);
+        std::string_view s(reinterpret_cast<const char*>(buf_.data() + pos_), n);  // data(): pos_ may be the end when n is 0
         pos_ += n;
         return s;
     }
