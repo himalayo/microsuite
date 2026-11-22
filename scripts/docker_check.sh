@@ -2,12 +2,13 @@
 # Runs the whole test suite but the board's own run of test_poc.py, in containers, so it does not depend on what this machine has
 # installed, and CI runs it the same way:
 #
-#   scripts/docker_check.sh [host|linux|e2e|fuzz|firmware|all]   default all, in that order
+#   scripts/docker_check.sh [host|linux|e2e|tsan|fuzz|firmware|all]   default all, in that order
 #
 #   host      scripts/host_test.sh: the unit tests, and the fuzz targets replayed on their seeds and saved crashes
 #   linux     builds the Linux server, starts it (no Redis, nothing saved) and asks /api/health
 #   e2e       scripts/test_poc.py, RCON included, against the Linux server on a Redis of its own loaded with test/fixtures/catalog.sql;
 #             twice, with a restart between, so the second run is on the hotel the first one saved
+#   tsan      test_poc.py again, against the server built with ThreadSanitizer: any race reported fails the check
 #   fuzz      scripts/fuzz.sh on every target, FUZZ_SECONDS in all (default 60), split evenly between them; building them is extra
 #   firmware  scripts/build.sh: the board's firmware, with ESP-IDF's image
 #
@@ -18,7 +19,10 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 WHAT=${1:-all}
-case "$WHAT" in host | linux | e2e | fuzz | firmware | all) ;; *) echo "usage: $0 [host|linux|e2e|fuzz|firmware|all]" >&2; exit 2 ;; esac
+case "$WHAT" in
+    host | linux | e2e | tsan | fuzz | firmware | all) ;;
+    *) echo "usage: $0 [host|linux|e2e|tsan|fuzz|firmware|all]" >&2; exit 2 ;;
+esac
 run() { [ "$WHAT" = all ] || [ "$WHAT" = "$1" ]; }
 
 mkdir -p "$ROOT/build-docker"
@@ -37,7 +41,7 @@ with os.fdopen(fd, "w") as f:
 EOF
 
 steps=()
-for s in host linux e2e fuzz; do if run "$s"; then steps+=("$s"); fi; done
+for s in host linux e2e tsan fuzz; do if run "$s"; then steps+=("$s"); fi; done
 if [ ${#steps[@]} -gt 0 ]; then
     docker build -q -t hotel-ci -f "$ROOT/docker/ci.Dockerfile" "$ROOT/docker" >/dev/null
     TTY=()

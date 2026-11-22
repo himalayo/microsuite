@@ -8,6 +8,13 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)  # for scripts/lsp_setup.sh
 if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE RelWithDebInfo)
 endif()
+# -DHOTEL_SANITIZE=thread (or address, undefined...) builds everything below with that sanitizer, uSockets included, so a race
+# between the network threads and the game thread is seen wherever it is (scripts/ci_steps.sh tsan).
+set(HOTEL_SANITIZE "" CACHE STRING "a -fsanitize= value for the whole build, or empty")
+if(HOTEL_SANITIZE)
+    add_compile_options(-fsanitize=${HOTEL_SANITIZE} -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=${HOTEL_SANITIZE})
+endif()
 
 find_package(OpenSSL REQUIRED)  # SHA-256 and random bytes only: the server itself is plain HTTP and ws, as on the board
 find_package(Threads REQUIRED)

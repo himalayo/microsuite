@@ -2,11 +2,17 @@
 # Builds the Linux server (linux/) and runs it with the accounts and Redis settings from main/secrets.h, the same ones the board uses.
 #   scripts/linux.sh [PORT [RCON_PORT]]      defaults 8080 and 2323; RCON listens on 127.0.0.1 only
 # The secrets go to the server as environment variables, which other users cannot read, rather than as arguments, which they can.
+# HOTEL_SERVER_BIN runs that binary instead of building and running build-linux's: a sanitizer build, say, as
+#   HOTEL_SERVER_BIN=build-docker/linux-tsan/hotel_server bench/run.sh --only hotel 200
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-cmake -S "$ROOT/linux" -B "$ROOT/build-linux" -G Ninja >/dev/null
-cmake --build "$ROOT/build-linux" | grep -vE "^\[[0-9]+/[0-9]+\] (Building|Linking)" || true
-[ -x "$ROOT/build-linux/hotel_server" ] || exit 1
+BIN=${HOTEL_SERVER_BIN:-}
+if [ -z "$BIN" ]; then
+    cmake -S "$ROOT/linux" -B "$ROOT/build-linux" -G Ninja >/dev/null
+    cmake --build "$ROOT/build-linux" | grep -vE "^\[[0-9]+/[0-9]+\] (Building|Linking)" || true
+    BIN=$ROOT/build-linux/hotel_server
+fi
+[ -x "$BIN" ] || { echo "$BIN: no such server" >&2; exit 1; }
 
 eval "$(cd "$ROOT/scripts" && python3 -c '
 import shlex, hotel_secrets
@@ -18,4 +24,4 @@ for k, v in pairs.items():
     print(f"export {k}={shlex.quote(str(v))}")
 ')"
 export HOTEL_PORT=${1:-8080} HOTEL_RCON_PORT=${2:-2323}
-exec "$ROOT/build-linux/hotel_server"
+exec "$BIN"

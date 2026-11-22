@@ -2,7 +2,7 @@
 # The checks scripts/docker_check.sh runs inside its container (docker/ci.Dockerfile), with the repo at /src. Not for running by
 # hand: it starts its own Redis and servers on fixed ports, and expects the environment docker_check.sh sets.
 #
-#   scripts/ci_steps.sh host|linux|e2e|fuzz|all
+#   scripts/ci_steps.sh host|linux|e2e|tsan|fuzz|all
 set -euo pipefail
 WHAT=$1
 : "${HOTEL_SECRETS_FILE:?} ${LINUX_BUILD:?} ${FUZZ_SECONDS:?}"
@@ -12,18 +12,41 @@ secret() { python3 -c "import sys; sys.path.insert(0, 'scripts'); import hotel_s
 PORT=18080
 RCON_PORT=12390
 
+# build_server [DIR [cmake options]]: the Linux server, in LINUX_BUILD by default. SERVER_BIN is the binary built.
 build_server() {
-    cmake -S linux -B "$LINUX_BUILD" -G Ninja >/dev/null
+    local dir=${1:-$LINUX_BUILD}
+    shift || true
+    cmake -S linux -B "$dir" -G Ninja "$@" >/dev/null
     # pipefail: a failed build fails here, rather than testing the last binary that built. grep finding nothing is fine.
-    cmake --build "$LINUX_BUILD" | { grep -vE "^\[[0-9]+/[0-9]+\] (Building|Linking)" || true; }
+    cmake --build "$dir" | { grep -vE "^\[[0-9]+/[0-9]+\] (Building|Linking)" || true; }
+    SERVER_BIN=$dir/hotel_server
 }
+
+# A Redis in this container only, on localhost, kept in memory, loaded with the catalog fixture: each run starts from nothing.
+start_redis() {
+    export REDISCLI_AUTH
+    REDISCLI_AUTH=$(secret REDIS_PASSWORD)  # redis-cli's password, off its command line
+    redis-server --port "$(secret REDIS_PORT)" --bind 127.0.0.1 --requirepass "$REDISCLI_AUTH" --save "" \
+        --appendonly no --dir /tmp --daemonize yes --logfile /tmp/redis.log
+    for _ in $(seq 50); do
+        if redis-cli -p "$(secret REDIS_PORT)" ping 2>/dev/null | grep -q PONG; then break; fi
+        sleep 0.1
+    done
+    for loader in achievements clothing navigator room_models; do python3 "scripts/load_$loader.py" test/fixtures/catalog.sql; done
+    REDIS_ENV=(REDIS_HOST=127.0.0.1 REDIS_PORT="$(secret REDIS_PORT)" REDIS_PASSWORD="$REDISCLI_AUTH" HOTEL_RCON_PORT=$RCON_PORT)
+}
+
+stop_redis() { redis-cli -p "$(secret REDIS_PORT)" shutdown nosave >/dev/null 2>&1 || true; }
 
 # Starts the server in the background, with what it is given in the environment, and waits until it is ready. SERVER is its pid.
 start_server() {
     local log=$1
     shift
+    # Emptied here: the server's own redirection empties it only once it has started, and a READY left from the last run would
+    # end the wait below before this server listens.
+    : >"$log"
     env HOTEL_API_USERNAME="$(secret API_USERNAME)" HOTEL_API_PASSWORD="$(secret API_PASSWORD)" HOTEL_PORT=$PORT HOTEL_THREADS=2 \
-        "$@" "$LINUX_BUILD/hotel_server" >"$log" 2>&1 &
+        "$@" "$SERVER_BIN" >"$log" 2>&1 &
     SERVER=$!
     for _ in $(seq 300); do
         if grep -qs "READY" "$log"; then return 0; fi
@@ -61,24 +84,37 @@ fi
 if run e2e; then
     echo "==== end to end: test_poc.py against the Linux server, on a Redis loaded with test/fixtures/catalog.sql"
     build_server
-    # Redis in this container only, on localhost, kept in memory: each run starts from nothing.
-    redis-server --port "$(secret REDIS_PORT)" --bind 127.0.0.1 --requirepass "$(secret REDIS_PASSWORD)" --save "" \
-        --appendonly no --dir /tmp --daemonize yes --logfile /tmp/redis.log
-    export REDISCLI_AUTH=$(secret REDIS_PASSWORD)  # redis-cli's password, off its command line
-    for _ in $(seq 50); do
-        if redis-cli -p "$(secret REDIS_PORT)" ping 2>/dev/null | grep -q PONG; then break; fi
-        sleep 0.1
-    done
-    for loader in achievements clothing navigator room_models; do python3 "scripts/load_$loader.py" test/fixtures/catalog.sql; done
-    redis=(REDIS_HOST=127.0.0.1 REDIS_PORT="$(secret REDIS_PORT)" REDIS_PASSWORD="$(secret REDIS_PASSWORD)" HOTEL_RCON_PORT=$RCON_PORT)
+    start_redis
     # Twice, with a restart between: the second run is on the hotel the first one saved, loaded back.
     for pass in 1 2; do
-        start_server "$LINUX_BUILD/e2e$pass.log" "${redis[@]}"
+        start_server "$LINUX_BUILD/e2e$pass.log" "${REDIS_ENV[@]}"
         grep -h "persist: loaded" "$LINUX_BUILD/e2e$pass.log" | sed 's/^.*persist: /run '"$pass"': /'
         python3 scripts/test_poc.py "127.0.0.1:$PORT" "tcp:127.0.0.1:$RCON_PORT" | { grep -E "FAIL|checks passed" || true; }
         stop_server
     done
-    redis-cli -p "$(secret REDIS_PORT)" shutdown nosave >/dev/null 2>&1 || true
+    stop_redis
+fi
+
+if run tsan; then
+    echo "==== ThreadSanitizer: test_poc.py against the Linux server built with -fsanitize=thread"
+    TSAN_BUILD=${LINUX_BUILD}-tsan
+    build_server "$TSAN_BUILD" -DHOTEL_SANITIZE=thread
+    start_redis
+    reports=$TSAN_BUILD/reports
+    rm -rf "$reports"
+    mkdir -p "$reports"
+    # Every race is reported, to a file per process, and the run carries on: the test still has to pass under TSan.
+    start_server "$TSAN_BUILD/tsan.log" "${REDIS_ENV[@]}" \
+        TSAN_OPTIONS="halt_on_error=0 second_deadlock_stack=1 log_path=$reports/tsan"
+    python3 scripts/test_poc.py "127.0.0.1:$PORT" "tcp:127.0.0.1:$RCON_PORT" | { grep -E "FAIL|checks passed" || true; }
+    stop_server
+    stop_redis
+    if grep -lqs "WARNING: ThreadSanitizer" "$reports"/*; then
+        grep -hE "^(WARNING|SUMMARY): ThreadSanitizer" "$reports"/* | sort | uniq -c
+        echo "ThreadSanitizer reports, in full: ${reports#/src/}/"
+        exit 1
+    fi
+    echo "no races reported"
 fi
 
 if run fuzz; then

@@ -180,16 +180,21 @@ and keep their corpus in `build-fuzz/`. A crash is saved in `test/fuzz/crashes/T
 `scripts/host_test.sh` replays it, with the seeds, on every run. `FUZZ_JOBS=N` runs N fuzzers per target, each allowed
 `FUZZ_RSS_MB` (1024), and fewer if together they would take more than half the free memory.
 
-`scripts/docker_check.sh [host|linux|e2e|fuzz|firmware|all]` runs the whole suite but the board's own test_poc run in containers,
+`scripts/docker_check.sh [host|linux|e2e|tsan|fuzz|firmware|all]` runs the whole suite but the board's own test_poc run in containers,
 so it does not depend on what this machine has installed (`docker/ci.Dockerfile`: Ubuntu 26.04, GCC 15, clang 21, Redis): the host
 tests; the Linux server, which must start and answer `/api/health`; `test_poc.py`, RCON included, against the Linux server on a
 Redis of its own loaded with `test/fixtures/catalog.sql` (four tables of clusterfuck's `base_database.sql`), twice with a restart
-between, so the second run is on the hotel the first one saved; `FUZZ_SECONDS` (60) of fuzzing in all, split between the targets;
+between, so the second run is on the hotel the first one saved; test_poc again against the server built with ThreadSanitizer
+(`-DHOTEL_SANITIZE=thread`), where any race reported fails; `FUZZ_SECONDS` (60) of fuzzing in all, split between the targets;
 and the firmware. It uses throwaway secrets, never `main/secrets.h` or this machine's Redis (`HOTEL_SECRETS_FILE`, which the scripts
 read instead when it is set), and builds in `build-docker/`, within `DOCKER_MEMORY` (4g), leaving `firmware/` as it was.
 
 `git config core.hooksPath scripts/hooks` turns on a pre-push hook that runs it on every commit pushed, checked out in
 `.git/ci-worktree` (so uncommitted changes do not count), and refuses the push when it fails; `git push --no-verify` skips it.
+
+Under load, the bench can run against that build too: `HOTEL_SERVER_BIN=build-docker/linux-tsan/hotel_server
+TSAN_OPTIONS="log_path=$PWD/build-docker/linux-tsan/bench-reports/tsan" bench/run.sh --only hotel 200`, then look for reports
+there. TSan makes the server several times slower, so a few hundred users, not thousands.
 
 For clangd (Emacs, VS Code, ...), run `scripts/lsp_setup.sh` once, and again after adding or moving a source file. It copies the
 ESP-IDF and toolchain headers out of docker and writes `compile_commands.json` and `.clangd`, which are not committed. It covers
