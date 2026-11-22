@@ -47,12 +47,21 @@ struct Parsed {
 
 const cJSON* item(const cJSON* o, const char* name) { return cJSON_GetObjectItemCaseSensitive(o, name); }
 
-int64_t number(const cJSON* o, const char* name, int64_t fallback) {
-    const cJSON* v = item(o, name);
-    return cJSON_IsNumber(v) ? int64_t(v->valuedouble) : fallback;
+// A number out of range (a hand-edited 1e30, say) is the nearest that fits: casting it would be undefined.
+int64_t clamped(double d, int64_t lo, int64_t hi) {
+    if (!(d > double(lo))) return lo;  // NaN too
+    if (!(d < double(hi))) return hi;  // double(INT64_MAX) is 2^63, itself out of range
+    return int64_t(d);
 }
 
-int32_t int32(const cJSON* o, const char* name, int32_t fallback) { return int32_t(number(o, name, fallback)); }
+int64_t number(const cJSON* o, const char* name, int64_t fallback, int64_t lo = INT64_MIN, int64_t hi = INT64_MAX) {
+    const cJSON* v = item(o, name);
+    return cJSON_IsNumber(v) ? clamped(v->valuedouble, lo, hi) : fallback;
+}
+
+int32_t int32(const cJSON* o, const char* name, int32_t fallback) { return int32_t(number(o, name, fallback, INT32_MIN, INT32_MAX)); }
+
+uint32_t uint32(const cJSON* o, const char* name, uint32_t fallback) { return uint32_t(number(o, name, fallback, 0, UINT32_MAX)); }
 
 std::string string(const cJSON* o, const char* name, std::string_view fallback = "") {
     const cJSON* v = item(o, name);
@@ -88,7 +97,8 @@ void each_pair(const cJSON* o, const char* name, Fn fn) {
     cJSON_ArrayForEach(p, a) {
         const cJSON* x = cJSON_GetArrayItem(p, 0);
         const cJSON* y = cJSON_GetArrayItem(p, 1);
-        if (cJSON_IsNumber(x) && cJSON_IsNumber(y)) fn(int32_t(x->valuedouble), int32_t(y->valuedouble));
+        if (cJSON_IsNumber(x) && cJSON_IsNumber(y))
+            fn(int32_t(clamped(x->valuedouble, INT32_MIN, INT32_MAX)), int32_t(clamped(y->valuedouble, INT32_MIN, INT32_MAX)));
     }
 }
 
@@ -166,21 +176,23 @@ bool fill_user(const cJSON* o, User& u) {
     u.set_credits(int32(o, "credits", u.credits()));
     u.set_pixels(int32(o, "pixels", u.pixels()));
     u.set_points(int32(o, "points", u.points()));
-    u.set_respect_points_received(uint32_t(number(o, "respect_received", u.respect_points_received())));
-    u.set_respect_points_given(uint32_t(number(o, "respect_given", u.respect_points_given())));
-    u.set_respect_points_to_give(uint32_t(number(o, "respect_to_give", u.respect_points_to_give())));
-    u.set_pet_respect_points_to_give(uint32_t(number(o, "pet_respect_to_give", u.pet_respect_points_to_give())));
+    u.set_respect_points_received(uint32(o, "respect_received", u.respect_points_received()));
+    u.set_respect_points_given(uint32(o, "respect_given", u.respect_points_given()));
+    u.set_respect_points_to_give(uint32(o, "respect_to_give", u.respect_points_to_give()));
+    u.set_pet_respect_points_to_give(uint32(o, "pet_respect_to_give", u.pet_respect_points_to_give()));
     u.set_allow_name_change(boolean(o, "allow_name_change", u.allow_name_change()));
     if (const Rank* rank = find_rank(int32(o, "rank", u.rank().id))) u.set_rank(*rank);
     u.set_achievement_score(int32(o, "achievement_score", u.achievement_score()));
     each_pair(o, "achievements", [&u](int32_t id, int32_t progress) { u.set_achievement_progress(id, progress); });
-    each_pair(o, "currencies", [&u](int32_t type, int32_t amount) { u.add_currency(type, amount - u.currency(type)); });
+    each_pair(o, "currencies", [&u](int32_t type, int32_t amount) { u.set_currency(type, amount); });
     if (const cJSON* badges = item(o, "badges"); cJSON_IsArray(badges)) {
         const cJSON* b = nullptr;
         cJSON_ArrayForEach(b, badges) {
             const int32_t id = int32(b, "id", 0);
             const std::string code = string(b, "code");
-            if (id > 0 && !code.empty() && !u.inventory.badges.find(code)) u.inventory.badges.restore({id, code, int32(b, "slot", 0)});
+            // Not the last id there is: a later badge's would be past it.
+            if (id > 0 && id < INT32_MAX && !code.empty() && !u.inventory.badges.find(code))
+                u.inventory.badges.restore({id, code, int32(b, "slot", 0)});
         }
     }
     return true;

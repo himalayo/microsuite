@@ -4,6 +4,8 @@
 # "// host_test: link hotel_core" also links all of hotel_core except the RCON commands. hotel_core is compiled once, in parallel,
 # and linked into each of those tests; every test is a program of its own, so each starts with a fresh hotel. cJSON, which
 # hotel/persist needs, is the copy the Linux build fetches (or CJSON_DIR): configuring that build fetches it, if it has not yet.
+# Then the fuzz targets in test/fuzz are built without libFuzzer (test/fuzz/replay_main.cpp) and run on their seeds and on every
+# crash scripts/fuzz.sh has saved, so what was once found and fixed stays fixed.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 CORE_DIR="$ROOT/components/hotel_core"
@@ -14,8 +16,9 @@ if [ ! -f "$CJSON_DIR/cJSON.c" ]; then
     echo "fetching cJSON: configuring build-linux" >&2
     cmake -S "$ROOT/linux" -B "$ROOT/build-linux" -G Ninja >/dev/null
 fi
-FLAGS=(-std=gnu++20 -Wall -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=all -I"$ROOT/test/host" -I"$CORE_DIR"
-       -I"$CJSON_DIR")
+# float-cast-overflow is in clang's undefined, not in GCC's.
+FLAGS=(-std=gnu++20 -Wall -Wextra -g -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all -I"$ROOT/test/host"
+       -I"$CORE_DIR" -I"$CJSON_DIR")
 export OUT
 export FLAGS_LINE="${FLAGS[*]}"
 
@@ -28,12 +31,14 @@ compile() {
 }
 export -f compile
 mkdir -p "$OUT/obj"
-{ ls "$CORE_DIR"/core/*.cpp; find "$CORE_DIR"/hotel -name "*.cpp"; echo "$ROOT/test/host/fake_platform.cpp"; } |
+{ ls "$CORE_DIR"/core/*.cpp "$CORE_DIR"/api/*.cpp; find "$CORE_DIR"/hotel -name "*.cpp"; echo "$ROOT/test/host/fake_platform.cpp"
+  echo "$ROOT/test/fuzz/replay_main.cpp"; } |
     xargs -P "$(nproc)" -I{} bash -c 'compile "$1" "$2"' _ {} "$ROOT"
 # The packet arena goes with the platform, which every test links: the platform is handed packets, and releases them.
 PLATFORM_OBJECTS="$OUT/obj/test_host_fake_platform.o $OUT/obj/components_hotel_core_core_packets.o"
 gcc -std=c99 -g -fsanitize=address,undefined -c "$CJSON_DIR/cJSON.c" -o "$OUT/obj/cjson.o"
-CORE_OBJECTS="$(ls "$OUT"/obj/components_*.o | grep -v core_packets.o | tr '\n' ' ') $OUT/obj/cjson.o"
+CORE_OBJECTS="$(ls "$OUT"/obj/components_*.o | grep -vE "core_packets.o|_api_" | tr '\n' ' ') $OUT/obj/cjson.o"
+API_OBJECTS=$(ls "$OUT"/obj/components_hotel_core_api_*.o | tr '\n' ' ')
 
 count=0
 for t in "$ROOT"/test/host/*_test.cpp; do
@@ -46,4 +51,14 @@ for t in "$ROOT"/test/host/*_test.cpp; do
     echo "== $name"
     "$OUT/$name"
 done
-echo "== all $count host tests built and passed"  # set -e: a test that fails to build or run stops the script before this line
+fuzz=0
+for t in "$ROOT"/test/fuzz/*_fuzz.cpp; do
+    name=$(basename "$t" .cpp)
+    fuzz=$((fuzz + 1))
+    # shellcheck disable=SC2086
+    g++ "${FLAGS[@]}" -I"$ROOT/test/fuzz" "$t" "$OUT/obj/test_fuzz_replay_main.o" $PLATFORM_OBJECTS $CORE_OBJECTS $API_OBJECTS -lcrypto \
+        -o "$OUT/$name"
+    echo "== $name"
+    "$OUT/$name" "$ROOT/test/fuzz/seeds/$name" "$ROOT/test/fuzz/crashes/$name"
+done
+echo "== all $count host tests built and passed, and $fuzz fuzz targets replayed"  # set -e: a failure stops the script before this

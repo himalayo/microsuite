@@ -131,13 +131,22 @@ struct User {
             if (c.type == type) return c.amount;
         return 0;
     }
-    // Adds amount (which may be negative) and returns the new balance.
+    // Adds amount (which may be negative) and returns the new balance, which stops at the int32 limits rather than wrap.
     int32_t add_currency(int32_t type, int32_t amount) {
         mark(changed::SAVED);
         for (Currency& c : currencies_)
-            if (c.type == type) return c.amount += amount;
+            if (c.type == type) return c.amount = int32_t(std::clamp<int64_t>(int64_t(c.amount) + amount, INT32_MIN, INT32_MAX));
         currencies_.push_back({type, amount});
         return amount;
+    }
+    void set_currency(int32_t type, int32_t amount) {
+        mark(changed::SAVED);
+        for (Currency& c : currencies_)
+            if (c.type == type) {
+                c.amount = amount;
+                return;
+            }
+        currencies_.push_back({type, amount});
     }
 
     core::Digest username_hash{};

@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""Writes the fuzz targets' seed inputs to test/fuzz/seeds/TARGET/: sessions a real client could have, in each target's input format
+(described at the top of its .cpp), so the fuzzer starts from logins, room entries, walks and chat rather than from nothing.
+Header ids are read from hotel/protocol/packets.hpp. Run it again after changing a format; scripts/host_test.sh replays the seeds."""
+import json
+import pathlib
+import re
+import struct
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+OUT = ROOT / "test" / "fuzz" / "seeds"
+
+src = (ROOT / "components/hotel_core/hotel/protocol/packets.hpp").read_text()
+block = src[src.index("namespace in"):]
+block = block[:block.index("}")]
+IN = {name: int(v) for name, v in re.findall(r"constexpr uint16_t (\w+) = (\d+);", block)}
+
+
+def s(text):  # a protocol string: int16 length, then the bytes
+    b = text.encode()
+    return struct.pack(">H", len(b)) + b
+
+
+def i32(*vs):
+    return b"".join(struct.pack(">i", v) for v in vs)
+
+
+# ---- hotel_fuzz: [op][int16 header][uint8 n][body]; op 0 is Alice's connection, 0x80 Bob's; 5 raw, 6 tick, 7 housekeeping ----
+def pkt(header, body=b"", bob=False):
+    assert len(body) < 256
+    return bytes([0x80 if bob else 0]) + struct.pack(">HB", IN[header], len(body)) + body
+
+
+TICK, HOUSEKEEPING = b"\x06", b"\x07"
+ALICE, BOB, ROOM = 1, 2, 1  # a fresh hotel's ids for the two users and Alice's room
+
+hotel = {
+    "room_walk_chat": b"".join([
+        pkt("GET_GUEST_ROOM", i32(ROOM, 0, 1)),
+        pkt("ROOM_ENTER", i32(ROOM) + s("")), pkt("FURNITURE_ALIASES"), pkt("ROOM_ENTRY_DATA"),
+        pkt("ROOM_ENTER", i32(ROOM) + s(""), bob=True), pkt("ROOM_ENTRY_DATA", bob=True),
+        pkt("WALK", i32(3, 3)), TICK, TICK, TICK, pkt("WALK", i32(6, 0), bob=True), TICK, TICK,
+        pkt("START_TYPING"), pkt("TALK", s("hello :)") + i32(0)), pkt("STOP_TYPING"),
+        pkt("SHOUT", s("HEY") + i32(1)), pkt("WHISPER", s("Bob psst") + i32(0)),
+        pkt("DANCE", i32(2)), pkt("ACTION", i32(1)), pkt("SIGN", i32(7)), pkt("SIT", i32(1)), pkt("LOOK_AT", i32(1, 1)),
+        TICK, pkt("HOTEL_VIEW"), TICK, HOUSEKEEPING,
+    ]),
+    "navigator": b"".join([
+        pkt("REQUEST_NAVIGATOR_INIT"), pkt("GET_USER_FLAT_CATS"), pkt("GET_USER_EVENT_CATS"),
+        pkt("NAVIGATOR_SEARCH", s("myworld_view") + s("")), pkt("NAVIGATOR_SEARCH", s("hotel_view") + s("owner:Alice")),
+        pkt("NAVIGATOR_SAVED_SEARCH_ADD", s("hotel_view") + s("fuzz")), pkt("NAVIGATOR_SAVED_SEARCH_DELETE", i32(1)),
+        pkt("NAVIGATOR_SETTINGS_SAVE", i32(10, 20, 300, 400) + b"\x00\x01"),
+        pkt("NAVIGATOR_LIST_COLLAPSE", s("official")), pkt("NAVIGATOR_LIST_OPEN", s("official")),
+        pkt("NAVIGATOR_LIST_MODE", s("official") + i32(1)),
+        pkt("CAN_CREATE_ROOM"), pkt("CREATE_ROOM", s("Second") + s("another") + s("fuzz_model") + i32(1, 10, 0)),
+        pkt("ROOM_ENTER", i32(2) + s("")), pkt("ROOM_ENTRY_DATA"), pkt("DELETE_ROOM", i32(2)), TICK,
+    ]),
+    "messenger": b"".join([
+        pkt("REQUEST_FRIENDS_INIT"), pkt("REQUEST_FRIEND", s("Bob")), pkt("FRIEND_REQUESTS", bob=True),
+        pkt("ACCEPT_FRIEND_REQUESTS", i32(1, ALICE), bob=True), pkt("FRIEND_PRIVATE_MESSAGE", i32(BOB) + s("hi Bob")),
+        pkt("CHANGE_RELATION", i32(BOB, 1)), pkt("SEARCH_USER", s("Bo")), HOUSEKEEPING,
+        pkt("REMOVE_FRIENDS", i32(1, BOB)), pkt("REQUEST_FRIEND", s("Alice"), bob=True),
+        pkt("DECLINE_FRIEND_REQUESTS", b"\x00" + i32(1, BOB)),
+    ]),
+    "user": b"".join([
+        pkt("USER_DATA_REQUEST"), pkt("REQUEST_CREDITS"), pkt("REQUEST_ACHIEVEMENTS"), pkt("REQUEST_USER_CLUB", s("habbo_club")),
+        HOUSEKEEPING, b"\x05\x06" + i32(2) + b"\x00\x00", b"\x05\x00",
+    ]),
+}
+
+
+# ---- api_fuzz: op % 5: 0 HTTP [method][path][auth][uint8 n][body][claimed], 1 open, 2 send [uint16 n][text], 3 close, 4 time ----
+def http(method, path, auth, body=b"", claimed_real=True):
+    return bytes([0, method, path, auth, len(body)]) + body + (b"\x01" if claimed_real else b"\x00\x10")
+
+
+def ws(kind, conn, text=b""):
+    op = kind + 5 * (conn - 1)
+    return bytes([op]) + (struct.pack(">H", len(text)) + text if kind == 2 else b"")
+
+
+GET, POST = 0, 1
+LOGIN, REGISTER, SESSION, LOGOUT, HEALTH, PAGE = range(6)
+NO_AUTH, BEARER = 0, 1
+
+
+def body(d):
+    return json.dumps(d).encode()
+
+
+api = {
+    "login_and_session": b"".join([
+        http(POST, LOGIN, NO_AUTH, body({"username": "Fuzzer", "password": "fuzzer password", "ttl_s": 60})),
+        http(POST, LOGIN, NO_AUTH, body({"username": "Fuzzer", "password": "wrong password"})),
+        http(POST, LOGIN, NO_AUTH, body({"username": "fuzzer", "password": "fuzzer password"})),
+        http(GET, SESSION, BEARER), http(GET, HEALTH, NO_AUTH), http(GET, PAGE, NO_AUTH), http(POST, LOGOUT, BEARER),
+        http(GET, SESSION, BEARER), bytes([4, 40]),
+    ]),
+    "register": b"".join([
+        http(POST, REGISTER, NO_AUTH, body({"username": "New-One", "password": "long enough"})),
+        http(POST, REGISTER, NO_AUTH, body({"username": "NEW-ONE", "password": "long enough"})),
+        http(POST, REGISTER, NO_AUTH, body({"username": "ab", "password": "long enough"})),
+        http(POST, REGISTER, NO_AUTH, b"{not json", claimed_real=False),
+    ]),
+    "websocket": b"".join([
+        ws(1, 1), ws(2, 1, body({"type": "auth", "token": "0" * 64})), ws(1, 2),
+        ws(2, 2, body({"type": "echo", "data": "x"})), ws(2, 2, body({"type": "broadcast", "data": "y"})),
+        bytes([4, 6]), ws(3, 1), ws(2, 2, b""), ws(3, 2),
+    ]),
+}
+
+
+# ---- persist_fuzz: [0] user JSON, [1] room JSON, [2] a load: six replies cut at 0x00, items at '\n' ----
+user = {"username": "Alice", "look": "hd-180-1", "motto": "saved", "gender": "F", "home_room": 1, "credits": 99, "pixels": 5,
+        "points": 1, "respect_received": 2, "respect_given": 1, "respect_to_give": 3, "pet_respect_to_give": 3,
+        "allow_name_change": False, "rank": 7, "achievement_score": 40, "achievements": [[9, 4], [12, 1]],
+        "currencies": [[0, 10], [5, 30]], "badges": [{"id": 3, "code": "ACH_Test1", "slot": 1}]}
+room = {"owner_id": 1, "owner_name": "Alice", "name": "Den", "description": "a room", "model": "model_a", "state": 2,
+        "password": "pw", "users_max": 10, "category": 2, "trade_mode": 1, "score": 3, "tags": ["one", "two"],
+        "paper_floor": "0.0", "paper_wall": "0.0", "paper_landscape": "0.0", "wall_thickness": 0, "floor_thickness": 0,
+        "wall_height": -1, "hide_wall": False, "allow_pets": False, "mute_option": 0, "kick_option": 0, "ban_option": 0,
+        "chat_mode": 0, "chat_weight": 1, "chat_speed": 1, "chat_distance": 50, "chat_protection": 2}
+account = {"salt": "00" * 16, "hash": "11" * 32, "iterations": 1024}
+
+
+def items(*xs):
+    return "\n".join(str(x) for x in xs).encode()
+
+
+bob = dict(user, username="Bob", badges=[{"id": 4, "code": "ACH_Test1", "slot": 0}])
+persist = {
+    "user": b"\x00" + json.dumps(user).encode(),
+    "room": b"\x01" + json.dumps(room).encode(),
+    "load": b"\x02" + b"\x00".join([
+        items("Alice", json.dumps(account), "admin", json.dumps(account)),
+        items(1, json.dumps(user), 2, json.dumps(bob)),
+        items(1, json.dumps(room)),
+        items("1:2", "1:0"),
+        items("2:1", 5),
+        items("next_user", 10, "next_room", 4),
+    ]),
+}
+
+for target, seeds in (("hotel_fuzz", hotel), ("api_fuzz", api), ("persist_fuzz", persist)):
+    d = OUT / target
+    d.mkdir(parents=True, exist_ok=True)
+    for name, data in seeds.items():
+        (d / name).write_bytes(data)
+    print(f"{target}: {len(seeds)} seeds in {d.relative_to(ROOT)}")

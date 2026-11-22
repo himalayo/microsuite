@@ -170,6 +170,13 @@ Needs Docker (image `espressif/idf:v5.5.1`) and `pip install esptool`.
     scripts/flash.sh /dev/ttyUSB0            # erases the whole board first
     python3 scripts/test_poc.py BOARD_IP [/dev/ttyUSB0]   # with the serial port, RCON is tested too
     scripts/host_test.sh                     # unit tests in test/host, on this PC with g++ and libssl-dev, no board needed
+    scripts/fuzz.sh [TARGET [SECONDS]]       # fuzz what a client can send, with clang's libFuzzer: 60 s per target by default
+
+The fuzz targets in `test/fuzz/` feed hotel_core what strangers and a damaged Redis could: `/hotel` packets from two logged-in users
+in a room, with room ticks between them (`hotel_fuzz`); REST requests and `/ws` messages (`api_fuzz`); and saved users, rooms and
+whole hotels for the loader (`persist_fuzz`). They run with ASan and UBSan, start from the seeds `test/fuzz/make_seeds.py` writes,
+and keep their corpus in `build-fuzz/`. A crash is saved in `test/fuzz/crashes/TARGET/`; commit it with the fix, and
+`scripts/host_test.sh` replays it, with the seeds, on every run. `FUZZ_JOBS=N` runs N fuzzers per target.
 
 For clangd (Emacs, VS Code, ...), run `scripts/lsp_setup.sh` once, and again after adding or moving a source file. It copies the
 ESP-IDF and toolchain headers out of docker and writes `compile_commands.json` and `.clangd`, which are not committed. It covers

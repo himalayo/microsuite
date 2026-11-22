@@ -10,3 +10,4 @@ compile_commands.json
 .cache/
 build-linux/
 build-bench/
+build-fuzz/

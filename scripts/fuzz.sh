@@ -1,0 +1,74 @@
+#!/bin/bash
+# Builds the fuzz targets in test/fuzz with clang's libFuzzer, ASan and UBSan, and runs each for a while.
+#
+#   scripts/fuzz.sh                 every target, 60 s each
+#   scripts/fuzz.sh hotel_fuzz 600  one target, 10 minutes
+#   FUZZ_JOBS=4 scripts/fuzz.sh     4 fuzzing processes per target
+#
+# Each target starts from its seeds (test/fuzz/seeds/TARGET, from test/fuzz/make_seeds.py) and grows a corpus in
+# build-fuzz/corpus/TARGET, kept between runs. A crash is written to test/fuzz/crashes/TARGET/; commit it with the fix, and
+# scripts/host_test.sh replays it from then on.
+set -euo pipefail
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CORE_DIR="$ROOT/components/hotel_core"
+OUT="$ROOT/build-fuzz"
+SECONDS_EACH=${2:-60}
+JOBS=${FUZZ_JOBS:-1}
+CJSON_DIR=${CJSON_DIR:-$ROOT/build-linux/_deps/cjson-src}
+if [ ! -f "$CJSON_DIR/cJSON.c" ]; then
+    echo "fetching cJSON: configuring build-linux" >&2
+    cmake -S "$ROOT/linux" -B "$ROOT/build-linux" -G Ninja >/dev/null
+fi
+# fuzzer-no-link: coverage for libFuzzer in every object; the targets link libFuzzer itself.
+FLAGS=(-std=gnu++20 -g -O1 -fsanitize=address,undefined,fuzzer-no-link -fno-sanitize-recover=all -I"$ROOT/test/host" -I"$ROOT/test/fuzz"
+       -I"$CORE_DIR" -I"$CJSON_DIR")
+export FLAGS_LINE="${FLAGS[*]}" OBJ="$OUT/obj"
+
+compile() {
+    local rel="${1#"$2"/}"
+    local obj="$OBJ/$(echo "${rel%.*}" | tr / _).o"
+    # Again when the source or any header is newer than the object.
+    local newer_header
+    newer_header=$(find "$2/components/hotel_core" "$2/test/host" -name '*.hpp' -newer "$obj" -print -quit 2>/dev/null)
+    if [ ! -f "$obj" ] || [ "$1" -nt "$obj" ] || [ -n "$newer_header" ]; then
+        # shellcheck disable=SC2086
+        case "$1" in
+            *.c) clang -g -O1 -fsanitize=address,undefined,fuzzer-no-link -c "$1" -o "$obj" ;;
+            *) clang++ $FLAGS_LINE -c "$1" -o "$obj" ;;
+        esac
+    fi
+}
+export -f compile
+mkdir -p "$OBJ"
+{ ls "$CORE_DIR"/core/*.cpp; find "$CORE_DIR"/hotel "$CORE_DIR"/api -name "*.cpp"; echo "$ROOT/test/host/fake_platform.cpp"
+  echo "$CJSON_DIR/cJSON.c"; } | xargs -P "$(nproc)" -I{} bash -c 'compile "$1" "$2"' _ {} "$ROOT"
+OBJECTS=$(ls "$OBJ"/*.o)
+
+targets=("${1:-}")
+if [ -z "${targets[0]}" ]; then
+    targets=()
+    for t in "$ROOT"/test/fuzz/*_fuzz.cpp; do targets+=("$(basename "$t" .cpp)"); done
+fi
+failed=0
+for name in "${targets[@]}"; do
+    # shellcheck disable=SC2086
+    clang++ "${FLAGS[@]}" -fsanitize=fuzzer "$ROOT/test/fuzz/$name.cpp" $OBJECTS -lcrypto -o "$OUT/$name"
+    mkdir -p "$OUT/corpus/$name" "$ROOT/test/fuzz/crashes/$name"
+    echo "== $name, ${SECONDS_EACH} s (log: build-fuzz/$name.log)"
+    # The new corpus entries go to the first directory; the seeds are read, not written. With -jobs, each job also logs to
+    # fuzz-N.log in build-fuzz.
+    rm -f "$OUT"/fuzz-*.log
+    if (cd "$OUT" && "./$name" -max_total_time="$SECONDS_EACH" -jobs="$JOBS" -workers="$JOBS" -timeout=10 -rss_limit_mb=4096 \
+        -artifact_prefix="$ROOT/test/fuzz/crashes/$name/" -print_final_stats=1 \
+        "$OUT/corpus/$name" "$ROOT/test/fuzz/seeds/$name" >"$OUT/$name.log" 2>&1); then
+        grep -E "DONE|stat::number_of_executed_units" "$OUT/$name.log" | tail -2
+    else
+        failed=1
+        logs=("$OUT/$name.log")
+        if [ "$JOBS" -gt 1 ]; then logs=("$OUT"/fuzz-*.log); fi
+        grep -hE -A30 "ERROR: (AddressSanitizer|libFuzzer|LeakSanitizer)|runtime error" "${logs[@]}" 2>/dev/null |
+            grep -vE "in fuzzer::|libc_start|^0x|^\s*$|^Base64|^stat::" | head -40
+        echo "== $name FAILED; the input is in test/fuzz/crashes/$name/"
+    fi
+done
+exit $failed
