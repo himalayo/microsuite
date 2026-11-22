@@ -12,6 +12,7 @@
 #include <memory>
 #include <mutex>
 
+#include "core/config.hpp"
 #include "platform/platform.hpp"
 
 namespace core::redis {
@@ -21,7 +22,6 @@ namespace {
 const char* TAG = "redis";
 constexpr int CONNECT_TIMEOUT_MS = 2000;
 constexpr int IO_TIMEOUT_MS = 2000;
-constexpr size_t MAX_QUEUED = 16;
 
 struct Request {
     std::vector<Command> commands;
@@ -197,7 +197,7 @@ bool query(std::vector<Command> commands, Done done) {
     if (!g_started) return false;
     {
         std::lock_guard lock(g_mutex);
-        if (g_queue.size() >= MAX_QUEUED) return false;
+        if (g_queue.size() >= REDIS_MAX_QUEUED) return false;
         g_queue.push_back(std::make_unique<Request>(Request{std::move(commands), std::move(done), {}}));
     }
     g_ready.notify_one();

@@ -41,7 +41,8 @@ add_library(cjson STATIC ${cjson_SOURCE_DIR}/cJSON.c)
 target_include_directories(cjson PUBLIC ${cjson_SOURCE_DIR})
 
 # Bigger tables than the board's. Every file of hotel_core must see the same values, so they are set before it is added.
-add_compile_definitions(HOTEL_MAX_SESSIONS=256 HOTEL_MAX_SOCKETS=1024 HOTEL_MAX_ROOMS=4096 HOTEL_MAX_PENDING_HASHES=256)
+add_compile_definitions(HOTEL_MAX_SESSIONS=4096 HOTEL_MAX_SOCKETS=4096 HOTEL_MAX_ROOMS=4096 HOTEL_MAX_PENDING_HASHES=256
+                        HOTEL_REDIS_MAX_QUEUED=4096)
 add_subdirectory(../components/hotel_core hotel_core)
 
 add_executable(hotel_server main.cpp platform_linux.cpp rcon.cpp)
