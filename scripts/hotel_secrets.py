@@ -1,7 +1,8 @@
-"""Reads main/secrets.h for the scripts on this computer."""
+"""Reads main/secrets.h for the scripts on this computer, or the file HOTEL_SECRETS_FILE names: scripts/docker_check.sh points it at
+throwaway settings, so a check never reaches this machine's Redis or uses its passwords."""
 import json, os, re
 
-PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "main", "secrets.h")
+PATH = os.environ.get("HOTEL_SECRETS_FILE") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "main", "secrets.h")
 
 
 def read():

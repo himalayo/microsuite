@@ -7,9 +7,12 @@ import base64, hashlib, http.client, json, os, re, select, socket, struct, sys, 
 
 HOST, _, PORT = sys.argv[1].partition(":")
 PORT = int(PORT or 80)
-SECRETS = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "main", "secrets.h"), encoding="utf-8").read()
-USER = json.loads(re.search(r"#define API_USERNAME (\".*\")", SECRETS)[1])
-PASSWORD = json.loads(re.search(r"#define API_PASSWORD (\".*\")", SECRETS)[1])
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import hotel_secrets  # noqa: E402  main/secrets.h, or HOTEL_SECRETS_FILE
+
+SECRETS = hotel_secrets.read()
+USER = SECRETS["API_USERNAME"]
+PASSWORD = SECRETS["API_PASSWORD"]
 results = []
 
 

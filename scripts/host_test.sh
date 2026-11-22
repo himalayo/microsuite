@@ -3,7 +3,8 @@
 # board. Each test links test/host/fake_platform.cpp, hotel_core's platform for tests. A test whose first line is
 # "// host_test: link hotel_core" also links all of hotel_core except the RCON commands. hotel_core is compiled once, in parallel,
 # and linked into each of those tests; every test is a program of its own, so each starts with a fresh hotel. cJSON, which
-# hotel/persist needs, is the copy the Linux build fetches (or CJSON_DIR): configuring that build fetches it, if it has not yet.
+# hotel/persist needs, is the copy the Linux build (LINUX_BUILD, default build-linux) fetches, or CJSON_DIR: configuring that build
+# fetches it, if it has not yet.
 # Then the fuzz targets in test/fuzz are built without libFuzzer (test/fuzz/replay_main.cpp) and run on their seeds and on every
 # crash scripts/fuzz.sh has saved, so what was once found and fixed stays fixed.
 set -euo pipefail
@@ -11,10 +12,11 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 CORE_DIR="$ROOT/components/hotel_core"
 OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
-CJSON_DIR=${CJSON_DIR:-$ROOT/build-linux/_deps/cjson-src}
+LINUX_BUILD=${LINUX_BUILD:-$ROOT/build-linux}
+CJSON_DIR=${CJSON_DIR:-$LINUX_BUILD/_deps/cjson-src}
 if [ ! -f "$CJSON_DIR/cJSON.c" ]; then
-    echo "fetching cJSON: configuring build-linux" >&2
-    cmake -S "$ROOT/linux" -B "$ROOT/build-linux" -G Ninja >/dev/null
+    echo "fetching cJSON: configuring $LINUX_BUILD" >&2
+    cmake -S "$ROOT/linux" -B "$LINUX_BUILD" -G Ninja >/dev/null
 fi
 # float-cast-overflow is in clang's undefined, not in GCC's.
 FLAGS=(-std=gnu++20 -Wall -Wextra -g -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all -I"$ROOT/test/host"

@@ -7,7 +7,9 @@
 #
 # Memory: each fuzzer stops (as an out-of-memory crash) past FUZZ_RSS_MB, 1024 by default, and ASan keeps 32 MB of freed memory
 # back instead of 256. FUZZ_JOBS is lowered when the jobs' limits together, for every fuzz.sh running at once, would pass half the
-# memory available.
+# memory available (or than the container's limit, inside one).
+#
+# Builds and the corpus go in FUZZ_OUT, build-fuzz by default; cJSON comes from the Linux build, LINUX_BUILD (build-linux).
 #
 # Each target starts from its seeds (test/fuzz/seeds/TARGET, from test/fuzz/make_seeds.py) and grows a corpus in
 # build-fuzz/corpus/TARGET, kept between runs. A crash is written to test/fuzz/crashes/TARGET/; commit it with the fix, and
@@ -15,12 +17,18 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 CORE_DIR="$ROOT/components/hotel_core"
-OUT="$ROOT/build-fuzz"
+OUT=${FUZZ_OUT:-$ROOT/build-fuzz}
 SECONDS_EACH=${2:-60}
 JOBS=${FUZZ_JOBS:-1}
 RSS_MB=${FUZZ_RSS_MB:-1024}
 export ASAN_OPTIONS=${ASAN_OPTIONS:-quarantine_size_mb=32}
 available_mb=$(awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo)
+# In a container, /proc/meminfo is the host's: its cgroup's limit, when there is one, is what counts.
+if [ -r /sys/fs/cgroup/memory.max ] && limit=$(cat /sys/fs/cgroup/memory.max) && [ "$limit" != max ]; then
+    used=$(cat /sys/fs/cgroup/memory.current 2>/dev/null || echo 0)
+    cgroup_mb=$(((limit - used) / 1048576))
+    if [ "$cgroup_mb" -lt "$available_mb" ]; then available_mb=$cgroup_mb; fi
+fi
 # fuzz.sh processes, this one included; less one, as $(...) runs in a copy of this shell, which pgrep counts too.
 running=$(($(pgrep -cx fuzz.sh || true) - 1))
 max_jobs=$((available_mb / 2 / RSS_MB / (running > 0 ? running : 1)))
@@ -28,10 +36,11 @@ if [ "$JOBS" -gt "$max_jobs" ]; then
     echo "FUZZ_JOBS=$JOBS would pass half of the ${available_mb} MB available; running $((max_jobs > 0 ? max_jobs : 1))" >&2
     JOBS=$((max_jobs > 0 ? max_jobs : 1))
 fi
-CJSON_DIR=${CJSON_DIR:-$ROOT/build-linux/_deps/cjson-src}
+LINUX_BUILD=${LINUX_BUILD:-$ROOT/build-linux}
+CJSON_DIR=${CJSON_DIR:-$LINUX_BUILD/_deps/cjson-src}
 if [ ! -f "$CJSON_DIR/cJSON.c" ]; then
-    echo "fetching cJSON: configuring build-linux" >&2
-    cmake -S "$ROOT/linux" -B "$ROOT/build-linux" -G Ninja >/dev/null
+    echo "fetching cJSON: configuring $LINUX_BUILD" >&2
+    cmake -S "$ROOT/linux" -B "$LINUX_BUILD" -G Ninja >/dev/null
 fi
 # fuzzer-no-link: coverage for libFuzzer in every object; the targets link libFuzzer itself.
 FLAGS=(-std=gnu++20 -g -O1 -fsanitize=address,undefined,fuzzer-no-link -fno-sanitize-recover=all -I"$ROOT/test/host" -I"$ROOT/test/fuzz"
@@ -71,7 +80,7 @@ for name in "${targets[@]}"; do
     # shellcheck disable=SC2086
     clang++ "${FLAGS[@]}" -fsanitize=fuzzer "$ROOT/test/fuzz/$name.cpp" $objects -lcrypto -o "$OUT/$name"
     mkdir -p "$OUT/corpus/$name" "$ROOT/test/fuzz/crashes/$name"
-    echo "== $name, ${SECONDS_EACH} s (log: build-fuzz/$name.log)"
+    echo "== $name, ${SECONDS_EACH} s (log: ${OUT#"$ROOT"/}/$name.log)"
     # The new corpus entries go to the first directory; the seeds are read, not written. With -jobs, each job also logs to
     # fuzz-N.log in the target's own directory, so targets can run at the same time.
     RUN="$OUT/run/$name"

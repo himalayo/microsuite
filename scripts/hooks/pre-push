@@ -1,0 +1,39 @@
+#!/bin/bash
+# Runs the test suite (scripts/docker_check.sh all) on what is being pushed, and refuses the push when it fails. Turned on with
+#
+#   git config core.hooksPath scripts/hooks
+#
+# Each commit pushed is checked out in a worktree of its own, .git/ci-worktree, kept between pushes so its build-docker/ caches
+# make later checks incremental: what is checked is the commit, not this checkout, so uncommitted changes neither pass nor fail a
+# push. git push --no-verify skips the check.
+set -euo pipefail
+# Git sets these for hooks; the worktree's git commands must not use this checkout's.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+WORKTREE="$(git rev-parse --path-format=absolute --git-common-dir)/ci-worktree"
+ZERO=0000000000000000000000000000000000000000
+
+commits=()
+while read -r _local_ref local_sha _remote_ref _remote_sha; do
+    if [ "$local_sha" = "$ZERO" ]; then continue; fi  # a deletion: nothing to check
+    if [[ " ${commits[*]-} " != *" $local_sha "* ]]; then commits+=("$local_sha"); fi
+done
+if [ ${#commits[@]} -eq 0 ]; then exit 0; fi
+
+for sha in "${commits[@]}"; do
+    if ! git cat-file -e "$sha:scripts/docker_check.sh" 2>/dev/null; then
+        echo "pre-push: $(git rev-parse --short "$sha") has no scripts/docker_check.sh; not checked"
+        continue
+    fi
+    if [ -d "$WORKTREE" ]; then
+        git -C "$WORKTREE" checkout -q -f --detach "$sha"
+    else
+        git worktree add -q --detach "$WORKTREE" "$sha"
+    fi
+    echo "pre-push: checking $(git log -1 --format='%h %s' "$sha") (git push --no-verify to skip)"
+    start=$SECONDS
+    if ! "$WORKTREE/scripts/docker_check.sh" all; then
+        echo "pre-push: the suite failed on $(git rev-parse --short "$sha"); not pushed"
+        exit 1
+    fi
+    echo "pre-push: passed in $((SECONDS - start)) s"
+done
