@@ -9,7 +9,9 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <span>
+#include <string>
 #include <string_view>
 
 #include "api/http.hpp"
@@ -21,9 +23,15 @@ namespace app {
 struct Config {
     api::Config api;
     core::redis::Config redis;  // an empty host: no Redis, every query fails
+    // Where the hotel is saved (hotel/persist), on a connection of its own; an empty host: nothing is saved, and the hotel starts
+    // empty every time. The board saves nothing.
+    core::redis::Config persist;
+    std::string persist_prefix = "hotel:";
 };
 
-void start(Config config);
+// ready runs on the game thread once the hotel may open: at once, or once what was saved is loaded. Until then the platform should
+// not accept connections. Loading is tried again every housekeeping() while Redis cannot be read.
+void start(Config config, std::function<void()> ready = {});
 void housekeeping();
 void room_tick();  // every hotel::ROOM_TICK_US: rooms' walking
 void on_closed(int conn);  // any WebSocket, whichever endpoint it was on

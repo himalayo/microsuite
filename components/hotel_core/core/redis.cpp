@@ -29,17 +29,6 @@ struct Request {
     Result result;
 };
 
-// Set once by start(), before the thread runs; read only by it afterwards.
-Config g_config;
-bool g_started = false;
-
-// Requests waiting for the Redis thread.
-std::mutex g_mutex;
-std::condition_variable g_ready;
-std::deque<std::unique_ptr<Request>> g_queue;
-
-int g_fd = -1;  // the connection; only the Redis thread touches it
-
 // Bytes from the socket, for resp::read_reply.
 class SocketSource {
 public:
@@ -76,15 +65,35 @@ private:
     std::string buf_;
 };
 
-void disconnect() {
-    if (g_fd >= 0) close(g_fd);
-    g_fd = -1;
+}  // namespace
+
+// One client's connection and queue. config is set before the thread runs and only read by it afterwards; fd is only touched by
+// the thread.
+struct Client::State {
+    Config config;
+    const char* name = "redis";
+    bool started = false;
+    std::mutex mutex;
+    std::condition_variable ready;
+    std::deque<std::unique_ptr<Request>> queue;  // under mutex
+    int fd = -1;
+
+    void disconnect();
+    bool send_all(const std::string& data);
+    bool connect_now();
+    bool exchange(Request& req);
+    void run();
+};
+
+void Client::State::disconnect() {
+    if (fd >= 0) close(fd);
+    fd = -1;
 }
 
-bool send_all(const std::string& data) {
+bool Client::State::send_all(const std::string& data) {
     size_t sent = 0;
     while (sent < data.size()) {
-        const ssize_t n = send(g_fd, data.data() + sent, data.size() - sent, 0);
+        const ssize_t n = send(fd, data.data() + sent, data.size() - sent, 0);
         if (n <= 0) return false;
         sent += size_t(n);
     }
@@ -92,23 +101,23 @@ bool send_all(const std::string& data) {
 }
 
 // Connects with a timeout: a plain blocking connect to a host that is down can wait for many seconds.
-bool connect_now() {
+bool Client::State::connect_now() {
     addrinfo hints{};
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
     addrinfo* res = nullptr;
-    const std::string port = std::to_string(g_config.port);
-    if (getaddrinfo(g_config.host.c_str(), port.c_str(), &hints, &res) != 0 || !res) {
-        LOGW(TAG, "cannot resolve %s", g_config.host.c_str());
+    const std::string port = std::to_string(config.port);
+    if (getaddrinfo(config.host.c_str(), port.c_str(), &hints, &res) != 0 || !res) {
+        LOGW(TAG, "cannot resolve %s", config.host.c_str());
         return false;
     }
-    g_fd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
-    if (g_fd < 0) {
+    fd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+    if (fd < 0) {
         freeaddrinfo(res);
         return false;
     }
-    fcntl(g_fd, F_SETFL, fcntl(g_fd, F_GETFL, 0) | O_NONBLOCK);
-    int err = connect(g_fd, res->ai_addr, res->ai_addrlen);
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
+    int err = connect(fd, res->ai_addr, res->ai_addrlen);
     freeaddrinfo(res);
     if (err != 0 && errno != EINPROGRESS) {
         disconnect();
@@ -117,59 +126,59 @@ bool connect_now() {
     if (err != 0) {
         fd_set w;
         FD_ZERO(&w);
-        FD_SET(g_fd, &w);
+        FD_SET(fd, &w);
         timeval tv{CONNECT_TIMEOUT_MS / 1000, (CONNECT_TIMEOUT_MS % 1000) * 1000};
         int so_error = 0;
         socklen_t len = sizeof so_error;
-        if (select(g_fd + 1, nullptr, &w, nullptr, &tv) != 1 || getsockopt(g_fd, SOL_SOCKET, SO_ERROR, &so_error, &len) != 0 ||
+        if (select(fd + 1, nullptr, &w, nullptr, &tv) != 1 || getsockopt(fd, SOL_SOCKET, SO_ERROR, &so_error, &len) != 0 ||
             so_error != 0) {
-            LOGW(TAG, "cannot connect to %s:%d", g_config.host.c_str(), g_config.port);
+            LOGW(TAG, "cannot connect to %s:%d", config.host.c_str(), config.port);
             disconnect();
             return false;
         }
     }
-    fcntl(g_fd, F_SETFL, fcntl(g_fd, F_GETFL, 0) & ~O_NONBLOCK);
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) & ~O_NONBLOCK);
     timeval io{IO_TIMEOUT_MS / 1000, (IO_TIMEOUT_MS % 1000) * 1000};
-    setsockopt(g_fd, SOL_SOCKET, SO_RCVTIMEO, &io, sizeof io);
-    setsockopt(g_fd, SOL_SOCKET, SO_SNDTIMEO, &io, sizeof io);
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &io, sizeof io);
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &io, sizeof io);
 
-    if (!g_config.password.empty()) {
-        SocketSource src(g_fd);
+    if (!config.password.empty()) {
+        SocketSource src(fd);
         resp::Reply reply;
-        if (!send_all(resp::encode({"AUTH", g_config.password})) || !resp::read_reply(src, reply) ||
+        if (!send_all(resp::encode({"AUTH", config.password})) || !resp::read_reply(src, reply) ||
             reply.type != resp::Reply::Type::Status) {
             LOGW(TAG, "AUTH refused");
             disconnect();
             return false;
         }
     }
-    LOGI(TAG, "connected to %s:%d", g_config.host.c_str(), g_config.port);
+    LOGI(TAG, "%s: connected to %s:%d", name, config.host.c_str(), config.port);
     return true;
 }
 
 // One attempt over the current connection, connecting first if needed.
-bool exchange(Request& req) {
-    if (g_fd < 0 && !connect_now()) return false;
+bool Client::State::exchange(Request& req) {
+    if (fd < 0 && !connect_now()) return false;
     std::string out;
     for (const Command& c : req.commands) out += resp::encode(c);
     if (!send_all(out)) return false;
-    SocketSource src(g_fd);
+    SocketSource src(fd);
     req.result.replies.resize(req.commands.size());
     for (resp::Reply& r : req.result.replies)
         if (!resp::read_reply(src, r)) return false;
     return true;
 }
 
-void run() {
+void Client::State::run() {
     for (;;) {
         std::unique_ptr<Request> req;
         {
-            std::unique_lock lock(g_mutex);
-            g_ready.wait(lock, [] { return !g_queue.empty(); });
-            req = std::move(g_queue.front());
-            g_queue.pop_front();
+            std::unique_lock lock(mutex);
+            ready.wait(lock, [this] { return !queue.empty(); });
+            req = std::move(queue.front());
+            queue.pop_front();
         }
-        const bool configured = !g_config.host.empty();
+        const bool configured = !config.host.empty();
         bool ok = configured && exchange(*req);
         if (!ok && configured) {
             disconnect();  // a connection that Redis or the network dropped since the last request: one retry on a new one
@@ -185,23 +194,33 @@ void run() {
     }
 }
 
-}  // namespace
-
-void start(Config config) {
-    g_config = std::move(config);
-    g_started = platform::spawn("redis", 6144, run);
-    if (!g_started) LOGE(TAG, "could not start");
+void Client::start(Config config, const char* name) {
+    if (s_) return;  // once
+    s_ = std::make_shared<State>();
+    s_->config = std::move(config);
+    s_->name = name;
+    // The thread keeps the state: a client destroyed before it ends would leave it a dangling one.
+    s_->started = platform::spawn(name, 6144, [s = s_] { s->run(); });
+    if (!s_->started) LOGE(TAG, "%s: could not start", name);
 }
 
-bool query(std::vector<Command> commands, Done done) {
-    if (!g_started) return false;
+bool Client::query(std::vector<Command> commands, Done done) {
+    if (!s_ || !s_->started) return false;
     {
-        std::lock_guard lock(g_mutex);
-        if (g_queue.size() >= REDIS_MAX_QUEUED) return false;
-        g_queue.push_back(std::make_unique<Request>(Request{std::move(commands), std::move(done), {}}));
+        std::lock_guard lock(s_->mutex);
+        if (s_->queue.size() >= REDIS_MAX_QUEUED) return false;
+        s_->queue.push_back(std::make_unique<Request>(Request{std::move(commands), std::move(done), {}}));
     }
-    g_ready.notify_one();
+    s_->ready.notify_one();
     return true;
 }
+
+namespace {
+Client g_client;  // the catalog's: start() and query()
+}  // namespace
+
+void start(Config config) { g_client.start(std::move(config), "redis"); }
+
+bool query(std::vector<Command> commands, Done done) { return g_client.query(std::move(commands), std::move(done)); }
 
 }  // namespace core::redis

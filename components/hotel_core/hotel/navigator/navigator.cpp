@@ -149,7 +149,7 @@ bool on_room_categories(Hotel& h, Connection& c) {
         if (!conn) return;
         std::vector<RoomCategory> mine;  // the ones the user's rank may see, as Arcturus's roomCategoriesForHabbo
         for (const RoomCategory& cat : all)
-            if (cat.min_rank <= user.rank->id) mine.push_back(cat);
+            if (cat.min_rank <= user.rank().id) mine.push_back(cat);
         if (!send(*conn, RoomCategoriesComposer{mine})) LOGW(TAG, "RoomCategories for user %ld does not fit", long(user.id));
     };
     const bool queued = query_for(h, *c.user, {{"HGETALL", "navigator:flatcats"}}, [deliver](Hotel&, User& user, core::redis::Result& res) {
@@ -429,7 +429,7 @@ bool on_create_room(Hotel& h, Connection& c, Reader& r) {
             return LOGW(TAG, "user %ld: no room model \"%s\"", long(user.id), model.c_str());
         RoomCategory category;
         if (!res.replies[1].is_bulk() || !parse_room_category(std::to_string(category_id), res.replies[1].str, category) ||
-            category.min_rank > user.rank->id)
+            category.min_rank > user.rank().id)
             return LOGW(TAG, "user %ld: category %ld does not exist or is above their rank", long(user.id), long(category_id));
         if (users_max > ROOM_MAX_USERS || trade_mode > 2) return LOGW(TAG, "user %ld: bad max users or trade mode", long(user.id));
         if (text::chars(text::trim(name)) < ROOM_NAME_MIN_CHARS || text::chars(name) > ROOM_NAME_MAX_CHARS ||
@@ -458,7 +458,7 @@ bool on_delete_room(Hotel& h, Connection& c, Reader& r) {
         LOGW(TAG, "user %ld tried to delete room %ld of user %ld", long(u.id), long(id), long(room->owner_id));
         return true;
     }
-    if (u.home_room == id) return true;  // as Arcturus: a home room stays
+    if (u.home_room() == id) return true;  // as Arcturus: a home room stays
     eject_all(h, *room);
     h.rooms.remove(id);
     return true;

@@ -172,7 +172,7 @@ inline void write_room_user(Writer& w, const RoomUnit& u) {
     w.i32(user.id).str(user.username()).str(user.motto()).str(user.look()).i32(u.id).i32(u.x).i32(u.y).str(height_string(u.z));
     w.i32(u.body_rotation).i32(1).str(user.gender());
     w.i32(-1).i32(-1).str("").str("");  // no group
-    w.i32(user.achievement_score).boolean(true);
+    w.i32(user.achievement_score()).boolean(true);
 }
 // From the tile the unit is stepping from, with "mv" to where it is going (Arcturus's RoomUserStatusComposer).
 inline void write_unit_status(Writer& w, const RoomUnit& u) {

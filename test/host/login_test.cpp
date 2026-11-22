@@ -349,7 +349,7 @@ void new_user_is_a_member() {
     CHECK(login(28, token_for("alice")));
     fake::run_posted();
     const hotel::User* alice = g_hotel.users.find_by_username("alice");
-    CHECK(alice && alice->rank == &hotel::DEFAULT_RANK && alice->rank->name == "Member");
+    CHECK(alice && &alice->rank() == &hotel::DEFAULT_RANK && alice->rank().name == "Member");
     CHECK((permissions_sent_to(28) == Permissions{0, 1, false}));
     end({28});
 }
@@ -359,11 +359,11 @@ void permissions_follow_the_rank() {
     hotel::User* carol = g_hotel.users.find_by_username("carol");  // logged in by an earlier test
     CHECK(carol != nullptr);
     if (!carol) return;
-    carol->rank = hotel::find_rank(7);
+    carol->set_rank(*hotel::find_rank(7));
     CHECK(login(29, token_for("carol")));
     fake::run_posted();
     CHECK((permissions_sent_to(29) == Permissions{0, 7, true}));
-    carol->rank = &hotel::DEFAULT_RANK;
+    carol->set_rank(hotel::DEFAULT_RANK);
     end({29});
 }
 

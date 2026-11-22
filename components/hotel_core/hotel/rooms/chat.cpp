@@ -49,7 +49,7 @@ void flood_mute(User& u) {
     u.muted_count++;
     const int32_t seconds = FLOOD_MUTE_S + FLOOD_MUTE_S * u.muted_count * u.muted_count;
     u.chat_counter = 0;
-    if (u.rank->no_mute == Access::Yes) return;
+    if (u.rank().no_mute == Access::Yes) return;
     if (mute_left(u) == 0) u.mute_end_s = now_s();
     u.mute_end_s += seconds;
     send_to(u, SecondsComposer{packets::out::FLOOD_COUNTER, mute_left(u)});
@@ -58,7 +58,7 @@ void flood_mute(User& u) {
 
 // Arcturus's check in Room.talk: past 3 messages, the room's chat protection (0, 1 or 2) decides; the owner is never muted.
 bool floods(const Room& room, User& u) {
-    if (u.rank->chat_no_flood == Access::Yes) return false;
+    if (u.rank().chat_no_flood == Access::Yes) return false;
     const int32_t count = ++u.chat_counter;
     if (count <= 3 || has_rights(room, u)) return false;
     return room.chat_protection == 0 || (room.chat_protection == 1 && count > 4) || (room.chat_protection == 2 && count > 5);
@@ -84,9 +84,9 @@ void talk(Room& room, RoomUnit& unit, std::string message, int32_t emotion, int3
 
     // A ranked user's name shows the rank's prefix while their message does (room.chat.prefix.format).
     std::optional<RoomUserNameChangedComposer> prefix, clear_prefix;
-    if (u.rank->has_prefix()) {
+    if (u.rank().has_prefix()) {
         prefix.emplace(u.id, unit.id,
-                       "[<font color=\"" + std::string(u.rank->prefix_color) + "\">" + std::string(u.rank->prefix) + "</font>] " +
+                       "[<font color=\"" + std::string(u.rank().prefix_color) + "\">" + std::string(u.rank().prefix) + "</font>] " +
                            std::string(u.username()));
         clear_prefix.emplace(u.id, unit.id, std::string(u.username()));
     }
@@ -101,7 +101,7 @@ void talk(Room& room, RoomUnit& unit, std::string message, int32_t emotion, int3
             User& h = *other.user;
             if (&h == target || &h == &u)
                 send_chat(h, whisper, before, after);
-            else if (h.rank->see_whispers == Access::Yes)
+            else if (h.rank().see_whispers == Access::Yes)
                 send_to(h, staff);
         }
         return;
@@ -109,7 +109,7 @@ void talk(Room& room, RoomUnit& unit, std::string message, int32_t emotion, int3
     const bool shout = type == ChatType::Shout;
     const RoomChatComposer chat{shout ? packets::out::ROOM_USER_SHOUT : packets::out::ROOM_USER_TALK, unit.id, message, emotion,
                                 bubble};
-    const bool no_limit = u.rank->chat_no_limit == Access::Yes;
+    const bool no_limit = u.rank().chat_no_limit == Access::Yes;
     const int64_t reach = room.chat_distance;
     for (RoomUnit& other : room.units) {
         const int64_t dx = other.x - unit.x, dy = other.y - unit.y;
@@ -138,7 +138,7 @@ bool on_chat(Connection& c, Reader& r, ChatType type) {
         for (RoomUnit& other : room->units)
             if (text::iequals(other.user->username(), name)) target = other.user;
     }
-    if (bubble < 0 || bubble > BUBBLE_LAST || (bubble == BUBBLE_AMBASSADOR && u.rank->ambassador != Access::Yes))
+    if (bubble < 0 || bubble > BUBBLE_LAST || (bubble == BUBBLE_AMBASSADOR && u.rank().ambassador != Access::Yes))
         bubble = BUBBLE_NORMAL;
     std::string message(text);
     const int32_t emotion = emotion_of(message);  // before the colours come out, as Arcturus

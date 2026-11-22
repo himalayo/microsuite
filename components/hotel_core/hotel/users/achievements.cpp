@@ -64,9 +64,9 @@ Progressed progress_achievement(User& user, const Achievement& a, int32_t amount
         code.append(a.name).append(std::to_string(level));
         return code;
     };
-    inventory::Badge* badge = old_level ? user.inventory.badges.find(badge_code(old_level->level)) : nullptr;
+    const inventory::Badge* badge = old_level ? user.inventory.badges.find(badge_code(old_level->level)) : nullptr;
     if (badge) {
-        badge->code = badge_code(new_level->level);
+        user.inventory.badges.rename(*badge, badge_code(new_level->level));
     } else {
         if (user.inventory.badges.find(badge_code(new_level->level))) return Progressed::LevelUp;  // as Arcturus: no score or reward
         badge = &user.inventory.badges.add(badge_code(new_level->level));
@@ -74,7 +74,7 @@ Progressed progress_achievement(User& user, const Achievement& a, int32_t amount
     }
     if (c) send(*c, AddHabboItemComposer{AddHabboItemComposer::CATEGORY_BADGE, badge->id});
 
-    user.achievement_score += new_level->points;
+    user.set_achievement_score(user.achievement_score() + new_level->points);
     if (new_level->reward_amount > 0) {
         const int32_t balance = user.add_currency(new_level->reward_type, new_level->reward_amount);
         if (c) send(*c, UserPointsComposer{balance, new_level->reward_amount, new_level->reward_type});

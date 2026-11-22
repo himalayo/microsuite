@@ -8,7 +8,7 @@
 namespace hotel::inventory {
 
 struct UserInventory {
-    explicit UserInventory(User& owner) : effects(owner) {}
+    explicit UserInventory(User& owner) : effects(owner), badges(owner) {}
 
     UserEffectComponent effects;
     WardrobeComponent wardrobe;

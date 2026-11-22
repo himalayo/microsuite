@@ -18,7 +18,7 @@ namespace hotel {
 // any). acc_infinite_friends lifts the limits.
 class MessengerInitComposer : public Composer {
 public:
-    explicit MessengerInitComposer(const User& usr) : Composer(packets::out::MESSENGER_INIT), infinite_(allowed(usr.rank->infinite_friends, false)) {}
+    explicit MessengerInitComposer(const User& usr) : Composer(packets::out::MESSENGER_INIT), infinite_(allowed(usr.rank().infinite_friends, false)) {}
 protected:
     void body(Writer& w) const override {
         constexpr int32_t INFINITE = std::numeric_limits<int32_t>::max();

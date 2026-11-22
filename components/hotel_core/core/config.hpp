@@ -18,7 +18,8 @@ constexpr int SESSION_TTL_MIN_S = 5;  // shortest lifetime a client may request
 #define HOTEL_MAX_ROOMS 32  // in the whole hotel: Arcturus lets each user have 50 (75 in Habbo Club), which the board has no RAM for
 #endif
 #ifndef HOTEL_MAX_ACCOUNTS
-#define HOTEL_MAX_ACCOUNTS HOTEL_MAX_SESSIONS  // the board has RAM for about as many users as it has sessions
+#define HOTEL_MAX_ACCOUNTS HOTEL_MAX_SESSIONS  // the most accounts; the table grows up to it. The board has RAM for about as many
+                                               // users as it has sessions
 #endif
 #ifndef HOTEL_MAX_PENDING_HASHES
 #define HOTEL_MAX_PENDING_HASHES 4  // logins and registrations being hashed at once; more get 503 (core/hasher.hpp)
@@ -35,6 +36,12 @@ constexpr int SESSION_TTL_MIN_S = 5;  // shortest lifetime a client may request
 #ifndef HOTEL_PACKET_CHUNKS_KEPT
 #define HOTEL_PACKET_CHUNKS_KEPT 2  // empty chunks kept for reuse; more are freed
 #endif
+#ifndef HOTEL_RESP_MAX_BULK
+#define HOTEL_RESP_MAX_BULK (16 * 1024)  // the longest string a Redis reply may hold (core/resp.hpp)
+#endif
+#ifndef HOTEL_RESP_MAX_ITEMS
+#define HOTEL_RESP_MAX_ITEMS 1024  // the most items in one array of a Redis reply: an HGETALL gives two per field
+#endif
 #ifndef HOTEL_MAX_SOCKETS
 #define HOTEL_MAX_SOCKETS 7  // the ESP32's httpd max_open_sockets, shared by every endpoint
 #endif
@@ -44,6 +51,8 @@ constexpr size_t MAX_ACCOUNTS = HOTEL_MAX_ACCOUNTS;
 constexpr size_t MAX_PENDING_HASHES = HOTEL_MAX_PENDING_HASHES;
 constexpr size_t REDIS_MAX_QUEUED = HOTEL_REDIS_MAX_QUEUED;
 constexpr size_t MAX_OUTBOX = HOTEL_MAX_OUTBOX;
+constexpr size_t RESP_MAX_BULK = HOTEL_RESP_MAX_BULK;
+constexpr size_t RESP_MAX_ITEMS = HOTEL_RESP_MAX_ITEMS;
 constexpr size_t PACKET_CHUNK = HOTEL_PACKET_CHUNK;
 constexpr size_t PACKET_CHUNKS_KEPT = HOTEL_PACKET_CHUNKS_KEPT;
 constexpr size_t MAX_SOCKETS = HOTEL_MAX_SOCKETS;  // the most WebSockets open at once on each endpoint

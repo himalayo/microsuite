@@ -1,0 +1,100 @@
+// Saving the hotel, for a platform that keeps it (Linux; the board does not), in Redis: accounts, users (with their badges, which
+// come with their achievements; the rest of the inventory is not saved yet), friendships, friend requests and rooms. The hotel keeps
+// running on what is in RAM and never waits for it: the Saver listens to the hotel's events (hotel/events.hpp) and the account
+// store, notes what changed, and once the event is done writes the current state of each of those records, all in one MULTI/EXEC.
+//
+// One transaction is written at a time; what changes meanwhile waits for the next one, and a transaction that fails goes back
+// into the next one. So Redis always holds the hotel as it was at the end of some event: whatever a crash loses, it loses whole,
+// and a trade is either saved on both sides or on neither. Every write sets a record to its current value, so a transaction sent
+// twice (the client's retry) is harmless.
+//
+// The keys, under the configured prefix (default "hotel:"):
+//   accounts          hash  username -> {"salt", "hash", "iterations"}  (salt and hash in hex)
+//   users             hash  id -> the user, as JSON (user_to_json)
+//   rooms             hash  id -> the room's saved fields, as JSON
+//   friendships       hash  "a:b" (a < b) -> "a's relation:b's relation"
+//   friend_requests   zset  "from:to", scored by the order they were made in
+//   counters          hash  next_user, next_room: the ids the next ones get, so a removed user's or room's id is never reused
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "core/accounts.hpp"
+#include "core/redis.hpp"
+
+namespace hotel {
+struct Hotel;
+struct User;
+struct Room;
+}  // namespace hotel
+
+namespace hotel::persist {
+
+// Where the saved hotel is: a core::redis::Client's query, or a test's.
+using Query = std::function<bool(std::vector<core::redis::Command>, core::redis::Done)>;
+
+struct Config {
+    Query query;
+    std::string prefix = "hotel:";
+};
+
+// One per hotel; never destroyed before it, as its listeners stay on the hotel's events. Game thread.
+class Saver {
+public:
+    Saver(Hotel& h, core::AccountStore& accounts, Config config);
+    Saver(const Saver&) = delete;
+    Saver& operator=(const Saver&) = delete;
+
+    // Loads what was saved into the hotel, whose stores must still be empty, and from then on saves every change. done(true) on the
+    // game thread once the hotel is loaded and may open. done(false) when it could not be read: nothing was loaded, nothing is
+    // saved, and start may be called again. A hotel that opened without loading would hand out ids the saved users already have.
+    void start(std::function<void(bool loaded)> done);
+    // Once a second: tries again a transaction that failed (Redis down, or the queue full).
+    void housekeeping();
+
+    bool saving() const { return saving_; }
+    bool idle() const { return !in_flight_ && dirty_.empty(); }  // everything that changed is written
+    size_t transactions() const { return transactions_; }        // written, since start
+    size_t failures() const { return failures_; }                // that failed, since start
+
+private:
+    struct Dirty {
+        std::set<int32_t> users, rooms;
+        std::set<std::pair<int32_t, int32_t>> pairs;  // (a, b), a < b: their friendship and requests
+        std::set<std::string> accounts;               // usernames
+        bool empty() const { return users.empty() && rooms.empty() && pairs.empty() && accounts.empty(); }
+        void merge(Dirty&& other);
+    };
+
+    void listen();
+    void schedule();
+    void commit();
+    void committed(bool ok, Dirty written);
+    std::vector<core::redis::Command> transaction(const Dirty& d) const;
+    std::string key(const char* name) const { return config_.prefix + name; }
+
+    Hotel& h_;
+    core::AccountStore& accounts_;
+    Config config_;
+    bool loading_ = false;
+    bool saving_ = false;
+    bool commit_posted_ = false;
+    bool in_flight_ = false;
+    bool failing_ = false;  // the last transaction failed
+    Dirty dirty_;  // changed since the transaction in flight was made
+    size_t transactions_ = 0, failures_ = 0;
+};
+
+// A saved user's record, and back: from_json fills in a user just restored into the store. False when the JSON is not a user.
+std::string user_to_json(const User& u);
+bool user_from_json(std::string_view json, User& u);
+std::string room_to_json(const Room& r);
+bool room_from_json(std::string_view json, Room& r);
+
+}  // namespace hotel::persist

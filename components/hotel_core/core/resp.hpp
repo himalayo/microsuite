@@ -9,6 +9,8 @@
 #include <string_view>
 #include <vector>
 
+#include "core/config.hpp"
+
 namespace core::resp {
 
 // A command as Redis expects it: an array of bulk strings.
@@ -32,9 +34,9 @@ struct Reply {
     bool is_bulk() const { return type == Type::Bulk; }
 };
 
-// Limits a reply must stay within; anything bigger is treated as a protocol error.
-constexpr size_t MAX_BULK = 16 * 1024;
-constexpr size_t MAX_ITEMS = 1024;
+// Limits a reply must stay within; anything bigger is treated as a protocol error (core/config.hpp).
+constexpr size_t MAX_BULK = RESP_MAX_BULK;
+constexpr size_t MAX_ITEMS = RESP_MAX_ITEMS;
 constexpr int MAX_DEPTH = 4;
 
 // Reads one reply from src, which provides

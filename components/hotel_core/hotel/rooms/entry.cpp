@@ -83,7 +83,7 @@ void send_room_open(Hotel& h, User& u, Room& room) {
 // Arcturus's openRoom: past the access checks.
 void open_room(Hotel& h, User& u, Room& room) {
     send_to(u, HideDoorbellComposer{});
-    if (room.user_count() >= room.users_max && u.rank->full_rooms != Access::Yes && !is_room_owner(room, u))
+    if (room.user_count() >= room.users_max && u.rank().full_rooms != Access::Yes && !is_room_owner(room, u))
         return send_to(u, RoomEnterErrorComposer{RoomEnterErrorComposer::FULL});
     u.loading_room = room.id;
     if (!room.model_data) room.model_data = cached_room_model(room.model);
@@ -155,7 +155,7 @@ void enter_room(User& u, Room& room) {
 }  // namespace
 
 bool is_room_owner(const Room& room, const User& user) {
-    return room.owner_id == user.id || user.rank->any_room_owner == Access::Yes;
+    return room.owner_id == user.id || user.rank().any_room_owner == Access::Yes;
 }
 
 void leave_room(Hotel& h, User& u, bool hotel_view) {
@@ -202,7 +202,7 @@ bool on_room_enter(Hotel& h, Connection& c, Reader& r) {
     if (u.room) leave_room(h, u, false);
     Room* room = h.rooms.find(id);
     if (!room) return true;
-    if (is_room_owner(*room, u) || room->state == RoomState::Open || u.rank->enter_any_room == Access::Yes) {
+    if (is_room_owner(*room, u) || room->state == RoomState::Open || u.rank().enter_any_room == Access::Yes) {
         open_room(h, u, *room);
     } else if (room->state == RoomState::Locked) {
         // Arcturus rings the doorbell for anyone in the room with rights; nobody has rights but the owner, and the doorbell is not

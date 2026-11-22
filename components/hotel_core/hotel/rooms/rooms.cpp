@@ -19,6 +19,15 @@ Room* RoomStore::create(int32_t owner_id, std::string_view owner_name, std::stri
     r.category = category;
     r.users_max = users_max;
     r.trade_mode = trade_mode;
+    changed(r);
+    return &r;
+}
+
+Room* RoomStore::restore(int32_t id) {
+    if (id <= 0 || find(id) || rooms_.size() >= core::MAX_ROOMS) return nullptr;
+    Room& r = *rooms_.emplace_back(std::make_unique<Room>());
+    r.id = id;
+    next_id_ = std::max(next_id_, id + 1);
     return &r;
 }
 
@@ -30,7 +39,9 @@ Room* RoomStore::find(int32_t id) {
 const Room* RoomStore::find(int32_t id) const { return const_cast<RoomStore*>(this)->find(id); }
 
 bool RoomStore::remove(int32_t id) {
-    return std::erase_if(rooms_, [id](const std::unique_ptr<Room>& r) { return r->id == id; }) > 0;
+    if (std::erase_if(rooms_, [id](const std::unique_ptr<Room>& r) { return r->id == id; }) == 0) return false;
+    if (on_change_) on_change_(id);
+    return true;
 }
 
 size_t RoomStore::owned_by(int32_t user_id) const {

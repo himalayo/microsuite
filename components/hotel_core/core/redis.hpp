@@ -1,8 +1,10 @@
-// Redis client: one connection, owned by its own thread, so a slow or unreachable Redis never blocks the game thread. Plain POSIX
-// sockets, which lwIP provides on the ESP32.
+// Redis client: each Client is one connection, owned by its own thread, so a slow or unreachable Redis never blocks the game thread.
+// Plain POSIX sockets, which lwIP provides on the ESP32. start() and query() are the catalog's client, which every platform has;
+// hotel/persist, where a platform saves the hotel, has a Client of its own.
 #pragma once
 
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -25,11 +27,22 @@ struct Config {
     std::string password;  // empty: no AUTH
 };
 
-void start(Config config);
+class Client {
+public:
+    // Starts its thread, named name; once. Until then, and when the thread could not start, every query is refused.
+    void start(Config config, const char* name);
+    // Sends the commands as one pipeline, after those queued before them. When the connection fails partway, the pipeline is sent
+    // again once on a new connection, so it may run twice: fine for reads, and for writes that set values rather than add to them.
+    // done runs later on the game thread, like everything else that touches users, with either a reply for every command or ok
+    // false. False, without calling done, when REDIS_MAX_QUEUED requests are waiting already.
+    bool query(std::vector<Command> commands, Done done);
 
-// Sends the commands as one pipeline. When the connection fails partway, the pipeline is sent again once on a new connection, so
-// it may run twice: fine for reads, which is all the board does so far. done runs later on the game thread, like everything else that touches users, with
-// either a reply for every command or ok false. False, without calling done, when the request queue is full.
-bool query(std::vector<Command> commands, Done done);
+private:
+    struct State;
+    std::shared_ptr<State> s_;
+};
+
+void start(Config config);                              // the catalog's client
+bool query(std::vector<Command> commands, Done done);  // on it
 
 }  // namespace core::redis

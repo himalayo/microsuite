@@ -1,12 +1,16 @@
 // The accounts /api/login accepts: the one from the platform's configuration, and those made with POST /api/register. They live in
-// RAM until reboot, like the rest of the hotel. Only a salted PBKDF2 hash of each password is kept.
+// RAM, like the rest of the hotel, until reboot or, where the platform saves them (hotel/persist), for good. Only a salted PBKDF2
+// hash of each password is kept.
 #pragma once
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
+#include <string>
 #include <string_view>
+#include <unordered_map>
 
 #include "core/config.hpp"
 #include "core/crypto.hpp"
@@ -27,8 +31,8 @@ constexpr uint32_t PASSWORD_ITERATIONS = 1024;
 bool valid_username(std::string_view name);
 
 struct Account {
-    bool used = false;
     bool ready = false;  // its hash is made: until then the name is taken, but nobody can log in with it
+    bool configured = false;  // the platform's configured account, set again at every start: never saved
     char username[USERNAME_MAX + 1] = "";  // as registered; the configured account's too must fit
     std::array<uint8_t, 16> salt{};
     Digest hash{};
@@ -58,11 +62,23 @@ public:
     size_t count() const;
     void clear();  // for tests
 
-private:
-    Added insert(std::string_view username, std::string_view password);
-    Account* free_slot();
+    // added(account) is called once an account can log in, for every account but the configured one. One listener; game thread.
+    void on_added(std::function<void(const Account&)> added) { added_ = std::move(added); }
+    // A saved account (hotel/persist), ready at once; added is not called. taken when the name is, as the configured account's may.
+    Added restore(std::string_view username, const std::array<uint8_t, 16>& salt, const Digest& hash);
 
-    std::array<Account, MAX_ACCOUNTS> slots_{};
+private:
+    Added insert(std::string_view username, std::string_view password, bool configured);
+    Account* claim(std::string_view username);  // a new account with a fresh salt, or nullptr when there are MAX_ACCOUNTS
+    void tell(const Account& a) {
+        if (added_ && !a.configured) added_(a);
+    }
+
+    // Grows up to MAX_ACCOUNTS. Accounts are never removed, and a deque never moves what it holds as it grows, so an Account& stays
+    // valid: add_async holds one across the hash.
+    std::deque<Account> accounts_;
+    std::unordered_map<std::string, Account*> by_name_;  // by lowercased username
+    std::function<void(const Account&)> added_;
 };
 
 extern AccountStore g_accounts;

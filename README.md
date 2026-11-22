@@ -18,7 +18,8 @@ network. Real use needs TLS (`esp_https_server`), and per-client rather than glo
 Errors are `{"error":"..."}` with status 400, 401, 404, 409 (`username_taken`), 413, 429 (repeated failed logins, see `Retry-After`)
 or 503 (8 live sessions, or 8 accounts).
 
-Accounts live in RAM until reboot, like everything else (`core/accounts.hpp`). The one in `main/secrets.h` exists from the start;
+On the board, accounts live in RAM until reboot, like everything else (`core/accounts.hpp`); the Linux server saves them (see below).
+The one in `main/secrets.h` exists from the start;
 `/api/register` adds more. Usernames follow Arcturus's rules: 3 to 15 characters out of letters, digits and `-=!?@:,.`, unique ignoring
 case. Passwords are 8 to 64 bytes, kept only as salted PBKDF2-HMAC-SHA256. Hashing takes about 150 ms on the ESP32, so it runs on a
 thread of its own (`core/hasher.*`), and login and register answer once it is done; meanwhile the hotel carries on. Logins are hashed
@@ -126,8 +127,8 @@ as an ordinary Linux server on uWebSockets. Both serve the same endpoints and pa
 | `components/hotel_core/app.*` | starts every module; housekeeping and closed connections, for the platform to call |
 | `components/hotel_core/platform/` | the platform interface |
 | `components/hotel_core/api/` | `http.*` the REST API and test page as plain request and response, `json_ws.*` `/ws` |
-| `components/hotel_core/core/` | accounts and the password hashing thread, sessions and tokens, connection tables, table sizes (`config.hpp`), the Redis client (`redis.*`, `resp.hpp`), the packet arena (`packets.*`) |
-| `components/hotel_core/hotel/` | the `/hotel` protocol: `hotel.*` the `Hotel` that holds all of the hotel's state, connections, login and sending, `events.hpp` its events, `handlers.cpp` the incoming packets' dispatch; every feature folder has its own `composers.hpp` for its outgoing packets |
+| `components/hotel_core/core/` | accounts and the password hashing thread, sessions and tokens, connection tables, table sizes (`config.hpp`), the Redis clients (`redis.*`, `resp.hpp`), the packet arena (`packets.*`) |
+| `components/hotel_core/hotel/` | the `/hotel` protocol: `hotel.*` the `Hotel` that holds all of the hotel's state, connections, login and sending, `events.hpp` its events, `handlers.cpp` the incoming packets' dispatch, `persist/` saving it where the platform does (Linux); every feature folder has its own `composers.hpp` for its outgoing packets |
 | `hotel/protocol/` | `codec.hpp` reader and writer, `packets.hpp` every header ID, `composer.hpp` the outgoing packets' base, `connection.hpp` |
 | `hotel/common/` | text helpers, ranks and permissions |
 | `hotel/users/` | users and their changes, clothing, club, achievements, call-for-help topics |
@@ -149,9 +150,9 @@ by one; what the game thread sends is handed to each network thread once per loo
 `hotel/protocol/packets.hpp`, a composer for a reply in its feature's `composers.hpp`, and a `case` in `hotel/handlers.cpp`. The
 tests in `test/host/`, one per feature sharing `helpers.hpp`, show how a platform drives the core.
 
-The tables of accounts, sessions and connections are fixed-size arrays. The ESP32 keeps the defaults in `core/config.hpp`, 8
-accounts, 8 sessions and 7 sockets; the Linux build raises them to 256, 256 and 1024 in `linux/CMakeLists.txt`. Users and rooms grow
-as needed, and can be removed.
+Sessions and connections are fixed-size tables; accounts, users and rooms grow as needed up to a limit, and users and rooms can be
+removed. The ESP32 keeps the defaults in `core/config.hpp`: 8 sessions, 7 sockets, 8 accounts and 32 rooms. The Linux build raises
+them in `linux/CMakeLists.txt`, to 4096 sessions, sockets and rooms, and a million accounts.
 
 The hotel's state (users, rooms, friendships, connections) is one `hotel::Hotel`, owned by `app.cpp` and passed to whatever reads
 it, so a function's signature shows what it depends on. Anything held across a Redis round trip holds a `UserRef`, a user's id,
@@ -191,6 +192,17 @@ build fetches uWebSockets and cJSON.
 other way, `linux/hotel_server` reads them from environment variables, listed at the top of `linux/main.cpp`. RCON takes the same
 JSON lines as on the board, from stdin and from TCP on 127.0.0.1 only. RCON has no authentication, so any user on the machine can use
 the TCP port.
+
+Unlike the board, the Linux server keeps the hotel across restarts: accounts, users (profile, credits and currencies, rank,
+achievements and their badges), friendships, friend requests and rooms. Effects, clothing, club and the navigator's settings are not
+saved yet. `hotel/persist` saves them in Redis, by default the catalog's (`PERSIST_REDIS_*` for another), under keys prefixed
+`hotel:` (`HOTEL_PERSIST_PREFIX`); the keys are described at the top of `persist.hpp`. The hotel still runs on what is in RAM:
+every change to a saved field goes through a setter, or a store, that raises an event, and once the event is done the saver writes
+what changed, as it then is, in one `MULTI`/`EXEC`, one transaction at a time. A crash loses whole events and never half of one,
+so an item or credits moved between two users are saved on both sides or on neither. How much a crash can lose depends on Redis's
+persistence settings: with `appendonly yes` and `appendfsync everysec`, about a second. At start the server loads everything before
+it listens, and waits, trying every second, while Redis cannot be read. `HOTEL_PERSIST=0` saves nothing and starts empty, as
+`bench/run.sh` does.
 
 ## Benchmarks
 

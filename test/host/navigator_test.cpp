@@ -312,10 +312,10 @@ void rooms_and_navigator_search() {
     // DeleteRoom: only the owner's own, never their home room.
     send_from(61, in::DELETE_ROOM, i32_body(1));  // erin's
     CHECK(rooms.find(1));
-    erin->home_room = 1;
+    erin->set_home_room(1);
     send_from(60, in::DELETE_ROOM, i32_body(1));
     CHECK(rooms.find(1));
-    erin->home_room = 0;
+    erin->set_home_room(0);
     send_from(60, in::DELETE_ROOM, i32_body(1));
     CHECK(!rooms.find(1) && rooms.all().size() == 2);
     send_from(60, in::DELETE_ROOM, i32_body(42));  // none such: ignored

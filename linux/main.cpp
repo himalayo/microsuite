@@ -5,6 +5,10 @@
 //   HOTEL_RCON_PORT                          RCON over TCP on 127.0.0.1, off unless set. It has no authentication, like the board's
 //                                            serial port: anyone who can open a socket on this machine can use it
 //   REDIS_HOST, REDIS_PORT, REDIS_PASSWORD   the Redis with the catalog; without REDIS_HOST every query fails
+//   PERSIST_REDIS_HOST, _PORT, _PASSWORD     the Redis the hotel is saved in (hotel/persist), by default the catalog's. The hotel
+//                                            loads it before it listens, and waits while it cannot be read
+//   HOTEL_PERSIST                            0: save nothing, start empty every time (the benchmarks). Default 1
+//   HOTEL_PERSIST_PREFIX                     the saved keys' prefix, default "hotel:"
 //   HOTEL_THREADS                            network threads, 1 to 64; default one fewer than the CPUs, at most 4. The game itself
 //                                            runs on one more, the main thread (server.hpp)
 // RCON lines are also read from stdin, with replies on stdout. Logs go to stderr.
@@ -163,26 +167,34 @@ int main() {
         return 2;
     }
     config.redis = {env("REDIS_HOST"), env_int("REDIS_PORT", 6379), env("REDIS_PASSWORD")};
-    app::start(std::move(config));
-
-    const int port = env_int("HOTEL_PORT", 8080);
-    const std::string bind = env("HOTEL_BIND");
-    for (int i = 0; i < threads; i++) {
-        std::promise<bool> listening;
-        std::future<bool> ok = listening.get_future();
-        std::thread(network_thread, i, bind, port, std::move(listening)).detach();
-        if (!ok.get()) {
-            std::fprintf(stderr, "cannot listen on port %d\n", port);
-            return 1;
-        }
+    if (env("HOTEL_PERSIST", "1") != "0") {
+        config.persist = {env("PERSIST_REDIS_HOST", config.redis.host.c_str()),
+                          env_int("PERSIST_REDIS_PORT", config.redis.port),
+                          env("PERSIST_REDIS_PASSWORD", config.redis.password.c_str())};
+        config.persist_prefix = env("HOTEL_PERSIST_PREFIX", "hotel:");
+        if (config.persist.host.empty()) LOGW(TAG, "no Redis: nothing is saved");
     }
-    LOGI(TAG, "READY http://%s:%d/ (%d network threads)", bind.empty() ? "0.0.0.0" : bind.c_str(), port, threads);
+    // Listening, and RCON, once the hotel is loaded: a connection or a command before that could find it half loaded.
+    app::start(std::move(config), [threads] {
+        const int port = env_int("HOTEL_PORT", 8080);
+        const std::string bind = env("HOTEL_BIND");
+        for (int i = 0; i < threads; i++) {
+            std::promise<bool> listening;
+            std::future<bool> ok = listening.get_future();
+            std::thread(network_thread, i, bind, port, std::move(listening)).detach();
+            if (!ok.get()) {
+                std::fprintf(stderr, "cannot listen on port %d\n", port);
+                std::exit(1);
+            }
+        }
+        server::start_rcon(env_int("HOTEL_RCON_PORT", 0));
+        LOGI(TAG, "READY http://%s:%d/ (%d network threads)", bind.empty() ? "0.0.0.0" : bind.c_str(), port, threads);
+    });
 
     us_timer_t* timer = us_create_timer(reinterpret_cast<us_loop_t*>(uWS::Loop::get()), 0, 0);
     us_timer_set(timer, [](us_timer_t*) { app::housekeeping(); }, 1000, 1000);
     us_timer_t* room_timer = us_create_timer(reinterpret_cast<us_loop_t*>(uWS::Loop::get()), 0, 0);
     us_timer_set(room_timer, [](us_timer_t*) { app::room_tick(); }, 500, 500);
 
-    server::start_rcon(env_int("HOTEL_RCON_PORT", 0));
     server::run_game_loop();
 }

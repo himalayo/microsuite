@@ -447,10 +447,10 @@ void accept_and_decline_friend_requests() {
     CHECK(hotel::max_friends(*dave, now_s) == hotel::MAXIMUM_FRIENDS_HC);
     dave->inventory.club.remove(-1, now_s);
     CHECK(hotel::max_friends(*dave, now_s) == hotel::MAXIMUM_FRIENDS);
-    const hotel::Rank* rank = dave->rank;
-    dave->rank = &hotel::RANKS[6];  // Administrator
+    const hotel::Rank* rank = &dave->rank();
+    dave->set_rank(hotel::RANKS[6]);  // Administrator
     CHECK(hotel::max_friends(*dave, now_s) == std::numeric_limits<int32_t>::max());
-    dave->rank = rank;
+    dave->set_rank(*rank);
 
     g.remove_user(erin->id);
     g.remove_user(alice->id);

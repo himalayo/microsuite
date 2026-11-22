@@ -25,6 +25,17 @@ struct UserRemoving {
     User& user;
 };
 
-using Events = core::EventBus<Hotel, UserChanged, UserRemoving>;
+// Something between users a and b changed in Hotel::friends: their friendship, a relation either picked, or a friend request
+// either way. Published at once, after the change, as often as it changes.
+struct FriendsChanged {
+    int32_t a, b;
+};
+
+// A room was created or removed, or a saved field of it changed (RoomStore::changed). Published at once; the room may be gone.
+struct RoomChanged {
+    int32_t room_id;
+};
+
+using Events = core::EventBus<Hotel, UserChanged, UserRemoving, FriendsChanged, RoomChanged>;
 
 }  // namespace hotel

@@ -46,7 +46,7 @@ bool on_secure_login(Hotel& h, Connection& c, Reader& r) {
     const int64_t now_s = core::now_us() / core::US_PER_S;
 
     send(c, SecureLoginOKComposer{});
-    send(c, UserHomeRoomComposer{usr->home_room, 0});
+    send(c, UserHomeRoomComposer{usr->home_room(), 0});
     send(c, UserEffectsListComposer{usr->inventory.effects.effects()});
     send_user_clothes(h, *usr);  // after a Redis round trip, unless the user owns no clothing
     send(c, NewUserIdentityComposer{});

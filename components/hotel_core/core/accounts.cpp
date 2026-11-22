@@ -11,11 +11,10 @@ namespace {
 
 char lower(char ch) { return ch >= 'A' && ch <= 'Z' ? char(ch - 'A' + 'a') : ch; }
 
-bool same_name(std::string_view a, std::string_view b) {
-    if (a.size() != b.size()) return false;
-    for (size_t i = 0; i < a.size(); i++)
-        if (lower(a[i]) != lower(b[i])) return false;
-    return true;
+std::string lowered(std::string_view name) {
+    std::string s(name);
+    for (char& ch : s) ch = lower(ch);
+    return s;
 }
 
 }  // namespace
@@ -32,37 +31,43 @@ bool valid_username(std::string_view name) {
 AccountStore::Added AccountStore::add(std::string_view username, std::string_view password) {
     if (!valid_username(username)) return Added::invalid_username;
     if (password.size() < PASSWORD_MIN || password.size() > PASSWORD_MAX) return Added::invalid_password;
-    return insert(username, password);
+    return insert(username, password, false);
 }
 
 AccountStore::Added AccountStore::add_configured(std::string_view username, std::string_view password) {
     if (username.empty() || username.size() > USERNAME_MAX) return Added::invalid_username;
     if (password.empty()) return Added::invalid_password;
-    return insert(username, password);
+    return insert(username, password, true);
 }
 
-Account* AccountStore::free_slot() {
-    for (Account& a : slots_)
-        if (!a.used) return &a;
-    return nullptr;
-}
-
-namespace {
-void claim(Account& a, std::string_view username) {
-    a = Account{};
-    a.used = true;
+Account* AccountStore::claim(std::string_view username) {
+    if (accounts_.size() >= MAX_ACCOUNTS) return nullptr;
+    Account& a = accounts_.emplace_back();
     std::memcpy(a.username, username.data(), username.size());
     a.username[username.size()] = '\0';
     platform::random_bytes(a.salt);
+    by_name_.emplace(lowered(username), &a);
+    return &a;
 }
-}  // namespace
 
-AccountStore::Added AccountStore::insert(std::string_view username, std::string_view password) {
+AccountStore::Added AccountStore::insert(std::string_view username, std::string_view password, bool configured) {
     if (find(username)) return Added::taken;
-    Account* a = free_slot();
+    Account* a = claim(username);
     if (!a) return Added::full;
-    claim(*a, username);
     a->hash = pbkdf2_sha256(password, a->salt, PASSWORD_ITERATIONS);
+    a->ready = true;
+    a->configured = configured;
+    tell(*a);
+    return Added::ok;
+}
+
+AccountStore::Added AccountStore::restore(std::string_view username, const std::array<uint8_t, 16>& salt, const Digest& hash) {
+    if (username.empty() || username.size() > USERNAME_MAX) return Added::invalid_username;
+    if (find(username)) return Added::taken;
+    Account* a = claim(username);
+    if (!a) return Added::full;
+    a->salt = salt;
+    a->hash = hash;
     a->ready = true;
     return Added::ok;
 }
@@ -72,26 +77,26 @@ AccountStore::Added AccountStore::add_async(std::string_view username, std::stri
     if (!valid_username(username)) return Added::invalid_username;
     if (password.size() < PASSWORD_MIN || password.size() > PASSWORD_MAX) return Added::invalid_password;
     if (find(username)) return Added::taken;
-    Account* a = free_slot();
+    Account* a = claim(username);
     if (!a) return Added::full;
-    hasher::Salt salt;
-    platform::random_bytes(salt);
-    // Accounts are never removed, so a stays this account until the hash comes back.
-    if (!hasher::hash(std::string(password), salt, [a, done = std::move(done)](const Digest& h) {
+    // Accounts are never removed or moved, so a stays this account until the hash comes back.
+    if (!hasher::hash(std::string(password), a->salt, [this, a, done = std::move(done)](const Digest& h) {
             a->hash = h;
             a->ready = true;
+            tell(*a);
             done(*a);
-        }))
+        })) {
+        // The hashing thread is busy: the account is taken back, as if never added. It is the newest, so nothing else moves.
+        by_name_.erase(lowered(username));
+        accounts_.pop_back();
         return Added::busy;
-    claim(*a, username);
-    a->salt = salt;
+    }
     return Added::ok;
 }
 
 const Account* AccountStore::find(std::string_view username) const {
-    for (const Account& a : slots_)
-        if (a.used && same_name(a.username, username)) return &a;
-    return nullptr;
+    const auto it = by_name_.find(lowered(username));
+    return it == by_name_.end() ? nullptr : it->second;
 }
 
 namespace {
@@ -113,12 +118,11 @@ bool AccountStore::check_async(std::string_view username, std::string_view passw
     });
 }
 
-size_t AccountStore::count() const {
-    size_t n = 0;
-    for (const Account& a : slots_) n += a.used;
-    return n;
-}
+size_t AccountStore::count() const { return accounts_.size(); }
 
-void AccountStore::clear() { slots_ = {}; }
+void AccountStore::clear() {
+    by_name_.clear();
+    accounts_.clear();
+}
 
 }  // namespace core

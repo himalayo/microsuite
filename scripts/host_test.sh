@@ -1,14 +1,21 @@
 #!/bin/bash
 # Builds and runs the host unit tests in test/host with the system g++ (and OpenSSL's libcrypto, for SHA-256), without ESP-IDF or a
 # board. Each test links test/host/fake_platform.cpp, hotel_core's platform for tests. A test whose first line is
-# "// host_test: link hotel_core" also links all of hotel_core except the RCON commands, which need cJSON. hotel_core is compiled
-# once, in parallel, and linked into each of those tests; every test is a program of its own, so each starts with a fresh hotel.
+# "// host_test: link hotel_core" also links all of hotel_core except the RCON commands. hotel_core is compiled once, in parallel,
+# and linked into each of those tests; every test is a program of its own, so each starts with a fresh hotel. cJSON, which
+# hotel/persist needs, is the copy the Linux build fetches (or CJSON_DIR): configuring that build fetches it, if it has not yet.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 CORE_DIR="$ROOT/components/hotel_core"
 OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
-FLAGS=(-std=gnu++20 -Wall -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=all -I"$ROOT/test/host" -I"$CORE_DIR")
+CJSON_DIR=${CJSON_DIR:-$ROOT/build-linux/_deps/cjson-src}
+if [ ! -f "$CJSON_DIR/cJSON.c" ]; then
+    echo "fetching cJSON: configuring build-linux" >&2
+    cmake -S "$ROOT/linux" -B "$ROOT/build-linux" -G Ninja >/dev/null
+fi
+FLAGS=(-std=gnu++20 -Wall -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=all -I"$ROOT/test/host" -I"$CORE_DIR"
+       -I"$CJSON_DIR")
 export OUT
 export FLAGS_LINE="${FLAGS[*]}"
 
@@ -25,7 +32,8 @@ mkdir -p "$OUT/obj"
     xargs -P "$(nproc)" -I{} bash -c 'compile "$1" "$2"' _ {} "$ROOT"
 # The packet arena goes with the platform, which every test links: the platform is handed packets, and releases them.
 PLATFORM_OBJECTS="$OUT/obj/test_host_fake_platform.o $OUT/obj/components_hotel_core_core_packets.o"
-CORE_OBJECTS=$(ls "$OUT"/obj/components_*.o | grep -v core_packets.o)
+gcc -std=c99 -g -fsanitize=address,undefined -c "$CJSON_DIR/cJSON.c" -o "$OUT/obj/cjson.o"
+CORE_OBJECTS="$(ls "$OUT"/obj/components_*.o | grep -v core_packets.o | tr '\n' ' ') $OUT/obj/cjson.o"
 
 count=0
 for t in "$ROOT"/test/host/*_test.cpp; do

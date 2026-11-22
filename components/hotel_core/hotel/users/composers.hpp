@@ -54,12 +54,12 @@ protected:
             .str(user_.motto())
             .str(user_.username())
             .boolean(false)
-            .i32(user_.respect_points_received)
-            .i32(user_.respect_points_to_give)
-            .i32(user_.pet_respect_points_to_give)
+            .i32(user_.respect_points_received())
+            .i32(user_.respect_points_to_give())
+            .i32(user_.pet_respect_points_to_give())
             .boolean(false)
             .str("01-01-1970 00:00:00")
-            .boolean(user_.allow_name_change)
+            .boolean(user_.allow_name_change())
             .boolean(false);
     }
 private:
@@ -72,8 +72,8 @@ public:
     explicit UserPermissionsComposer(const User& usr, int64_t now_s = core::now_us() / core::US_PER_S)
         : Composer(packets::out::USER_PERMISSIONS),
           club_level_(usr.inventory.club.active(now_s) ? 2 : 0),
-          level_(usr.rank->level),
-          ambassador_(usr.rank->ambassador == Access::Yes) {}
+          level_(usr.rank().level),
+          ambassador_(usr.rank().ambassador == Access::Yes) {}
 
 protected:
     void body(Writer& w) const override { w.i32(club_level_).i32(level_).boolean(ambassador_); }
@@ -123,7 +123,7 @@ public:
     explicit UserAchievementScoreComposer(const User& usr) : Composer(packets::out::USER_ACHIEVEMENT_SCORE), user_(usr) {}
 
 protected:
-    void body(Writer& w) const override { w.i32(user_.achievement_score); }
+    void body(Writer& w) const override { w.i32(user_.achievement_score()); }
 
 private:
     const User& user_;
@@ -363,7 +363,7 @@ private:
 
 class UserCreditsComposer : public Composer {
 public:
-    UserCreditsComposer(User& usr) : Composer(packets::out::USER_CREDITS), credits_(usr.credits) {}
+    UserCreditsComposer(User& usr) : Composer(packets::out::USER_CREDITS), credits_(usr.credits()) {}
     UserCreditsComposer(int32_t credits) : Composer(packets::out::USER_CREDITS), credits_(credits) {}
 protected:
     void body(Writer& w) const override { w.str(std::to_string(credits_) + ".0"); }

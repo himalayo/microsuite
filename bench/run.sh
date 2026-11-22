@@ -19,6 +19,7 @@ fi
 counts=("$@")
 [ ${#counts[@]} -gt 0 ] || counts=(25 50 100 200 250)
 (cd "$ROOT/bench" && go build -o "$BIN" .)
+export HOTEL_PERSIST=0  # every run starts from an empty hotel, and its bench users are not saved
 export BENCH_PASSWORD=bench-password  # the benchN accounts' password: they exist only on this test server, until it stops
 WARMUP=(-idle 2s -chat 8s -walk 8s)
 # shellcheck disable=SC2206

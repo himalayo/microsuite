@@ -5,8 +5,10 @@
 //   room_models   hash name -> "door_x|door_y|door_dir|club_only|heightmap"   (heightmap rows separated by \r\n, as in the database)
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -96,6 +98,12 @@ struct Room {
 
 class RoomStore {
 public:
+    // on_change(id) is called after a room is created or removed (hotel/persist saves it from it). Whatever changes a saved field of
+    // a room later (its settings) must call changed(room) too.
+    explicit RoomStore(std::function<void(int32_t)> on_change = {}) : on_change_(std::move(on_change)) {}
+    RoomStore(const RoomStore&) = delete;
+    RoomStore& operator=(const RoomStore&) = delete;
+
     // The new room, with the next id (ids are never reused), or nullptr when the hotel already has core::MAX_ROOMS.
     Room* create(int32_t owner_id, std::string_view owner_name, std::string_view name, std::string_view description, std::string_view model, int32_t category,
                  int32_t users_max, int32_t trade_mode);
@@ -103,6 +111,15 @@ public:
     const Room* find(int32_t id) const;
     bool remove(int32_t id);  // false when there is no such room
     size_t owned_by(int32_t user_id) const;
+    void changed(const Room& room) {
+        if (on_change_) on_change_(room.id);
+    }
+
+    // ---- for hotel/persist ----
+    // A saved room with its saved id, to fill in; nullptr when the id is taken or not positive. Later ids come after it. No on_change.
+    Room* restore(int32_t id);
+    int32_t next_id() const { return next_id_; }  // ids below it are used or were
+    void reserve_ids(int32_t next) { next_id_ = std::max(next_id_, next); }
 
     // Every room as a const Room&, oldest first. A room stays where it is until it is removed, so pointers to it last until then.
     auto all() const {
@@ -113,6 +130,7 @@ public:
     }
 
 private:
+    std::function<void(int32_t)> on_change_;
     std::vector<std::unique_ptr<Room>> rooms_;
     int32_t next_id_ = 1;
 };

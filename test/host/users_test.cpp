@@ -144,10 +144,9 @@ void achievements_from_redis() {
 // AchievementList for one achievement, three levels, at several progresses, against what Arcturus's AchievementListComposer sends.
 void achievement_list_follows_progress() {
     const hotel::Achievement ach{.id = 7, .name = "Login", .category = "identity", .levels = "1:5:10:0:10,2:8:20:0:20,3:15:30:4:30"};
-    hotel::User u;
     auto entry_at = [&](int32_t progress) {
-        u.achievements.clear();
-        if (progress >= 0) u.achievements.push_back({7, progress});
+        hotel::User u;
+        if (progress >= 0) u.set_achievement_progress(7, progress);
         std::vector<uint8_t> bytes(256);
         hotel::Writer w{std::span<uint8_t>(bytes)};
         CHECK((hotel::AchievementListComposer{u, std::span(&ach, 1)}.compose(w)));
@@ -179,7 +178,7 @@ void progressing_an_achievement() {
     CHECK(login(38, token_for("dave")));
     fake::run_posted();
     const hotel::Achievement ach{.id = 40, .name = "Chef", .category = "games", .levels = "1:2:10:0:5,2:5:20:105:15,3:9:0:0:25"};
-    const int32_t score = dave->achievement_score;
+    const int32_t score = dave->achievement_score();
     auto step = [&](int32_t amount, hotel::Progressed expected, std::vector<uint16_t> packets) {
         fake::sent.clear();
         CHECK(hotel::progress_achievement(*dave, ach, amount) == expected);
@@ -198,7 +197,7 @@ void progressing_an_achievement() {
     const hotel::inventory::Badge* badge = dave->inventory.badges.find("ach_chef1");  // case ignored
     CHECK(badge && badge->code == "ACH_Chef1");
     const int32_t badge_id = badge ? badge->id : -1;
-    CHECK(dave->achievement_score == score + 5 && dave->currency(0) == 10);
+    CHECK(dave->achievement_score() == score + 5 && dave->currency(0) == 10);
     for (const fake::Sent& s : fake::sent) {
         BodyReader r{s.bytes};
         switch (header_of(s)) {
@@ -219,7 +218,7 @@ void progressing_an_achievement() {
     step(3, P::LevelUp, {out::ACHIEVEMENT_PROGRESS, out::ACHIEVEMENT_UNLOCKED, out::ADD_HABBO_ITEM, out::USER_POINTS});
     CHECK(dave->inventory.badges.find("ACH_Chef1") == nullptr && dave->inventory.badges.find("ACH_Chef2") &&
           dave->inventory.badges.find("ACH_Chef2")->id == badge_id && dave->inventory.badges.badges().size() == 1);
-    CHECK(dave->achievement_score == score + 20 && dave->currency(105) == 20 && dave->currency(0) == 10);
+    CHECK(dave->achievement_score() == score + 20 && dave->currency(105) == 20 && dave->currency(0) == 10);
     for (const fake::Sent& s : fake::sent) {
         BodyReader r{s.bytes};
         if (header_of(s) == out::ACHIEVEMENT_UNLOCKED)
@@ -228,7 +227,7 @@ void progressing_an_achievement() {
     }
     // Past the last level in one go (5 + 10): level 3, no reward (amount 0), so no UserPoints
     step(10, P::LevelUp, {out::ACHIEVEMENT_PROGRESS, out::ACHIEVEMENT_UNLOCKED, out::ADD_HABBO_ITEM});
-    CHECK(dave->achievement_score == score + 45 && dave->achievement_progress(40) == 15);
+    CHECK(dave->achievement_score() == score + 45 && dave->achievement_progress(40) == 15);
     if (!fake::sent.empty()) {  // at the last level: target is level 3, no next level, achieved
         BodyReader r{fake::sent[0].bytes};
         CHECK((read_entry(r) == ListEntry{40, 3, "ACH_Chef3", 9, 0, 0, 0, 15, true, "games", "", 3, 0}) && r.at_end());
@@ -253,7 +252,7 @@ void request_credits() {
     CHECK(headers_sent_to(39) == (std::vector<uint16_t>{out::USER_CREDITS, out::USER_CURRENCY}));
     if (fake::sent.size() == 2) {
         BodyReader credits{fake::sent[0].bytes};
-        CHECK(credits.str() == std::to_string(dave->credits) + ".0" && credits.at_end());
+        CHECK(credits.str() == std::to_string(dave->credits()) + ".0" && credits.at_end());
         BodyReader r{fake::sent[1].bytes};
         CHECK(r.i32() == int32_t(std::size(hotel::DEFAULT_CURRENCIES)));
         for (int32_t type : hotel::DEFAULT_CURRENCIES)  // every type, 0 when the user has none, as Arcturus

@@ -58,7 +58,10 @@ void log_out_removed(Hotel& h, const UserRemoving& e) {
 
 }  // namespace
 
-Hotel::Hotel() : users([this] { schedule_user_changes(*this); }) {
+Hotel::Hotel()
+    : users([this] { schedule_user_changes(*this); }),
+      rooms([this](int32_t id) { events.publish(*this, RoomChanged{id}); }),
+      friends(users, [this](int32_t a, int32_t b) { events.publish(*this, FriendsChanged{a, b}); }) {
     // The hotel's own listeners, in the order they are told.
     events.listen<UserChanged>(friends_on_user_changed);
     events.listen<UserRemoving>(rooms_on_user_removing);

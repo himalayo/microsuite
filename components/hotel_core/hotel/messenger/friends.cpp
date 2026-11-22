@@ -156,7 +156,7 @@ void friends_on_user_removing(Hotel& h, const UserRemoving& e) {
 }
 
 int32_t max_friends(const User& user, int64_t now_s) {
-    if (allowed(user.rank->infinite_friends, false)) return std::numeric_limits<int32_t>::max();
+    if (allowed(user.rank().infinite_friends, false)) return std::numeric_limits<int32_t>::max();
     return user.inventory.club.active(now_s) ? MAXIMUM_FRIENDS_HC : MAXIMUM_FRIENDS;
 }
 

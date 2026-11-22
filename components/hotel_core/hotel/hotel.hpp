@@ -39,9 +39,10 @@ struct Hotel {
     Hotel(const Hotel&) = delete;
     Hotel& operator=(const Hotel&) = delete;
 
+    // Each store tells the events below of its changes (hotel.cpp).
     UserStore users;
     RoomStore rooms;
-    FriendGraph friends{users};
+    FriendGraph friends;
     // The /hotel connections. Their slots never move, so a queued send can hold its Connection (see send).
     core::ClientTable<Connection> clients;
     Events events;  // hotel/events.hpp

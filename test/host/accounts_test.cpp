@@ -108,6 +108,9 @@ void configured_account() {
 void full_store_refuses() {
     core::AccountStore s;
     for (size_t i = 0; i < core::MAX_ACCOUNTS; i++) CHECK(s.add("user" + std::to_string(i), "long enough") == Added::ok);
+    const core::Account* first = s.find("USER0");
+    for (size_t i = 0; i < core::MAX_ACCOUNTS; i++) CHECK(s.find("user" + std::to_string(i)) != nullptr);
+    CHECK(first && std::string_view(first->username) == "user0" && s.check("user0", "long enough") == first);  // not moved
     CHECK(s.add("onemore", "long enough") == Added::full);
     CHECK(s.add("user0", "long enough") == Added::taken);  // taken is still told apart from full
     CHECK(s.count() == core::MAX_ACCOUNTS);
@@ -176,7 +179,7 @@ void hasher_refuses_when_full() {
     bool extra_called = false;
     CHECK(!s.check_async("Judy", "long enough", [&](const core::Account*) { extra_called = true; }));
     CHECK(s.add_async("Mallory", "long enough", [](const core::Account&) {}) == Added::busy);
-    CHECK(s.find("Mallory") == nullptr);  // a refused registration does not keep the name
+    CHECK(s.find("Mallory") == nullptr && s.count() == 1);  // a refused registration does not keep the name, or a slot
     CHECK(wait_for([&] { return answers == int(core::MAX_PENDING_HASHES); }));
     CHECK(!extra_called);
     CHECK(core::hasher::pending() == 0);

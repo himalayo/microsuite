@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -36,6 +37,10 @@ constexpr uint32_t IN_ROOM = 1u << 1;
 constexpr uint32_t LOOK = 1u << 2;
 constexpr uint32_t MOTTO = 1u << 3;
 constexpr uint32_t GENDER = 1u << 4;
+constexpr uint32_t SAVED = 1u << 5;    // something only saving cares about: credits, currencies, achievements, rank, ...
+constexpr uint32_t CREATED = 1u << 6;  // new in the store (UserStore::add)
+// What a saved user record holds (hotel/persist): a change to any of these is to be written.
+constexpr uint32_t PERSISTED = LOOK | MOTTO | GENDER | SAVED | CREATED;
 }  // namespace changed
 
 // A user, by id, to hold across an async step (a Redis query, a posted task) instead of a User& that could be removed meanwhile:
@@ -46,8 +51,9 @@ struct UserRef {
     bool operator==(const UserRef&) const = default;
 };
 
-// The fields other parts of the hotel react to are private, behind a setter that records the change, so none can be changed without
-// the listeners hearing of it. The rest are plain fields until something needs to react to them.
+// The fields other parts of the hotel react to, and those that are saved (hotel/persist), are private, behind a setter that records
+// the change, so none can be changed without the listeners hearing of it. The rest are plain fields until something needs to react
+// to them.
 struct User {
     User() : inventory(*this) {}
     // The inventory refers back to this User, so a copy or a move would point at the original: users stay in place in UserStore.
@@ -69,53 +75,72 @@ struct User {
     void set_motto(std::string_view v) { set(motto_, v, changed::MOTTO); }
     const std::string& gender() const { return gender_; }  // "M" or "F"
     void set_gender(std::string_view v) { set(gender_, v, changed::GENDER); }
+    // For the parts of a user that keep their own state, such as the badges: something saved changed.
+    void mark_saved() { mark(changed::SAVED); }
     // What changed since the last call, as changed:: bits, and forgets it: for flush_user_changes.
     uint32_t take_changes() { return std::exchange(changes_, 0); }
 
-    core::Digest username_hash{};
-    int32_t home_room = 0;
-    int32_t credits = 2500;
-    int32_t pixels = 500;
-    int32_t points = 10;
-    uint32_t respect_points_received = 0;
-    uint32_t respect_points_given = 0;
-    uint32_t respect_points_to_give = 3;
-    uint32_t pet_respect_points_to_give = 3;
-    bool allow_name_change = false;
-    const Rank* rank = &DEFAULT_RANK;  // an entry of RANKS, never null
-    int32_t achievement_score = 0;
+    // ---- saved: each setter records changed::SAVED ----
+    int32_t home_room() const { return home_room_; }
+    void set_home_room(int32_t v) { set(home_room_, v, changed::SAVED); }
+    int32_t credits() const { return credits_; }
+    void set_credits(int32_t v) { set(credits_, v, changed::SAVED); }
+    int32_t pixels() const { return pixels_; }
+    void set_pixels(int32_t v) { set(pixels_, v, changed::SAVED); }
+    int32_t points() const { return points_; }
+    void set_points(int32_t v) { set(points_, v, changed::SAVED); }
+    uint32_t respect_points_received() const { return respect_points_received_; }
+    void set_respect_points_received(uint32_t v) { set(respect_points_received_, v, changed::SAVED); }
+    uint32_t respect_points_given() const { return respect_points_given_; }
+    void set_respect_points_given(uint32_t v) { set(respect_points_given_, v, changed::SAVED); }
+    uint32_t respect_points_to_give() const { return respect_points_to_give_; }
+    void set_respect_points_to_give(uint32_t v) { set(respect_points_to_give_, v, changed::SAVED); }
+    uint32_t pet_respect_points_to_give() const { return pet_respect_points_to_give_; }
+    void set_pet_respect_points_to_give(uint32_t v) { set(pet_respect_points_to_give_, v, changed::SAVED); }
+    bool allow_name_change() const { return allow_name_change_; }
+    void set_allow_name_change(bool v) { set(allow_name_change_, v, changed::SAVED); }
+    const Rank& rank() const { return *rank_; }
+    void set_rank(const Rank& v) { set(rank_, &v, changed::SAVED); }  // an entry of RANKS
+    int32_t achievement_score() const { return achievement_score_; }
+    void set_achievement_score(int32_t v) { set(achievement_score_, v, changed::SAVED); }
+
     // Progress in the achievements the user has started, by achievement id (see hotel/users/achievements.hpp).
     struct AchievementProgress {
         int32_t achievement_id;
         int32_t progress;
+        bool operator==(const AchievementProgress&) const = default;
     };
-    std::vector<AchievementProgress> achievements;
+    const std::vector<AchievementProgress>& achievements() const { return achievements_; }
     // The user's progress in an achievement, or -1 when they have not started it (Arcturus's getAchievementProgress).
     int32_t achievement_progress(int32_t achievement_id) const {
-        for (const AchievementProgress& p : achievements)
+        for (const AchievementProgress& p : achievements_)
             if (p.achievement_id == achievement_id) return p.progress;
         return -1;
     }
     void set_achievement_progress(int32_t achievement_id, int32_t progress) {
-        for (AchievementProgress& p : achievements)
+        mark(changed::SAVED);
+        for (AchievementProgress& p : achievements_)
             if (p.achievement_id == achievement_id) return void(p.progress = progress);
-        achievements.push_back({achievement_id, progress});
+        achievements_.push_back({achievement_id, progress});
     }
 
     // Activity points by currency type (Arcturus's users_currency): 0 for a type the user has none of.
-    std::vector<Currency> currencies;
+    const std::vector<Currency>& currencies() const { return currencies_; }
     int32_t currency(int32_t type) const {
-        for (const Currency& c : currencies)
+        for (const Currency& c : currencies_)
             if (c.type == type) return c.amount;
         return 0;
     }
     // Adds amount (which may be negative) and returns the new balance.
     int32_t add_currency(int32_t type, int32_t amount) {
-        for (Currency& c : currencies)
+        mark(changed::SAVED);
+        for (Currency& c : currencies_)
             if (c.type == type) return c.amount += amount;
-        currencies.push_back({type, amount});
+        currencies_.push_back({type, amount});
         return amount;
     }
+
+    core::Digest username_hash{};
     std::vector<int32_t> favorite_rooms;  // room ids
     std::vector<SavedSearch> saved_searches;
     NavigatorWindow navigator_window;
@@ -145,6 +170,9 @@ private:
     void set(T& field, const V& v, uint32_t what) {
         if (field == v) return;  // no change, nothing to tell
         field = v;
+        mark(what);
+    }
+    void mark(uint32_t what) {
         if (changes_ == 0) first_change();
         changes_ |= what;
     }
@@ -157,11 +185,25 @@ private:
     std::string look_ = "hr-115-42.hd-195-19.ch-3030-82.lg-275-1408.fa-1201.ca-1804-64";
     std::string motto_;
     std::string gender_ = "M";
+    int32_t home_room_ = 0;
+    int32_t credits_ = 2500;
+    int32_t pixels_ = 500;
+    int32_t points_ = 10;
+    uint32_t respect_points_received_ = 0;
+    uint32_t respect_points_given_ = 0;
+    uint32_t respect_points_to_give_ = 3;
+    uint32_t pet_respect_points_to_give_ = 3;
+    bool allow_name_change_ = false;
+    const Rank* rank_ = &DEFAULT_RANK;  // never null
+    int32_t achievement_score_ = 0;
+    std::vector<AchievementProgress> achievements_;
+    std::vector<Currency> currencies_;
     uint32_t changes_ = 0;
 };
 
-// Every user since boot. Users stay where they are until removed, so a User& (and a User*) is valid until then; to hold one across an
-// async step, keep its UserRef. Not copyable or movable: each user points back at its store.
+// Every user: made since boot, or loaded from what was saved (hotel/persist). Users stay where they are until removed, so a User&
+// (and a User*) is valid until then; to hold one across an async step, keep its UserRef. Not copyable or movable: each user points
+// back at its store.
 class UserStore {
 public:
     // on_change is called on a user's first change since its changes were last taken (User::take_changes), so the listeners can be
@@ -177,19 +219,23 @@ public:
     const User* find_by_id(int32_t id) const;
     User* find_by_username(std::string_view username);
 
-    // The existing user, or a new one with the next id (ids are never reused).
+    // The existing user, or a new one with the next id (ids are never reused), marked changed::CREATED.
     User* add(std::string_view username) {
-        User* usr = this->find_by_username(username);
-        if (usr) return usr;
-        usr = &slots_.emplace_back();
-        usr->store_ = this;
-        usr->id = this->count_;
-        this->count_++;
-        usr->username_hash = core::sha256(username);
-        usr->username_ = std::string(username.data(), username.size());
-        usr->club_message_last_modified_s = core::now_us() / core::US_PER_S;  // as Arcturus starts it, when the user is loaded
+        if (User* usr = this->find_by_username(username)) return usr;
+        User* usr = place(count_, username);
+        usr->mark(changed::CREATED);
         return usr;
     }
+    // A saved user, with their saved id, for hotel/persist to fill in; nullptr when the id or the name is taken, or id is not
+    // positive. Later ids come after it. Marks no change.
+    User* restore(int32_t id, std::string_view username) {
+        if (id <= 0 || find_by_id(id) || find_by_username(username)) return nullptr;
+        return place(id, username);
+    }
+    // The id the next new user gets; ids below it are used or were. Saved with the users, so a removed user's id is not reused
+    // after a restart.
+    uint32_t next_id() const { return count_; }
+    void reserve_ids(uint32_t next) { count_ = std::max(count_, next); }
 
     // Forgets the user. Only once nothing else points at them: false, removing nothing, while they are in or entering a room or
     // logged in on a connection, or when there is no such user. hotel::remove_user unlinks them first.
@@ -203,6 +249,17 @@ public:
 
 private:
     friend struct User;
+
+    User* place(uint32_t id, std::string_view username) {
+        User* usr = &slots_.emplace_back();
+        usr->store_ = this;
+        usr->id = int32_t(id);
+        count_ = std::max(count_, id + 1);
+        usr->username_hash = core::sha256(username);
+        usr->username_ = std::string(username.data(), username.size());
+        usr->club_message_last_modified_s = core::now_us() / core::US_PER_S;  // as Arcturus starts it, when the user is loaded
+        return usr;
+    }
 
     uint32_t count_ = 1;
     std::function<void()> on_change_;

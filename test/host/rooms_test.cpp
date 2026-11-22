@@ -137,7 +137,7 @@ void entering_rooms() {
         CHECK(r.i32() == 1 && r.i32() == frank->id && r.str() == "frank" && r.str() == frank->motto() && r.str() == frank->look());
         CHECK(r.i32() == 0 && r.i32() == 1 && r.i32() == 0 && r.str() == "0.0" && r.i32() == 2 && r.i32() == 1);  // unit 0 at the door
         CHECK(r.str() == frank->gender() && r.i32() == -1 && r.i32() == -1 && r.str().empty() && r.str().empty());
-        CHECK(r.i32() == frank->achievement_score && r.boolean() && r.at_end());
+        CHECK(r.i32() == frank->achievement_score() && r.boolean() && r.at_end());
     }
     if (const fake::Sent* s = sent_with(71, out::ROOM_USER_STATUS)) {
         BodyReader r{s->bytes};
@@ -593,8 +593,8 @@ void room_actions() {
     CHECK(gina->chat_counter == 6);
     gina->chat_counter = 0;
     // A rank with a prefix: the name changes around the message.
-    const hotel::Rank* member = hank->rank;
-    hank->rank = hotel::find_rank(7);
+    const hotel::Rank* member = &hank->rank();
+    hank->set_rank(*hotel::find_rank(7));
     send_from(83, in::SHOUT, chat_body("hear ye", 0));
     CHECK(headers_sent_to(82) == (std::vector<uint16_t>{out::ROOM_UNIT_IDLE, out::ROOM_USER_TYPING, out::ROOM_USER_NAME_CHANGED,
                                                         out::ROOM_USER_SHOUT, out::ROOM_USER_NAME_CHANGED}));
@@ -602,7 +602,7 @@ void room_actions() {
         BodyReader r{s->bytes};
         CHECK(r.i32() == hank->id && r.i32() == 1 && r.str() == "[<font color=\"#A1A1A1\">ADM</font>] frank" && r.at_end());
     }
-    hank->rank = member;
+    hank->set_rank(*member);
 
     // Typing, dancing, waving: to everyone.
     send_from(83, in::START_TYPING, {});

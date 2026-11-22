@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <ranges>
 #include <vector>
 
@@ -41,8 +42,10 @@ private:
 
 class FriendGraph {
 public:
-    // Only ids of users in this store can become friends.
-    explicit FriendGraph(const UserStore& users) : users_(users) {}
+    // Only ids of users in this store can become friends. on_change(x, y) is called after anything between x and y changed: their
+    // friendship, a relation either picked, or a request either way (hotel/persist saves the pair from it).
+    explicit FriendGraph(const UserStore& users, std::function<void(int32_t, int32_t)> on_change = {})
+        : users_(users), on_change_(std::move(on_change)) {}
     const UserStore& users() const { return users_; }
 
     // False when x == y, either is not a user, or they already are friends. Drops any request between them.
@@ -74,20 +77,24 @@ public:
         return std::ranges::any_of(requests_, [from, to](const FriendRequest& r) { return r.from == from && r.to == to; });
     }
     // Drops the requests between x and y, either way, as Arcturus's deleteFriendRequests. False when there were none.
-    bool remove_requests_between(int32_t x, int32_t y) {
-        return std::erase_if(requests_, [x, y](const FriendRequest& r) {
-                   return (r.from == x && r.to == y) || (r.from == y && r.to == x);
-               }) > 0;
-    }
+    bool remove_requests_between(int32_t x, int32_t y);
     // Drops every request to the user, as Arcturus's deleteAllFriendRequests.
-    void remove_requests_to(int32_t to) {
-        std::erase_if(requests_, [to](const FriendRequest& r) { return r.to == to; });
-    }
+    void remove_requests_to(int32_t to);
     // The ids of the users who asked to be to's friends, oldest first: what the client lists, as Arcturus's loadFriendRequests.
     auto requests_to(int32_t to) const {
         return requests_ | std::views::filter([to](const FriendRequest& r) { return r.to == to; }) |
                std::views::transform(&FriendRequest::from);
     }
+
+    // ---- for hotel/persist: saving and loading, without on_change ----
+    // The request's place in the order requests were made, or -1 when there is none.
+    int64_t request_order(int32_t from, int32_t to) const {
+        const auto it = std::ranges::find_if(requests_, [from, to](const FriendRequest& r) { return r.from == from && r.to == to; });
+        return it == requests_.end() ? -1 : it->order;
+    }
+    // A saved friendship or request, as befriend and request_friendship would check them; requests in order of order.
+    bool restore_friendship(int32_t x, int32_t y, Relation x_to_y, Relation y_to_x);
+    bool restore_request(int32_t from, int32_t to, int64_t order);
 
 private:
     struct Friendship {
@@ -102,7 +109,12 @@ private:
 
     struct FriendRequest {
         int32_t from, to;
+        int64_t order;  // next_order_ when it was made: requests_ is in this order
     };
+
+    void changed(int32_t x, int32_t y) {
+        if (on_change_) on_change_(x, y);
+    }
 
     std::vector<Friendship>::const_iterator find(int32_t x, int32_t y) const {
         const auto [a, b] = std::minmax(x, y);
@@ -110,8 +122,10 @@ private:
     }
 
     const UserStore& users_;
+    std::function<void(int32_t, int32_t)> on_change_;
     std::vector<Friendship> friendships_;
     std::vector<FriendRequest> requests_;  // in the order they were made
+    int64_t next_order_ = 1;
 };
 
 inline const User& FriendRef::user() const { return *graph_->users().find_by_id(other_); }
