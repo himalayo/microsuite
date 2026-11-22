@@ -19,8 +19,8 @@ void club_changed(User& user, int64_t now_s) {
     send(*c, UserPermissionsComposer{user, now_s});
 }
 
-void expire_club(int64_t now_s) {
-    for (User& u : g_users)
+void expire_club(UserStore& users, int64_t now_s) {
+    for (User& u : users)
         if (u.inventory.club.expire(now_s)) club_changed(u, now_s);
 }
 

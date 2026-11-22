@@ -4,13 +4,23 @@
 //
 // The platform's WebSocket endpoint feeds connections in through on_open / on_message / on_closed, on the game thread, and refuses
 // on its own text messages, fragmented ones and anything over MAX_IN_PACKET, closing the connection.
+//
+// All of the hotel's state is in one Hotel, which the app owns (app.cpp) and hands to whatever needs it: a function that reads
+// users, rooms or friendships takes the Hotel (or the one store it needs), so what depends on what shows in its signature.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <span>
+#include <vector>
 
+#include "core/clients.hpp"
+#include "core/redis.hpp"
+#include "hotel/events.hpp"
+#include "hotel/messenger/friend_graph.hpp"
 #include "hotel/protocol/connection.hpp"
+#include "hotel/rooms/rooms.hpp"
 #include "hotel/users/users.hpp"
 
 namespace hotel {
@@ -22,13 +32,31 @@ constexpr size_t MAX_IN_PACKET = 512;  // clients only send small packets
 // block of heap (the /ws tick's largest_block), which a packet needs while it waits to be sent.
 constexpr size_t MAX_OUT_PACKET = 32 * 1024;
 
-void start();  // listens for ended sessions
+// The whole hotel: everything that lasts between events. Not copyable or movable: users, rooms and connections are pointed at where
+// they are.
+struct Hotel {
+    Hotel();
+    Hotel(const Hotel&) = delete;
+    Hotel& operator=(const Hotel&) = delete;
+
+    UserStore users;
+    RoomStore rooms;
+    FriendGraph friends{users};
+    // The /hotel connections. Their slots never move, so a queued send can hold its Connection (see send).
+    core::ClientTable<Connection> clients;
+    Events events;  // hotel/events.hpp
+
+    uint32_t next_serial = 0;          // the last Connection::serial given
+    bool user_changes_posted = false;  // a flush of user changes is queued (hotel/users/user_events.hpp)
+};
+
+void start(Hotel& h);  // listens for ended sessions
 
 // ---- from the platform's endpoint ----
-bool on_open(int conn);                                     // the handshake completed; false refuses the connection (table full)
-bool on_message(int conn, std::span<const uint8_t> bytes);  // one binary message; false closes the connection
-void on_closed(int conn);
-void housekeeping(int64_t now_us);  // once a second: authentication timeouts, club periods that run out
+bool on_open(Hotel& h, int conn);                                     // the handshake completed; false refuses the connection (table full)
+bool on_message(Hotel& h, int conn, std::span<const uint8_t> bytes);  // one binary message; false closes the connection
+void on_closed(Hotel& h, int conn);
+void housekeeping(Hotel& h, int64_t now_us);  // once a second: authentication timeouts, club periods that run out
 
 // ---- for the game ----
 
@@ -38,12 +66,23 @@ void housekeeping(int64_t now_us);  // once a second: authentication timeouts, c
 bool send(Connection& c, const Composer& packet);
 
 // Sends one packet to every logged-in connection.
-void broadcast(const Composer& packet);
+void broadcast(Hotel& h, const Composer& packet);
 
 // The user's open connection, or nullptr when they have none.
 Connection* connection_of(const User& u);
 
 // Closes the connection. The user goes offline once its socket has closed, unless they have logged in again.
 void disconnect(Connection& c);
+
+// Runs Redis commands for a user. done runs on the game thread with the user looked up again by id, so it never sees one who has
+// been removed meanwhile: then it does not run at all. False, without calling done, when the Redis queue is full.
+using UserReply = std::function<void(Hotel& h, User& user, core::redis::Result& result)>;
+bool query_for(Hotel& h, const User& user, std::vector<core::redis::Command> commands, UserReply done);
+
+// Takes the user out of the hotel: publishes UserRemoving, whose listeners let go of them (the hotel's: out of their room, the
+// others told; friendships and friend requests gone, online friends told; logged out, their connections closed), then forgets
+// them. Their sessions stay: logging in again with one makes a new user, with a new id. False when there is no such user, or a
+// listener left them linked (logged).
+bool remove_user(Hotel& h, UserRef ref);
 
 }  // namespace hotel

@@ -8,6 +8,7 @@
 #include "api/http.hpp"
 #include "api/json_ws.hpp"
 #include "esp/server.hpp"
+#include "app.hpp"
 #include "hotel/hotel.hpp"
 
 namespace esp {
@@ -116,7 +117,7 @@ esp_err_t json_ws_handler(httpd_req_t* req) {
 
 esp_err_t hotel_handler(httpd_req_t* req) {
     const int fd = httpd_req_to_sockfd(req);
-    if (req->method == HTTP_GET) return hotel::on_open(fd) ? ESP_OK : ESP_FAIL;
+    if (req->method == HTTP_GET) return app::hotel_open(fd) ? ESP_OK : ESP_FAIL;
 
     httpd_ws_frame_t frame{};
     esp_err_t err = httpd_ws_recv_frame(req, &frame, 0);
@@ -129,7 +130,7 @@ esp_err_t hotel_handler(httpd_req_t* req) {
     frame.payload = buf;
     err = httpd_ws_recv_frame(req, &frame, sizeof buf);
     if (err != ESP_OK) return err;
-    return hotel::on_message(fd, std::span<const uint8_t>(buf, frame.len)) ? ESP_OK : ESP_FAIL;
+    return app::hotel_message(fd, std::span<const uint8_t>(buf, frame.len)) ? ESP_OK : ESP_FAIL;
 }
 
 }  // namespace

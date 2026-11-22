@@ -6,14 +6,13 @@
 
 namespace hotel {
 
-RoomStore g_rooms;
-
-Room* RoomStore::create(int32_t owner_id, std::string_view name, std::string_view description, std::string_view model,
+Room* RoomStore::create(int32_t owner_id, std::string_view owner_name, std::string_view name, std::string_view description, std::string_view model,
                         int32_t category, int32_t users_max, int32_t trade_mode) {
     if (rooms_.size() >= core::MAX_ROOMS) return nullptr;
     Room& r = *rooms_.emplace_back(std::make_unique<Room>());
     r.id = next_id_++;
     r.owner_id = owner_id;
+    r.owner_name = owner_name;
     r.name = name;
     r.description = description;
     r.model = model;

@@ -26,7 +26,7 @@ void login_sends_the_login_packets() {
     CHECK(fake::sent.empty());  // queued, not sent yet: sends happen in posted work
     fake::run_posted();
     CHECK(headers_sent_to(10) == LOGIN_PACKETS);
-    hotel::User* alice = hotel::g_users.find_by_username("alice");
+    hotel::User* alice = g_hotel.users.find_by_username("alice");
     CHECK(alice && alice->online() && hotel::connection_of(*alice));
     end({10});
     CHECK(alice && !alice->online());
@@ -34,8 +34,8 @@ void login_sends_the_login_packets() {
 
 void bad_ticket_closes() {
     begin();
-    CHECK(hotel::on_open(11));
-    CHECK(!hotel::on_message(11, login_packet(std::string(64, 'f'))));
+    CHECK(hotel::on_open(g_hotel, 11));
+    CHECK(!hotel::on_message(g_hotel, 11, login_packet(std::string(64, 'f'))));
     fake::run_posted();
     CHECK(fake::sent.empty());
     end({11});
@@ -43,21 +43,21 @@ void bad_ticket_closes() {
 
 void malformed_messages_close() {
     begin();
-    CHECK(hotel::on_open(12));
+    CHECK(hotel::on_open(g_hotel, 12));
     auto p = login_packet(token_for("bob"));
     p[3] = 99;  // wrong length prefix
-    CHECK(!hotel::on_message(12, p));
-    CHECK(!hotel::on_message(12, std::vector<uint8_t>{0, 0}));  // shorter than a header
-    CHECK(!hotel::on_message(12, std::vector<uint8_t>(hotel::MAX_IN_PACKET + 1, 0)));
-    CHECK(!hotel::on_message(99, login_packet("x")));  // never opened
+    CHECK(!hotel::on_message(g_hotel, 12, p));
+    CHECK(!hotel::on_message(g_hotel, 12, std::vector<uint8_t>{0, 0}));  // shorter than a header
+    CHECK(!hotel::on_message(g_hotel, 12, std::vector<uint8_t>(hotel::MAX_IN_PACKET + 1, 0)));
+    CHECK(!hotel::on_message(g_hotel, 99, login_packet("x")));  // never opened
     end({12});
 }
 
 void unknown_packets_are_ignored() {
     begin();
-    CHECK(hotel::on_open(13));
+    CHECK(hotel::on_open(g_hotel, 13));
     const std::vector<uint8_t> unknown{0, 0, 0, 4, 0x27, 0x0f, 1, 2};  // header 9999, two body bytes
-    CHECK(hotel::on_message(13, unknown));
+    CHECK(hotel::on_message(g_hotel, 13, unknown));
     fake::run_posted();
     CHECK(fake::sent.empty() && fake::closed.empty());
     end({13});
@@ -65,10 +65,10 @@ void unknown_packets_are_ignored() {
 
 void silent_connection_times_out() {
     begin();
-    CHECK(hotel::on_open(14));
-    hotel::housekeeping(fake::now_us + core::AUTH_TIMEOUT_US - 1);
+    CHECK(hotel::on_open(g_hotel, 14));
+    hotel::housekeeping(g_hotel, fake::now_us + core::AUTH_TIMEOUT_US - 1);
     CHECK(!was_closed(14));
-    hotel::housekeeping(fake::now_us + core::AUTH_TIMEOUT_US);
+    hotel::housekeeping(g_hotel, fake::now_us + core::AUTH_TIMEOUT_US);
     CHECK(was_closed(14));
     end({14});
 }
@@ -76,7 +76,7 @@ void silent_connection_times_out() {
 void logged_in_connection_does_not_time_out() {
     begin();
     CHECK(login(15, token_for("carol")));
-    hotel::housekeeping(fake::now_us + 10 * core::AUTH_TIMEOUT_US);
+    hotel::housekeeping(g_hotel, fake::now_us + 10 * core::AUTH_TIMEOUT_US);
     CHECK(!was_closed(15));
     end({15});
 }
@@ -87,11 +87,11 @@ void second_login_replaces_the_first() {
     CHECK(login(16, token));
     CHECK(login(17, token));
     CHECK(was_closed(16) && !was_closed(17));
-    hotel::User* dave = hotel::g_users.find_by_username("dave");
+    hotel::User* dave = g_hotel.users.find_by_username("dave");
     CHECK(dave && hotel::connection_of(*dave) && hotel::connection_of(*dave)->fd == 17);
-    hotel::on_closed(16);  // the old socket closes: dave stays online through the new one
+    hotel::on_closed(g_hotel, 16);  // the old socket closes: dave stays online through the new one
     CHECK(dave && dave->online());
-    hotel::on_closed(17);
+    hotel::on_closed(g_hotel, 17);
     CHECK(dave && !dave->online());
     end({});
 }
@@ -110,8 +110,8 @@ void ended_session_disconnects() {
 void packets_for_a_closed_connection_are_dropped() {
     begin();
     CHECK(login(19, token_for("frank")));
-    hotel::on_closed(19);  // closes before the queued login packets are sent
-    CHECK(hotel::on_open(19));  // and its id is reused right away
+    hotel::on_closed(g_hotel, 19);  // closes before the queued login packets are sent
+    CHECK(hotel::on_open(g_hotel, 19));  // and its id is reused right away
     fake::run_posted();
     CHECK(headers_sent_to(19).empty());
     end({19});
@@ -130,12 +130,12 @@ void table_full_refuses() {
     begin();
     std::vector<int> conns;
     for (int i = 0; i < int(core::MAX_SOCKETS); i++) {
-        CHECK(hotel::on_open(100 + i));
+        CHECK(hotel::on_open(g_hotel, 100 + i));
         conns.push_back(100 + i);
     }
-    CHECK(!hotel::on_open(200));
-    for (int c : conns) hotel::on_closed(c);
-    CHECK(hotel::on_open(200));
+    CHECK(!hotel::on_open(g_hotel, 200));
+    for (int c : conns) hotel::on_closed(g_hotel, c);
+    CHECK(hotel::on_open(g_hotel, 200));
     end({200});
 }
 
@@ -146,7 +146,7 @@ void redis_down_sends_empty_lists() {
     const std::string token = token_for("heidi");
     CHECK(login(21, token));
     fake::run_posted();
-    hotel::User* heidi = hotel::g_users.find_by_username("heidi");
+    hotel::User* heidi = g_hotel.users.find_by_username("heidi");
     CHECK(heidi != nullptr);
     if (heidi) heidi->inventory.wardrobe.add_clothing(1);
     fake::sent.clear();
@@ -175,8 +175,8 @@ void new_user_identity_is_one() {
 
 void user_data_request_before_login_is_ignored() {
     begin();
-    CHECK(hotel::on_open(24));
-    CHECK(hotel::on_message(24, request_packet(hotel::packets::in::USER_DATA_REQUEST)));
+    CHECK(hotel::on_open(g_hotel, 24));
+    CHECK(hotel::on_message(g_hotel, 24, request_packet(hotel::packets::in::USER_DATA_REQUEST)));
     fake::run_posted();
     CHECK(fake::sent.empty() && fake::closed.empty());
     end({24});
@@ -187,10 +187,10 @@ void user_data_request_sends_user_data() {
     CHECK(login(25, token_for("alice")));
     fake::run_posted();
     fake::sent.clear();
-    CHECK(hotel::on_message(25, request_packet(hotel::packets::in::USER_DATA_REQUEST)));
+    CHECK(hotel::on_message(g_hotel, 25, request_packet(hotel::packets::in::USER_DATA_REQUEST)));
     fake::run_posted();
     CHECK(headers_sent_to(25) == std::vector<uint16_t>{hotel::packets::out::USER_DATA});
-    const hotel::User* alice = hotel::g_users.find_by_username("alice");
+    const hotel::User* alice = g_hotel.users.find_by_username("alice");
     CHECK(alice != nullptr);
     if (fake::sent.size() != 1 || !alice) return end({25});
 
@@ -216,7 +216,7 @@ void user_data_request_sends_user_data() {
 
     // Asked again, the same user with the same id.
     fake::sent.clear();
-    CHECK(hotel::on_message(25, request_packet(hotel::packets::in::USER_DATA_REQUEST)));
+    CHECK(hotel::on_message(g_hotel, 25, request_packet(hotel::packets::in::USER_DATA_REQUEST)));
     fake::run_posted();
     CHECK(fake::sent.size() == 1 && BodyReader{fake::sent[0].bytes}.i32() == alice->id);
     end({25});
@@ -226,8 +226,8 @@ void user_ids_differ() {
     begin();
     CHECK(login(26, token_for("carol")));
     CHECK(login(27, token_for("dave")));
-    const hotel::User* carol = hotel::g_users.find_by_username("carol");
-    const hotel::User* dave = hotel::g_users.find_by_username("dave");
+    const hotel::User* carol = g_hotel.users.find_by_username("carol");
+    const hotel::User* dave = g_hotel.users.find_by_username("dave");
     CHECK(carol && dave && carol->id > 0 && dave->id > 0 && carol->id != dave->id);
     end({26, 27});
 }
@@ -319,7 +319,7 @@ void rest_of_login_bodies() {
 void default_searches_on_first_login_only() {
     begin();
     // Every user slot is taken by now, so alice stands in for a new user.
-    hotel::User* alice = hotel::g_users.find_by_username("alice");
+    hotel::User* alice = g_hotel.users.find_by_username("alice");
     CHECK(alice != nullptr);
     if (!alice) return;
     alice->got_default_saved_searches = false;
@@ -348,7 +348,7 @@ void new_user_is_a_member() {
     begin();
     CHECK(login(28, token_for("alice")));
     fake::run_posted();
-    const hotel::User* alice = hotel::g_users.find_by_username("alice");
+    const hotel::User* alice = g_hotel.users.find_by_username("alice");
     CHECK(alice && alice->rank == &hotel::DEFAULT_RANK && alice->rank->name == "Member");
     CHECK((permissions_sent_to(28) == Permissions{0, 1, false}));
     end({28});
@@ -356,7 +356,7 @@ void new_user_is_a_member() {
 
 void permissions_follow_the_rank() {
     begin();
-    hotel::User* carol = hotel::g_users.find_by_username("carol");  // logged in by an earlier test
+    hotel::User* carol = g_hotel.users.find_by_username("carol");  // logged in by an earlier test
     CHECK(carol != nullptr);
     if (!carol) return;
     carol->rank = hotel::find_rank(7);

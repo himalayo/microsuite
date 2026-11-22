@@ -116,7 +116,7 @@ bool json_ws_message(int id, std::string_view msg, uWS::OpCode op) {
 
 bool hotel_message(int id, std::string_view msg, uWS::OpCode op) {
     if (op != uWS::OpCode::BINARY || msg.empty() || msg.size() > hotel::MAX_IN_PACKET) return false;
-    return hotel::on_message(id, std::span(reinterpret_cast<const uint8_t*>(msg.data()), msg.size()));
+    return app::hotel_message(id, std::span(reinterpret_cast<const uint8_t*>(msg.data()), msg.size()));
 }
 
 }  // namespace
@@ -139,7 +139,7 @@ int main() {
     bool listening = false;
     uWS::App app;
     app.ws<server::SocketData>("/ws", behavior(ws::on_open, json_ws_message))
-        .ws<server::SocketData>("/hotel", behavior(hotel::on_open, hotel_message))
+        .ws<server::SocketData>("/hotel", behavior(app::hotel_open, hotel_message))
         .any("/*", http_handler)
         .listen(bind, port, [&](us_listen_socket_t* s) { listening = s != nullptr; });
     if (!listening) {

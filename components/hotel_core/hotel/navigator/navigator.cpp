@@ -142,10 +142,9 @@ bool on_saved_search_delete(Connection& c, Reader& r) {
     return send(c, NavigatorSavedSearchesComposer{u.saved_searches});
 }
 
-bool on_room_categories(Connection& c) {
+bool on_room_categories(Hotel& h, Connection& c) {
     if (!c.authed) return true;
-    User& user = *c.user;
-    auto deliver = [&user](std::span<const RoomCategory> all) {
+    auto deliver = [](User& user, std::span<const RoomCategory> all) {
         Connection* conn = connection_of(user);
         if (!conn) return;
         std::vector<RoomCategory> mine;  // the ones the user's rank may see, as Arcturus's roomCategoriesForHabbo
@@ -153,19 +152,18 @@ bool on_room_categories(Connection& c) {
             if (cat.min_rank <= user.rank->id) mine.push_back(cat);
         if (!send(*conn, RoomCategoriesComposer{mine})) LOGW(TAG, "RoomCategories for user %ld does not fit", long(user.id));
     };
-    // Users are never removed from g_users, so the reference is still valid when the reply arrives.
-    const bool queued = core::redis::query({{"HGETALL", "navigator:flatcats"}}, [&user, deliver](core::redis::Result& res) {
+    const bool queued = query_for(h, *c.user, {{"HGETALL", "navigator:flatcats"}}, [deliver](Hotel&, User& user, core::redis::Result& res) {
         if (!res.ok) {
             LOGW(TAG, "Redis unavailable: empty RoomCategories for user %ld", long(user.id));
-            return deliver({});
+            return deliver(user, {});
         }
         std::vector<RoomCategory> all;
         if (!read_room_categories(res.replies[0], all)) LOGW(TAG, "navigator:flatcats is not a hash");
-        deliver(all);
+        deliver(user, all);
     });
     if (!queued) {
-        LOGW(TAG, "Redis queue full: empty RoomCategories for user %ld", long(user.id));
-        deliver({});
+        LOGW(TAG, "Redis queue full: empty RoomCategories for user %ld", long(c.user->id));
+        deliver(*c.user, {});
     }
     return true;
 }
@@ -208,36 +206,36 @@ void sort_rooms(std::vector<const Room*>& rooms, size_t max = SIZE_MAX) {
     if (rooms.size() > max) rooms.resize(max);
 }
 
-std::vector<const Room*> rooms_owned(const User& u) {
+std::vector<const Room*> rooms_owned(const RoomStore& rooms, const User& u) {
     std::vector<const Room*> out;
-    for (const Room& r : g_rooms.all())
+    for (const Room& r : rooms.all())
         if (r.owner_id == u.id) out.push_back(&r);
     sort_rooms(out);
     return out;
 }
 
 // The user's favourites that still exist; an invisible one only for its owner (Arcturus: for anyone with rights).
-std::vector<const Room*> rooms_favorite(const User& u) {
+std::vector<const Room*> rooms_favorite(const RoomStore& rooms, const User& u) {
     std::vector<const Room*> out;
     for (const int32_t id : u.favorite_rooms)
-        if (const Room* r = g_rooms.find(id); r && (listed(*r) || r->owner_id == u.id)) out.push_back(r);
+        if (const Room* r = rooms.find(id); r && (listed(*r) || r->owner_id == u.id)) out.push_back(r);
     sort_rooms(out);
     return out;
 }
 
 // Rooms with someone in them, at most NAVIGATOR_POPULAR_MAX: none until rooms can be entered.
-std::vector<const Room*> rooms_popular() {
+std::vector<const Room*> rooms_popular(const RoomStore& rooms) {
     std::vector<const Room*> out;
-    for (const Room& r : g_rooms.all())
+    for (const Room& r : rooms.all())
         if (r.user_count() > 0) out.push_back(&r);
     sort_rooms(out, NAVIGATOR_POPULAR_MAX);
     return out;
 }
 
 // The best-scored rooms, at most 25 (Arcturus's getTopRatedRooms), in navigator order.
-std::vector<const Room*> rooms_top_rated() {
+std::vector<const Room*> rooms_top_rated(const RoomStore& rooms) {
     std::vector<const Room*> out;
-    for (const Room& r : g_rooms.all()) out.push_back(&r);
+    for (const Room& r : rooms.all()) out.push_back(&r);
     std::ranges::stable_sort(out, [](const Room* a, const Room* b) { return a->score > b->score; });
     if (out.size() > 25) out.resize(25);
     sort_rooms(out);
@@ -246,11 +244,11 @@ std::vector<const Room*> rooms_top_rated() {
 
 // Arcturus's NavigatorManager.getRoomsForCategory: the rooms of a list by its code, false for a code that is not one. Lists of
 // things that do not exist here (public rooms, promotions, visits, groups, rights, friends in rooms) are empty.
-bool rooms_for_code(std::string_view code, const User& u, std::vector<const Room*>& out) {
-    if (code == "my") out = rooms_owned(u);
-    else if (code == "favorites") out = rooms_favorite(u);
-    else if (code == "popular") out = rooms_popular();
-    else if (code == "highest_score") out = rooms_top_rated();
+bool rooms_for_code(const RoomStore& rooms, std::string_view code, const User& u, std::vector<const Room*>& out) {
+    if (code == "my") out = rooms_owned(rooms, u);
+    else if (code == "favorites") out = rooms_favorite(rooms, u);
+    else if (code == "popular") out = rooms_popular(rooms);
+    else if (code == "highest_score") out = rooms_top_rated(rooms);
     else if (code == "history_freq" || code == "my_groups" || code == "with_rights" || code == "official-root" ||
              code == "categories" || code == "with_friends") out.clear();
     else return false;
@@ -280,27 +278,22 @@ void parse_query(std::string_view query, std::string_view& field, std::string_vi
     }
 }
 
-std::string_view owner_name(const Room& r) {
-    const User* owner = g_users.find_by_id(r.owner_id);
-    return owner ? std::string_view{owner->username()} : "";
-}
-
 // navigator_filter's comparisons: owner and tag equal (any case), the others contain the value (any case).
 bool matches(const Room& r, std::string_view field, std::string_view value) {
     const auto any_tag = [&](auto&& pred) { return std::ranges::any_of(r.tags, [&](const std::string& t) { return pred(t); }); };
-    if (field == "owner") return text::iequals(owner_name(r), value);
+    if (field == "owner") return text::iequals(r.owner_name, value);
     if (field == "roomname") return text::icontains(r.name, value);
     if (field == "tag") return any_tag([&](std::string_view t) { return text::iequals(t, value); });
     if (field == "desc") return text::icontains(r.description, value);
-    return text::icontains(owner_name(r), value) || text::icontains(r.name, value) || text::icontains(r.description, value) ||
+    return text::icontains(r.owner_name, value) || text::icontains(r.name, value) || text::icontains(r.description, value) ||
            any_tag([&](std::string_view t) { return text::icontains(t, value); });
 }
 
 // Every listed room matching the query, as Arcturus's findRooms (fewest users, then newest, first; at most
 // NAVIGATOR_SEARCH_MAX) and toQueryResults (one "query" list, shown as a list).
-NavigatorResultList search_rooms(std::string_view field, std::string_view value) {
+NavigatorResultList search_rooms(const RoomStore& rooms, std::string_view field, std::string_view value) {
     NavigatorResultList l{.code = "query", .query = "", .rooms = {}};
-    for (const Room& r : g_rooms.all())
+    for (const Room& r : rooms.all())
         if (listed(r) && matches(r, field, value)) l.rooms.push_back(&r);
     std::ranges::sort(l.rooms, [](const Room* a, const Room* b) {
         if (a->user_count() != b->user_count()) return a->user_count() < b->user_count();
@@ -312,13 +305,13 @@ NavigatorResultList search_rooms(std::string_view field, std::string_view value)
 }
 
 // myworld_view: my rooms, always; then favourites, frequently visited, groups, friends' rooms and rights, each only when not empty.
-std::vector<NavigatorResultList> myworld_lists(const User& u) {
+std::vector<NavigatorResultList> myworld_lists(const RoomStore& all, const User& u) {
     std::vector<NavigatorResultList> lists;
     lists.push_back(make_list(u, "my"));
-    lists.back().rooms = rooms_owned(u);
+    lists.back().rooms = rooms_owned(all, u);
     for (const std::string_view code : {"favorites", "history_freq", "my_groups", "with_friends", "with_rights"}) {
         std::vector<const Room*> rooms;
-        rooms_for_code(code, u, rooms);
+        rooms_for_code(all, code, u, rooms);
         if (rooms.empty()) continue;
         lists.push_back(make_list(u, code));
         lists.back().rooms = std::move(rooms);
@@ -329,20 +322,21 @@ std::vector<NavigatorResultList> myworld_lists(const User& u) {
 // hotel_view: popular (thumbnails, as hotel.navigator.popular.listtype), then for each category with rooms its at most
 // NAVIGATOR_CATEGORY_MAX rooms, captioned and with "more", ordered by the category's order_num, then id. Sent once Redis has
 // answered with the categories; with popular alone when it cannot be reached.
-void send_hotel_view(User& user, std::string view, std::string query) {
-    auto deliver = [&user, view = std::move(view), query = std::move(query)](std::span<const RoomCategory> categories) {
+void send_hotel_view(Hotel& h, User& user, std::string view, std::string query) {
+    auto deliver = [view = std::move(view), query = std::move(query)](const RoomStore& all, User& user,
+                                                                     std::span<const RoomCategory> categories) {
         Connection* c = connection_of(user);
         if (!c) return;
         std::vector<NavigatorResultList> lists;
         lists.push_back(make_list(user, "popular", true));
-        lists.back().rooms = rooms_popular();
+        lists.back().rooms = rooms_popular(all);
         std::vector<const RoomCategory*> by_order;
         for (const RoomCategory& cat : categories) by_order.push_back(&cat);
         std::ranges::sort(by_order, [](const RoomCategory* a, const RoomCategory* b) { return a->id < b->id; });
         std::ranges::stable_sort(by_order, [](const RoomCategory* a, const RoomCategory* b) { return a->order < b->order; });
         for (const RoomCategory* cat : by_order) {
             std::vector<const Room*> rooms;
-            for (const Room& r : g_rooms.all())
+            for (const Room& r : all.all())
                 if (r.category == cat->id) rooms.push_back(&r);
             if (rooms.empty()) continue;
             sort_rooms(rooms, NAVIGATOR_CATEGORY_MAX);
@@ -352,24 +346,23 @@ void send_hotel_view(User& user, std::string view, std::string query) {
         if (!send(*c, NewNavigatorSearchResultsComposer{view, query, lists}))
             LOGW(TAG, "NewNavigatorSearchResults for user %ld does not fit", long(user.id));
     };
-    // Users are never removed from g_users, so the reference is still valid when the reply arrives.
-    const bool queued = core::redis::query({{"HGETALL", "navigator:flatcats"}}, [&user, deliver](core::redis::Result& res) {
+    const bool queued = query_for(h, user, {{"HGETALL", "navigator:flatcats"}}, [deliver](Hotel& h, User& user, core::redis::Result& res) {
         if (!res.ok) {
             LOGW(TAG, "Redis unavailable: hotel view for user %ld without its categories", long(user.id));
-            return deliver({});
+            return deliver(h.rooms, user, {});
         }
         std::vector<RoomCategory> categories;
         read_room_categories(res.replies[0], categories);
-        deliver(categories);
+        deliver(h.rooms, user, categories);
     });
     if (!queued) {
         LOGW(TAG, "Redis queue full: hotel view for user %ld without its categories", long(user.id));
-        deliver({});
+        deliver(h.rooms, user, {});
     }
 }
 }  // namespace
 
-bool on_navigator_search(Connection& c, Reader& r) {
+bool on_navigator_search(Hotel& h, Connection& c, Reader& r) {
     if (!c.authed) return true;
     std::string_view view = r.str();
     const std::string_view query = r.str();
@@ -379,7 +372,7 @@ bool on_navigator_search(Connection& c, Reader& r) {
 
     if (!is_view(view)) {
         NavigatorResultList list = make_list(u, view, query, Action::None, view, false, view);
-        if (rooms_for_code(view, u, list.rooms)) return send(c, NewNavigatorSearchResultsComposer{view, query, std::span{&list, 1}});
+        if (rooms_for_code(h.rooms, view, u, list.rooms)) return send(c, NewNavigatorSearchResultsComposer{view, query, std::span{&list, 1}});
         // Arcturus searches the hotel view's rooms of the category with this caption here; only with a query, and none of its lists
         // here offers one. Left out until rooms can be entered and the category lists can fill up.
         return true;
@@ -387,34 +380,34 @@ bool on_navigator_search(Connection& c, Reader& r) {
     if (query.empty()) {
         std::vector<NavigatorResultList> lists;
         if (view == "hotel_view") {
-            send_hotel_view(u, std::string(view), std::string(query));
+            send_hotel_view(h, u, std::string(view), std::string(query));
             return true;
         }
         if (view == "myworld_view") {
-            lists = myworld_lists(u);
+            lists = myworld_lists(h.rooms, u);
         } else if (view == "official_view") {
             lists.push_back(make_list(u, "official-root", true));  // public rooms: none
         } else if (view == "roomads_view") {
             lists.push_back(make_list(u, "categories", "", Action::None, "categories", false, "official-root"));  // events: none
         } else {  // favorites
             lists.push_back(make_list(u, "favorites", "", Action::None, "favorites", false, "popular"));
-            lists.back().rooms = rooms_favorite(u);
+            lists.back().rooms = rooms_favorite(h.rooms, u);
         }
         return send(c, NewNavigatorSearchResultsComposer{view, query, lists});
     }
     std::string_view field, value;
     parse_query(query, field, value);
-    const NavigatorResultList list = search_rooms(field, value);
+    const NavigatorResultList list = search_rooms(h.rooms, field, value);
     return send(c, NewNavigatorSearchResultsComposer{view, query, std::span{&list, 1}});
 }
 
-bool on_can_create_room(Connection& c) {
+bool on_can_create_room(Hotel& h, Connection& c) {
     if (!c.authed) return true;
     const int64_t now_s = core::now_us() / core::US_PER_S;
-    return send(c, CanCreateRoomComposer{int32_t(g_rooms.owned_by(c.user->id)), max_rooms(*c.user, now_s)});
+    return send(c, CanCreateRoomComposer{int32_t(h.rooms.owned_by(c.user->id)), max_rooms(*c.user, now_s)});
 }
 
-bool on_create_room(Connection& c, Reader& r) {
+bool on_create_room(Hotel& h, Connection& c, Reader& r) {
     if (!c.authed) return true;
     std::string name{r.str()};
     std::string description{r.str()};
@@ -423,12 +416,11 @@ bool on_create_room(Connection& c, Reader& r) {
     const int32_t users_max = r.i32();
     const int32_t trade_mode = r.i32();
     if (!r.ok()) return false;
-    User& user = *c.user;
+    const User& me = *c.user;
     std::vector<core::redis::Command> commands{{"HEXISTS", "room_models", model},
                                                {"HGET", "navigator:flatcats", std::to_string(category_id)}};
-    // Users are never removed from g_users, so the reference is still valid when the reply arrives.
-    auto create = [&user, name = std::move(name), description = std::move(description), model = std::move(model), category_id,
-                   users_max, trade_mode](core::redis::Result& res) {
+    auto create = [name = std::move(name), description = std::move(description), model = std::move(model), category_id,
+                   users_max, trade_mode](Hotel& h, User& user, core::redis::Result& res) {
         Connection* conn = connection_of(user);
         if (!conn) return;
         if (!res.ok) return LOGW(TAG, "Redis unavailable: room for user %ld not created", long(user.id));
@@ -443,32 +435,32 @@ bool on_create_room(Connection& c, Reader& r) {
         if (text::chars(text::trim(name)) < ROOM_NAME_MIN_CHARS || text::chars(name) > ROOM_NAME_MAX_CHARS ||
             text::chars(description) > ROOM_DESCRIPTION_MAX_CHARS)
             return LOGW(TAG, "user %ld: room name or description of the wrong length", long(user.id));
-        const int32_t count = int32_t(g_rooms.owned_by(user.id));
+        const int32_t count = int32_t(h.rooms.owned_by(user.id));
         const int32_t max = max_rooms(user, core::now_us() / core::US_PER_S);
         if (count >= max) return void(send(*conn, CanCreateRoomComposer{count, max}));
-        const Room* room = g_rooms.create(user.id, name, description, model, category_id, users_max, trade_mode);
+        const Room* room = h.rooms.create(user.id, user.username(), name, description, model, category_id, users_max, trade_mode);
         if (!room) return LOGW(TAG, "the hotel has %zu rooms, its most: room for user %ld not created", core::MAX_ROOMS, long(user.id));
         send(*conn, RoomCreatedComposer{*room});
     };
-    if (!core::redis::query(std::move(commands), std::move(create)))
-        LOGW(TAG, "Redis queue full: room for user %ld not created", long(user.id));
+    if (!query_for(h, me, std::move(commands), std::move(create)))
+        LOGW(TAG, "Redis queue full: room for user %ld not created", long(me.id));
     return true;
 }
 
-bool on_delete_room(Connection& c, Reader& r) {
+bool on_delete_room(Hotel& h, Connection& c, Reader& r) {
     if (!c.authed) return true;
     const int32_t id = r.i32();
     if (!r.ok()) return false;
     const User& u = *c.user;
-    const Room* room = g_rooms.find(id);
+    Room* room = h.rooms.find(id);
     if (!room) return true;
     if (room->owner_id != u.id) {
         LOGW(TAG, "user %ld tried to delete room %ld of user %ld", long(u.id), long(id), long(room->owner_id));
         return true;
     }
     if (u.home_room == id) return true;  // as Arcturus: a home room stays
-    eject_all(*g_rooms.find(id));
-    g_rooms.remove(id);
+    eject_all(h, *room);
+    h.rooms.remove(id);
     return true;
 }
 

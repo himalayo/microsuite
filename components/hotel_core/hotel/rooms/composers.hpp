@@ -26,8 +26,7 @@ public:
         : Composer(packets::out::ROOM_DATA), room_(room), viewer_(viewer), forward_(room_forward), enter_(enter_room) {}
 protected:
     void body(Writer& w) const override {
-        const User* owner = g_users.find_by_id(room_.owner_id);
-        w.boolean(enter_).i32(room_.id).str(room_.name).i32(room_.owner_id).str(owner ? std::string_view{owner->username()} : "");
+        w.boolean(enter_).i32(room_.id).str(room_.name).i32(room_.owner_id).str(room_.owner_name);
         w.i32(int32_t(room_.state)).i32(room_.user_count()).i32(room_.users_max).str(room_.description);
         w.i32(room_.trade_mode).i32(room_.score).i32(2).i32(room_.category);  // 2: Arcturus's "top rated room rank"
         w.i32(int32_t(room_.tags.size()));

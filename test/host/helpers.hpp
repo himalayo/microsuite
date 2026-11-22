@@ -38,6 +38,9 @@
 
 inline int g_failures = 0;
 
+// The hotel the tests drive, as the app's would be.
+inline hotel::Hotel g_hotel;
+
 #define CHECK(cond)                                                                \
     do {                                                                           \
         if (!(cond)) {                                                             \
@@ -72,7 +75,7 @@ inline std::vector<uint16_t> headers_sent_to(int conn) {
     return out;
 }
 
-// A new session's token. Users are never removed and there are only core::MAX_SESSIONS (8) of them, so later tests reuse the
+// A new session's token. There are only core::MAX_SESSIONS (8) sessions at a time, and users last, so later tests reuse the
 // usernames of earlier ones.
 inline std::string token_for(const char* user) {
     char token[65];
@@ -81,8 +84,8 @@ inline std::string token_for(const char* user) {
 }
 
 inline bool login(int conn, const std::string& token) {
-    if (!hotel::on_open(conn)) return false;
-    return hotel::on_message(conn, login_packet(token));
+    if (!hotel::on_open(g_hotel, conn)) return false;
+    return hotel::on_message(g_hotel, conn, login_packet(token));
 }
 
 // Each test starts with no connections, nothing queued, and the sessions of earlier tests expired.
@@ -96,7 +99,7 @@ inline void begin() {
 }
 
 inline void end(std::initializer_list<int> conns) {
-    for (int c : conns) hotel::on_closed(c);
+    for (int c : conns) hotel::on_closed(g_hotel, c);
     fake::run_posted();
 }
 
@@ -237,9 +240,9 @@ struct Test {
     void (*fn)();
 };
 
-// Starts the hotel and runs the tests in order, each on what the ones before left: users are never removed.
+// Starts the hotel and runs the tests in order, each on what the ones before left.
 inline int run_tests(std::initializer_list<Test> tests) {
-    hotel::start();
+    hotel::start(g_hotel);
     for (const Test& t : tests) {
         const int before = g_failures;
         t.fn();

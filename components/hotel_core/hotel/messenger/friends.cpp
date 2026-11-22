@@ -28,14 +28,14 @@ constexpr size_t SEARCH_MAX_LENGTH = 15;
 constexpr size_t SEARCH_MAX_RESULTS = 50;  // Arcturus's hotel.messenger.search.maxresults
 constexpr size_t PRIVATE_MESSAGE_MAX_BYTES = 255;
 
-void tell(const User& to, const User& about, UpdateFriendComposer::Action action) {
-    if (Connection* c = connection_of(to)) send(*c, UpdateFriendComposer{about, g_friends.relation(to.id, about.id), action});
+void tell(const FriendGraph& friends, const User& to, const User& about, UpdateFriendComposer::Action action) {
+    if (Connection* c = connection_of(to)) send(*c, UpdateFriendComposer{about, friends.relation(to.id, about.id), action});
 }
 
 
 // The user with this name, in any case (as MySQL's usual collation compares Arcturus's usernames), or nullptr.
-User* find_by_name(std::string_view name) {
-    for (User& u : g_users)
+User* find_by_name(UserStore& users, std::string_view name) {
+    for (User& u : users)
         if (u.id > 0 && iequals(u.username(), name)) return &u;
     return nullptr;
 }
@@ -49,27 +49,27 @@ void sort_for_search(std::vector<const User*>& users) {
 }
 }  // namespace
 
-bool on_request_friend(Connection& c, Reader& r) {
+bool on_request_friend(Hotel& h, Connection& c, Reader& r) {
     if (!c.authed) return true;
     const std::string_view name = r.str();
     if (!r.ok()) return false;
     if (name.empty()) return true;
     User& me = *c.user;
-    User* target = find_by_name(name);
+    User* target = find_by_name(h.users, name);
     if (!target) return send(c, FriendRequestErrorComposer{FriendRequestErrorComposer::Error::TargetNotFound});
     if (target == &me) return true;  // as Arcturus, which finds that "very pathetic"
     const int64_t now_s = core::now_us() / core::US_PER_S;
-    if (int64_t(g_friends.friend_count(me.id)) >= max_friends(me, now_s))
+    if (int64_t(h.friends.friend_count(me.id)) >= max_friends(me, now_s))
         return send(c, FriendRequestErrorComposer{FriendRequestErrorComposer::Error::OwnListFull});
-    if (int64_t(g_friends.friend_count(target->id)) >= max_friends(*target, now_s))
+    if (int64_t(h.friends.friend_count(target->id)) >= max_friends(*target, now_s))
         return send(c, FriendRequestErrorComposer{FriendRequestErrorComposer::Error::TargetListFull});
     // Already friends, or a request either way: nothing new to tell them.
-    if (!g_friends.request_friendship(me.id, target->id)) return true;
+    if (!h.friends.request_friendship(me.id, target->id)) return true;
     if (Connection* t = connection_of(*target)) send(*t, NewFriendRequestComposer{me});
     return true;
 }
 
-bool on_remove_friends(Connection& c, Reader& r) {
+bool on_remove_friends(Hotel& h, Connection& c, Reader& r) {
     if (!c.authed) return true;
     const User& me = *c.user;
     const int32_t count = r.i32();
@@ -78,8 +78,8 @@ bool on_remove_friends(Connection& c, Reader& r) {
         const int32_t id = r.i32();
         if (!r.ok()) break;
         removed.push_back(id);  // as Arcturus: every id is in the answer, a friend or not
-        if (!g_friends.unfriend(me.id, id)) continue;
-        if (const User* other = g_users.find_by_id(id); other && id > 0) {
+        if (!h.friends.unfriend(me.id, id)) continue;
+        if (const User* other = h.users.find_by_id(id); other && id > 0) {
             const int32_t my_id[] = {me.id};
             if (Connection* oc = connection_of(*other)) send(*oc, RemoveFriendsComposer{my_id});
         }
@@ -88,17 +88,17 @@ bool on_remove_friends(Connection& c, Reader& r) {
     return send(c, RemoveFriendsComposer{removed});
 }
 
-bool on_change_relation(Connection& c, Reader& r) {
+bool on_change_relation(Hotel& h, Connection& c, Reader& r) {
     if (!c.authed) return true;
     const int32_t id = r.i32();
     const int32_t relation = r.i32();
     if (!r.ok()) return false;
-    if (relation < 0 || relation > 3 || !g_friends.set_relation(c.user->id, id, Relation(relation))) return true;
-    tell(*c.user, *g_users.find_by_id(id), UpdateFriendComposer::Action::Updated);
+    if (relation < 0 || relation > 3 || !h.friends.set_relation(c.user->id, id, Relation(relation))) return true;
+    tell(h.friends, *c.user, *h.users.find_by_id(id), UpdateFriendComposer::Action::Updated);
     return true;
 }
 
-bool on_search_user(Connection& c, Reader& r) {
+bool on_search_user(Hotel& h, Connection& c, Reader& r) {
     if (!c.authed) return true;
     const std::string_view raw = r.str();
     if (!r.ok()) return false;
@@ -111,10 +111,10 @@ bool on_search_user(Connection& c, Reader& r) {
     if (term.size() > SEARCH_MAX_LENGTH) term.resize(SEARCH_MAX_LENGTH);
 
     std::vector<const User*> friends, others;
-    for (const FriendRef f : g_friends.friends_of(me.id))
+    for (const FriendRef f : h.friends.friends_of(me.id))
         if (icontains(f.user().username(), term)) friends.push_back(&f.user());
     std::vector<const User*> matches;  // LIKE 'term%', by name, at most 50, as Arcturus's searchUsers
-    for (const User& u : g_users)
+    for (const User& u : h.users)
         if (u.id > 0 && text::istarts_with(u.username(), term))
             matches.push_back(&u);
     std::ranges::sort(matches, [](const User* a, const User* b) { return a->username() < b->username(); });
@@ -126,7 +126,7 @@ bool on_search_user(Connection& c, Reader& r) {
     return send(c, UserSearchResultComposer{friends, others});
 }
 
-bool on_friend_private_message(Connection& c, Reader& r) {
+bool on_friend_private_message(Hotel& h, Connection& c, Reader& r) {
     if (!c.authed) return true;
     const int32_t id = r.i32();
     const std::string_view message = r.str();
@@ -135,16 +135,24 @@ bool on_friend_private_message(Connection& c, Reader& r) {
     const int64_t now_us = core::now_us();
     if (now_us - me.last_private_message_us < PRIVATE_MESSAGE_INTERVAL_US) return true;
     me.last_private_message_us = now_us;
-    if (!g_friends.are_friends(me.id, id)) return true;
-    const User* to = g_users.find_by_id(id);
+    if (!h.friends.are_friends(me.id, id)) return true;
+    const User* to = h.users.find_by_id(id);
     if (Connection* tc = to ? connection_of(*to) : nullptr) send(*tc, FriendChatMessageComposer{me.id, text::cut_bytes(message, PRIVATE_MESSAGE_MAX_BYTES)});
     return true;
 }
 
-void friends_on_user_changed(const User& user, uint32_t what) {
+void friends_on_user_changed(Hotel& h, const UserChanged& e) {
     constexpr uint32_t SEEN_BY_FRIENDS = changed::ONLINE | changed::IN_ROOM | changed::LOOK | changed::MOTTO | changed::GENDER;
-    if (!(what & SEEN_BY_FRIENDS)) return;
-    for (const FriendRef f : g_friends.friends_of(user.id)) tell(f.user(), user, UpdateFriendComposer::Action::Updated);
+    if (!(e.what & SEEN_BY_FRIENDS)) return;
+    const User& user = e.user;
+    for (const FriendRef f : h.friends.friends_of(user.id)) tell(h.friends, f.user(), user, UpdateFriendComposer::Action::Updated);
+}
+
+void friends_on_user_removing(Hotel& h, const UserRemoving& e) {
+    const int32_t gone[] = {e.user.id};
+    for (const FriendRef f : h.friends.friends_of(e.user.id))
+        if (Connection* c = connection_of(f.user())) send(*c, RemoveFriendsComposer{gone});
+    h.friends.remove_user(e.user.id);
 }
 
 int32_t max_friends(const User& user, int64_t now_s) {
@@ -152,7 +160,7 @@ int32_t max_friends(const User& user, int64_t now_s) {
     return user.inventory.club.active(now_s) ? MAXIMUM_FRIENDS_HC : MAXIMUM_FRIENDS;
 }
 
-bool on_accept_friend_requests(Connection& c, Reader& r) {
+bool on_accept_friend_requests(Hotel& h, Connection& c, Reader& r) {
     if (!c.authed) return true;
     User& me = *c.user;
     const int64_t now_s = core::now_us() / core::US_PER_S;
@@ -161,66 +169,66 @@ bool on_accept_friend_requests(Connection& c, Reader& r) {
         const int32_t id = r.i32();
         if (!r.ok()) break;
         if (id == 0) return true;  // as Arcturus: stops at a 0
-        if (g_friends.are_friends(id, me.id)) {
-            g_friends.remove_requests_between(id, me.id);
+        if (h.friends.are_friends(id, me.id)) {
+            h.friends.remove_requests_between(id, me.id);
             continue;
         }
-        User* sender = id > 0 ? g_users.find_by_id(id) : nullptr;
+        User* sender = id > 0 ? h.users.find_by_id(id) : nullptr;
         if (!sender) {
             send(c, FriendRequestErrorComposer{FriendRequestErrorComposer::Error::TargetNotFound});
-            g_friends.remove_requests_between(id, me.id);
+            h.friends.remove_requests_between(id, me.id);
             continue;
         }
-        if (int64_t(g_friends.friend_count(me.id)) >= max_friends(me, now_s)) {
+        if (int64_t(h.friends.friend_count(me.id)) >= max_friends(me, now_s)) {
             send(c, FriendRequestErrorComposer{FriendRequestErrorComposer::Error::OwnListFull});
             break;
         }
-        if (int64_t(g_friends.friend_count(id)) >= max_friends(*sender, now_s)) {
+        if (int64_t(h.friends.friend_count(id)) >= max_friends(*sender, now_s)) {
             send(c, FriendRequestErrorComposer{FriendRequestErrorComposer::Error::TargetListFull});
             continue;
         }
         // Only a request the sender made: Arcturus would also accept one the user made themselves, as it deletes both ways first.
-        if (!g_friends.has_request(id, me.id) || !g_friends.befriend(id, me.id)) continue;
-        tell(me, *sender, UpdateFriendComposer::Action::Added);
-        tell(*sender, me, UpdateFriendComposer::Action::Added);
-        check_friend_list_size(me);
-        check_friend_list_size(*sender);
+        if (!h.friends.has_request(id, me.id) || !h.friends.befriend(id, me.id)) continue;
+        tell(h.friends, me, *sender, UpdateFriendComposer::Action::Added);
+        tell(h.friends, *sender, me, UpdateFriendComposer::Action::Added);
+        check_friend_list_size(h, me);
+        check_friend_list_size(h, *sender);
     }
     return r.ok();
 }
 
-bool on_decline_friend_requests(Connection& c, Reader& r) {
+bool on_decline_friend_requests(Hotel& h, Connection& c, Reader& r) {
     if (!c.authed) return true;
     const int32_t me = c.user->id;
     const bool all = r.boolean();
     if (!r.ok()) return false;
     if (all) {
-        g_friends.remove_requests_to(me);
+        h.friends.remove_requests_to(me);
         return true;
     }
     const int32_t count = r.i32();
     for (int32_t i = 0; i < count && r.ok(); i++) {
         const int32_t id = r.i32();
-        if (r.ok()) g_friends.remove_requests_between(id, me);
+        if (r.ok()) h.friends.remove_requests_between(id, me);
     }
     return r.ok();
 }
 
-void check_friend_list_size(User& user) {
-    // Users are never removed from g_users, so the reference is still valid when the reply arrives.
-    const bool queued = core::redis::query({{"HGET", "achievements", std::string(FRIEND_LIST_SIZE)}}, [&user](core::redis::Result& res) {
+void check_friend_list_size(Hotel& h, User& user) {
+    auto check = [](Hotel& h, User& user, core::redis::Result& res) {
         if (!res.ok) return LOGW(TAG, "Redis unavailable: FriendListSize not progressed for user %ld", long(user.id));
         Achievement a;
         if (!res.replies[0].is_bulk() || !parse_achievement(FRIEND_LIST_SIZE, res.replies[0].str, a)) return;  // not in the database
         const int32_t progress = user.achievement_progress(a.id);
         int32_t amount = 1;
         if (progress > 0) {
-            amount = int32_t(g_friends.friend_count(user.id)) - progress;
+            amount = int32_t(h.friends.friend_count(user.id)) - progress;
             if (amount < 0) return;
         }
         progress_achievement(user, a, amount);
-    });
-    if (!queued) LOGW(TAG, "Redis queue full: FriendListSize not progressed for user %ld", long(user.id));
+    };
+    if (!query_for(h, user, {{"HGET", "achievements", std::string(FRIEND_LIST_SIZE)}}, check))
+        LOGW(TAG, "Redis queue full: FriendListSize not progressed for user %ld", long(user.id));
 }
 
 }  // namespace hotel

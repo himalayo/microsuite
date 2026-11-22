@@ -13,26 +13,26 @@ namespace {
 const char* TAG = "achievements";
 
 // Asks Redis for every achievement, then calls send(connection, achievements) on the game thread, or with none when Redis cannot be
-// reached or its queue is full (logged). Not called when the user has gone offline by then. what names the packet in the logs.
+// reached or its queue is full (logged). Not called when the user has gone offline, or been removed, by then. what names the packet
+// in the logs.
 template <class Send>
-void with_achievements(User& user, const char* what, Send send_fn) {
-    auto deliver = [&user, what, send_fn](std::span<const Achievement> achievements) {
+void with_achievements(Hotel& h, User& user, const char* what, Send send_fn) {
+    auto deliver = [what, send_fn](User& user, std::span<const Achievement> achievements) {
         Connection* c = connection_of(user);
-        if (c && !send_fn(*c, achievements)) LOGW(TAG, "%s for user %ld does not fit", what, long(user.id));
+        if (c && !send_fn(*c, user, achievements)) LOGW(TAG, "%s for user %ld does not fit", what, long(user.id));
     };
-    // Users are never removed from g_users, so the reference is still valid when the reply arrives.
-    const bool queued = core::redis::query({{"HGETALL", "achievements"}}, [&user, what, deliver](core::redis::Result& r) {
+    const bool queued = query_for(h, user, {{"HGETALL", "achievements"}}, [what, deliver](Hotel&, User& user, core::redis::Result& r) {
         if (!r.ok) {
             LOGW(TAG, "Redis unavailable: empty %s for user %ld", what, long(user.id));
-            return deliver({});
+            return deliver(user, {});
         }
         std::vector<Achievement> achievements;
         if (!read_achievements(r.replies[0], achievements)) LOGW(TAG, "the achievements key is not a hash");
-        deliver(achievements);
+        deliver(user, achievements);
     });
     if (!queued) {
         LOGW(TAG, "Redis queue full: empty %s for user %ld", what, long(user.id));
-        deliver({});
+        deliver(user, {});
     }
 }
 }  // namespace
@@ -82,22 +82,21 @@ Progressed progress_achievement(User& user, const Achievement& a, int32_t amount
     return Progressed::LevelUp;
 }
 
-void send_inventory_achievements(User& user) {
-    with_achievements(user, "InventoryAchievements", [](Connection& c, std::span<const Achievement> a) {
+void send_inventory_achievements(Hotel& h, User& user) {
+    with_achievements(h, user, "InventoryAchievements", [](Connection& c, const User&, std::span<const Achievement> a) {
         return send(c, InventoryAchievementsComposer{a});
     });
 }
 
-void send_achievement_list(User& user) {
-    with_achievements(user, "AchievementList", [&user](Connection& c, std::span<const Achievement> a) {
+void send_achievement_list(Hotel& h, User& user) {
+    with_achievements(h, user, "AchievementList", [](Connection& c, const User& user, std::span<const Achievement> a) {
         return send(c, AchievementListComposer{user, a});
     });
 }
 
-void progress_achievement_named(User& user, std::string_view name, int32_t amount) {
-    // Users are never removed from g_users, so the reference is still valid when the reply arrives.
-    const bool queued = core::redis::query({{"HGET", "achievements", std::string(name)}},
-                                           [&user, name = std::string(name), amount](core::redis::Result& res) {
+void progress_achievement_named(Hotel& h, User& user, std::string_view name, int32_t amount) {
+    const bool queued = query_for(h, user, {{"HGET", "achievements", std::string(name)}},
+                                           [name = std::string(name), amount](Hotel&, User& user, core::redis::Result& res) {
                                                if (!res.ok)
                                                    return LOGW(TAG, "Redis unavailable: %s not progressed for user %ld",
                                                                name.c_str(), long(user.id));

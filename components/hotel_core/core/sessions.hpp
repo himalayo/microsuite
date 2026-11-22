@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <string_view>
 
 #include "core/config.hpp"
@@ -21,7 +22,7 @@ struct Session {
 };
 
 // Called just before a session is removed, so each protocol can disconnect the clients that were using it.
-using SessionEndListener = void (*)(uint32_t id, const char* reason);
+using SessionEndListener = std::function<void(uint32_t id, const char* reason)>;
 
 class SessionStore {
 public:

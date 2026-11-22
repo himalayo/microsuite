@@ -117,6 +117,4 @@ private:
 inline const User& FriendRef::user() const { return *graph_->users().find_by_id(other_); }
 inline Relation FriendRef::relation() const { return graph_->relation(me_, other_); }
 
-extern FriendGraph g_friends;  // over g_users
-
 }  // namespace hotel

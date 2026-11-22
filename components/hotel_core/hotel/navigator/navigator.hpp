@@ -95,20 +95,20 @@ bool on_saved_search_add(Connection& c, Reader& r);
 // [int32 id]: deletes that saved search and sends the list; nothing when there is none.
 bool on_saved_search_delete(Connection& c, Reader& r);
 // GetUserFlatCats: RoomCategories, the ones the user's rank may see, after a Redis round trip; empty when Redis cannot be reached.
-bool on_room_categories(Connection& c);
+bool on_room_categories(Hotel& h, Connection& c);
 // [str view][str query]: NewNavigatorSearchResults, as Arcturus's RequestNewNavigatorRoomsEvent. The views: hotel_view (popular,
 // then each category's rooms, which needs the categories from Redis), myworld_view (my rooms, favourites), official_view and
 // roomads_view (no public rooms or events here, so empty), favorites; a list's own code (my, popular, ...) for that list alone.
 // A query ("field:value", field one of anything, owner, roomname, tag, desc) searches every room instead, into one "query" list.
-bool on_navigator_search(Connection& c, Reader& r);
+bool on_navigator_search(Hotel& h, Connection& c, Reader& r);
 // RequestCanCreateRoom: CanCreateRoom, the user's room count against their limit.
-bool on_can_create_room(Connection& c);
+bool on_can_create_room(Hotel& h, Connection& c);
 // [str name][str description][str model][int32 category][int32 max users][int32 trade mode]: a new room, after checking the model
 // and the category in Redis; RoomCreated, or CanCreateRoom when the user has their limit. Anything wrong is dropped, as Arcturus
 // does (it logs a scripter).
-bool on_create_room(Connection& c, Reader& r);
+bool on_create_room(Hotel& h, Connection& c, Reader& r);
 // [int32 room id]: deletes the user's own room, unless it is their home room.
-bool on_delete_room(Connection& c, Reader& r);
+bool on_delete_room(Hotel& h, Connection& c, Reader& r);
 
 // GetUserEventCats: the event categories. Arcturus answers this packet with the navigator settings; Nitro asks it for these.
 bool on_event_categories(Connection& c);

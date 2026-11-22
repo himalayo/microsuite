@@ -127,7 +127,7 @@ as an ordinary Linux server on uWebSockets. Both serve the same endpoints and pa
 | `components/hotel_core/platform/` | the platform interface |
 | `components/hotel_core/api/` | `http.*` the REST API and test page as plain request and response, `json_ws.*` `/ws` |
 | `components/hotel_core/core/` | accounts and the password hashing thread, sessions and tokens, connection tables, table sizes (`config.hpp`), the Redis client (`redis.*`, `resp.hpp`) |
-| `components/hotel_core/hotel/` | the `/hotel` protocol: `hotel.cpp` connections, login and sending, `handlers.cpp` the incoming packets' dispatch; every feature folder has its own `composers.hpp` for its outgoing packets |
+| `components/hotel_core/hotel/` | the `/hotel` protocol: `hotel.*` the `Hotel` that holds all of the hotel's state, connections, login and sending, `events.hpp` its events, `handlers.cpp` the incoming packets' dispatch; every feature folder has its own `composers.hpp` for its outgoing packets |
 | `hotel/protocol/` | `codec.hpp` reader and writer, `packets.hpp` every header ID, `composer.hpp` the outgoing packets' base, `connection.hpp` |
 | `hotel/common/` | text helpers, ranks and permissions |
 | `hotel/users/` | users and their changes, clothing, club, achievements, call-for-help topics |
@@ -145,8 +145,15 @@ no locks; other threads, such as the Redis client's, hand work to it with `platf
 `hotel/protocol/packets.hpp`, a composer for a reply in its feature's `composers.hpp`, and a `case` in `hotel/handlers.cpp`. The
 tests in `test/host/`, one per feature sharing `helpers.hpp`, show how a platform drives the core.
 
-The tables (accounts, sessions, users, connections) are fixed-size arrays. The ESP32 keeps the defaults in `core/config.hpp`, 8
-accounts, 8 sessions and 7 sockets; the Linux build raises them to 256, 256 and 1024 in `linux/CMakeLists.txt`.
+The tables of accounts, sessions and connections are fixed-size arrays. The ESP32 keeps the defaults in `core/config.hpp`, 8
+accounts, 8 sessions and 7 sockets; the Linux build raises them to 256, 256 and 1024 in `linux/CMakeLists.txt`. Users and rooms grow
+as needed, and can be removed.
+
+The hotel's state (users, rooms, friendships, connections) is one `hotel::Hotel`, owned by `app.cpp` and passed to whatever reads
+it, so a function's signature shows what it depends on. Anything held across a Redis round trip holds a `UserRef`, a user's id,
+and looks the user up again when the answer comes (`hotel::query_for`), so a user can be removed at any time. Modules hear of each
+other through the `Hotel`'s typed event bus (`core/events.hpp`, `hotel/events.hpp`): user changes, batched per event, and a user
+about to be removed, which each module lets go of in turn.
 
 ## Build, flash, test
 

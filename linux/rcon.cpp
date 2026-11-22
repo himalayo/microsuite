@@ -14,6 +14,7 @@
 #include <thread>
 
 #include "platform/platform.hpp"
+#include "app.hpp"
 #include "rcon/commands.hpp"
 #include "server.hpp"
 
@@ -29,7 +30,7 @@ std::atomic<int> g_tcp_clients{0};
 std::string run_on_game_thread(std::string line) {
     auto reply = std::make_shared<std::promise<std::string>>();
     std::future<std::string> result = reply->get_future();
-    if (!platform::post([line = std::move(line), reply] { rcon::run(line, [reply](const std::string& r) { reply->set_value(r); }); }))
+    if (!platform::post([line = std::move(line), reply] { app::rcon(line, [reply](const std::string& r) { reply->set_value(r); }); }))
         return rcon::reply_json(rcon::SYSTEM_ERROR, "busy");
     return result.get();
 }

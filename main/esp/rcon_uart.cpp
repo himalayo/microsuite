@@ -9,6 +9,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "platform/platform.hpp"
+#include "app.hpp"
 #include "rcon/commands.hpp"
 
 namespace esp {
@@ -24,7 +25,7 @@ void print_reply(const std::string& reply) {
 }
 
 void submit(std::string line) {
-    if (!platform::post([line = std::move(line)] { rcon::run(line, print_reply); }))
+    if (!platform::post([line = std::move(line)] { app::rcon(line, print_reply); }))
         print_reply(rcon::reply_json(rcon::SYSTEM_ERROR, "busy"));
 }
 

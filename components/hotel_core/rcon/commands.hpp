@@ -15,6 +15,10 @@
 #include <string>
 #include <string_view>
 
+namespace hotel {
+struct Hotel;
+}
+
 namespace rcon {
 
 enum Status { OK = 0, ERROR = 1, USER_NOT_FOUND = 2, SYSTEM_ERROR = 4 };
@@ -25,7 +29,7 @@ constexpr size_t MAX_LINE = 256;  // longer requests are refused with "line too 
 using Done = std::function<void(const std::string& reply)>;
 
 // Runs one request. Game thread only.
-void run(std::string_view line, Done done);
+void run(hotel::Hotel& h, std::string_view line, Done done);
 
 // A reply, for the platform's own errors such as a line that is too long.
 std::string reply_json(int status, const char* message);

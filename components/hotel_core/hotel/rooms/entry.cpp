@@ -36,21 +36,21 @@ constexpr int32_t RIGHTS_MODERATOR = 5;  // Arcturus's RoomRightLevels.MODERATOR
 
 
 // Drops the room's model when nobody is in it or entering it, as Arcturus unloads an empty room; unit ids start again from 0.
-void release_model_if_unused(Room& room) {
+void release_model_if_unused(const UserStore& users, Room& room) {
     if (!room.units.empty()) return;
-    for (const User& u : g_users)
+    for (const User& u : users)
         if (u.id > 0 && u.loading_room == room.id) return;
     room.model_data.reset();
     room.next_unit_id = 0;
 }
 
-void stop_loading(User& u) {
+void stop_loading(Hotel& h, User& u) {
     const int32_t id = std::exchange(u.loading_room, 0);
-    if (Room* room = id ? g_rooms.find(id) : nullptr) release_model_if_unused(*room);
+    if (Room* room = id ? h.rooms.find(id) : nullptr) release_model_if_unused(h.users, *room);
 }
 
-void to_hotel_view(User& u) {
-    stop_loading(u);
+void to_hotel_view(Hotel& h, User& u) {
+    stop_loading(h, u);
     send_to(u, Composer{packets::out::HOTEL_VIEW});
 }
 
@@ -65,7 +65,7 @@ int32_t send_rights(User& u, const Room& room) {
 }
 
 // The rest of Arcturus's openRoom, once the room has its model.
-void send_room_open(User& u, Room& room) {
+void send_room_open(Hotel& h, User& u, Room& room) {
     send_to(u, Composer{packets::out::ROOM_OPEN});
     send_to(u, RoomReadyComposer{room.model_data->name(), room.id});
     if (room.paper_wall != "0.0") send_to(u, RoomPaintComposer{"wallpaper", room.paper_wall});
@@ -76,46 +76,45 @@ void send_room_open(User& u, Room& room) {
     send_to(u, RoomEventComposer{});
     if (room.owner_id != u.id && std::ranges::find(u.visited_rooms, room.id) == u.visited_rooms.end()) {
         u.visited_rooms.push_back(room.id);
-        progress_achievement_named(u, "RoomEntry", 1);
+        progress_achievement_named(h, u, "RoomEntry", 1);
     }
 }
 
 // Arcturus's openRoom: past the access checks.
-void open_room(User& u, Room& room) {
+void open_room(Hotel& h, User& u, Room& room) {
     send_to(u, HideDoorbellComposer{});
     if (room.user_count() >= room.users_max && u.rank->full_rooms != Access::Yes && !is_room_owner(room, u))
         return send_to(u, RoomEnterErrorComposer{RoomEnterErrorComposer::FULL});
     u.loading_room = room.id;
     if (!room.model_data) room.model_data = cached_room_model(room.model);
-    if (room.model_data) return send_room_open(u, room);
+    if (room.model_data) return send_room_open(h, u, room);
 
-    // Users are never removed from g_users, so the reference is still valid when the reply arrives; the room may have gone, so it
-    // is looked up again, and the user may have given up on it.
+    // The room may have gone by the time Redis answers, so it is looked up again, and the user may have given up on it.
     const int32_t room_id = room.id;
     const std::string model = room.model;
-    const bool queued = core::redis::query({{"HGET", "room_models", model}}, [&u, room_id, model](core::redis::Result& res) {
+    auto loaded = [room_id, model](Hotel& h, User& u, core::redis::Result& res) {
         if (u.loading_room != room_id) return;
-        Room* r = g_rooms.find(room_id);
-        if (!r) return to_hotel_view(u);
+        Room* r = h.rooms.find(room_id);
+        if (!r) return to_hotel_view(h, u);
         if (!r->model_data) {
             if (!res.ok) {
                 LOGW(TAG, "Redis unavailable: user %ld cannot enter room %ld", long(u.id), long(room_id));
-                return to_hotel_view(u);
+                return to_hotel_view(h, u);
             }
             std::shared_ptr<const RoomModel> m;
             if (res.replies[0].is_bulk()) m = RoomModel::parse(model, res.replies[0].str);
             if (!m) {
                 LOGW(TAG, "room %ld: model \"%s\" missing or malformed in Redis", long(room_id), model.c_str());
-                return to_hotel_view(u);
+                return to_hotel_view(h, u);
             }
             cache_room_model(m);
             r->model_data = std::move(m);
         }
-        send_room_open(u, *r);
-    });
-    if (!queued) {
+        send_room_open(h, u, *r);
+    };
+    if (!query_for(h, u, {{"HGET", "room_models", model}}, loaded)) {
         LOGW(TAG, "Redis queue full: user %ld cannot enter room %ld", long(u.id), long(room_id));
-        to_hotel_view(u);
+        to_hotel_view(h, u);
     }
 }
 
@@ -159,8 +158,8 @@ bool is_room_owner(const Room& room, const User& user) {
     return room.owner_id == user.id || user.rank->any_room_owner == Access::Yes;
 }
 
-void leave_room(User& u, bool hotel_view) {
-    stop_loading(u);
+void leave_room(Hotel& h, User& u, bool hotel_view) {
+    stop_loading(h, u);
     if (Room* room = std::exchange(u.room, nullptr)) {
         if (const RoomUnit* unit = room->unit_of(u)) {
             const int32_t id = unit->id;
@@ -168,28 +167,30 @@ void leave_room(User& u, bool hotel_view) {
             send_room(*room, RoomUserRemoveComposer{id});
         }
         u.set_in_room(false);
-        release_model_if_unused(*room);
+        release_model_if_unused(h.users, *room);
     }
     if (hotel_view) send_to(u, Composer{packets::out::HOTEL_VIEW});
 }
 
-void eject_all(Room& room) {
-    while (!room.units.empty()) leave_room(*room.units.back().user, true);
-    for (User& u : g_users)
-        if (u.id > 0 && u.loading_room == room.id) to_hotel_view(u);
+void rooms_on_user_removing(Hotel& h, const UserRemoving& e) { leave_room(h, e.user, false); }
+
+void eject_all(Hotel& h, Room& room) {
+    while (!room.units.empty()) leave_room(h, *room.units.back().user, true);
+    for (User& u : h.users)
+        if (u.id > 0 && u.loading_room == room.id) to_hotel_view(h, u);
 }
 
-bool on_get_guest_room(Connection& c, Reader& r) {
+bool on_get_guest_room(Hotel& h, Connection& c, Reader& r) {
     if (!c.authed) return true;
     const int32_t id = r.i32();
     const int32_t a = r.i32();
     const int32_t b = r.i32();
     if (!r.ok()) return false;
-    if (const Room* room = g_rooms.find(id)) send(c, RoomDataComposer{*room, *c.user, true, !(a == 0 && b == 1)});
+    if (const Room* room = h.rooms.find(id)) send(c, RoomDataComposer{*room, *c.user, true, !(a == 0 && b == 1)});
     return true;
 }
 
-bool on_room_enter(Connection& c, Reader& r) {
+bool on_room_enter(Hotel& h, Connection& c, Reader& r) {
     if (!c.authed) return true;
     const int32_t id = r.i32();
     const std::string_view password = r.str();
@@ -198,34 +199,34 @@ bool on_room_enter(Connection& c, Reader& r) {
     // As Arcturus: ignored while another room is loading. (Its one-a-second limit compares seconds with milliseconds, so it never
     // applies, and is left out.)
     if (u.loading_room != 0) return true;
-    if (u.room) leave_room(u, false);
-    Room* room = g_rooms.find(id);
+    if (u.room) leave_room(h, u, false);
+    Room* room = h.rooms.find(id);
     if (!room) return true;
     if (is_room_owner(*room, u) || room->state == RoomState::Open || u.rank->enter_any_room == Access::Yes) {
-        open_room(u, *room);
+        open_room(h, u, *room);
     } else if (room->state == RoomState::Locked) {
         // Arcturus rings the doorbell for anyone in the room with rights; nobody has rights but the owner, and the doorbell is not
         // here yet, so it is as when nobody with rights is in.
         send(c, RoomAccessDeniedComposer{});
-        to_hotel_view(u);
+        to_hotel_view(h, u);
     } else if (room->state == RoomState::Password) {
         if (text::iequals(room->password, password)) {
-            open_room(u, *room);
+            open_room(h, u, *room);
         } else {
             send(c, GenericErrorComposer{GenericErrorComposer::WRONG_PASSWORD});
-            to_hotel_view(u);
+            to_hotel_view(h, u);
         }
     } else {  // invisible
-        to_hotel_view(u);
+        to_hotel_view(h, u);
     }
     return true;
 }
 
-bool on_room_entry_data(Connection& c) {
+bool on_room_entry_data(Hotel& h, Connection& c) {
     if (!c.authed) return true;
     User& u = *c.user;
     if (u.loading_room == 0) return true;
-    Room* room = g_rooms.find(u.loading_room);
+    Room* room = h.rooms.find(u.loading_room);
     if (!room || !room->model_data) return true;  // asked before RoomReady: the model is still on its way
     send(c, RoomRelativeMapComposer{*room->model_data});
     send(c, RoomHeightMapComposer{*room->model_data, room->wall_height});
@@ -233,12 +234,12 @@ bool on_room_entry_data(Connection& c) {
     return true;
 }
 
-bool on_hotel_view(Connection& c) {
+bool on_hotel_view(Hotel& h, Connection& c) {
     if (!c.authed) return true;
     // Arcturus's HotelViewEvent: out of the room, with HotelView, as leaveRoom sends it.
     User& u = *c.user;
-    stop_loading(u);
-    if (u.room) leave_room(u, true);
+    stop_loading(h, u);
+    if (u.room) leave_room(h, u, true);
     return true;
 }
 

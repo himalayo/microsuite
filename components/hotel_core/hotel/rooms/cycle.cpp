@@ -7,6 +7,7 @@
 #include "hotel/rooms/entry.hpp"
 #include "hotel/rooms/expressions.hpp"
 #include "hotel/rooms/walking.hpp"
+#include "hotel/hotel.hpp"
 #include "hotel/users/users.hpp"
 
 namespace hotel {
@@ -15,10 +16,10 @@ namespace {
 
 bool g_odd_tick = false;  // flood counts go down every other tick, once a second
 
-void cycle_room(Room& room) {
+void cycle_room(Hotel& h, Room& room) {
     // First those who stepped onto the door on the last tick: out, to the hotel view.
     for (size_t i = room.units.size(); i-- > 0;)
-        if (room.units[i].leaving_by_door) leave_room(*room.units[i].user, true);
+        if (room.units[i].leaving_by_door) leave_room(h, *room.units[i].user, true);
     if (room.units.empty() || !room.model_data) return;
     // Idling, and the chat flood count (Arcturus's per-user part of the room cycle); those idle too long go after this tick.
     std::vector<User*> idle_out;
@@ -45,15 +46,15 @@ void cycle_room(Room& room) {
             u.prev_z = u.z;
         }
     }
-    for (User* u : idle_out) leave_room(*u, true);
+    for (User* u : idle_out) leave_room(h, *u, true);
 }
 
 }  // namespace
 
-void cycle_rooms() {
+void cycle_rooms(Hotel& h) {
     g_odd_tick = !g_odd_tick;
-    for (Room& room : g_rooms.all())
-        if (!room.units.empty()) cycle_room(room);
+    for (Room& room : h.rooms.all())
+        if (!room.units.empty()) cycle_room(h, room);
 }
 
 }  // namespace hotel

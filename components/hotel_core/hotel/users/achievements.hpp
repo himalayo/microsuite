@@ -16,6 +16,7 @@
 
 namespace hotel {
 
+struct Hotel;
 struct User;
 
 struct AchievementLevel {
@@ -123,10 +124,10 @@ constexpr std::string_view badge_name(std::string_view name) { return name.start
 
 // Sends InventoryAchievements to the user's connection once Redis has answered. When Redis cannot be reached, or its queue is full,
 // it is sent empty (logged). Nothing is sent when the user has gone offline by then.
-void send_inventory_achievements(User& user);
+void send_inventory_achievements(Hotel& h, User& user);
 
 // The same for AchievementList, with the user's progress: the answer to RequestAchievements.
-void send_achievement_list(User& user);
+void send_achievement_list(Hotel& h, User& user);
 
 enum class Progressed {
     Progress,     // progress added, no new level: AchievementProgress sent
@@ -142,6 +143,6 @@ Progressed progress_achievement(User& user, const Achievement& a, int32_t amount
 
 // The same, by the achievement's name, once Redis has answered with it: as Arcturus's progressAchievement(habbo,
 // getAchievement(name)). Nothing happens when the hotel has no such achievement, or Redis cannot be reached (logged).
-void progress_achievement_named(User& user, std::string_view name, int32_t amount);
+void progress_achievement_named(Hotel& h, User& user, std::string_view name, int32_t amount);
 
 }  // namespace hotel

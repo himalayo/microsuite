@@ -8,7 +8,9 @@
 
 namespace hotel {
 
+struct Hotel;
+
 // r is positioned at the packet body. Returns false to close the connection.
-bool handle_packet(Connection& c, uint16_t header, Reader& r);
+bool handle_packet(Hotel& h, Connection& c, uint16_t header, Reader& r);
 
 }  // namespace hotel

@@ -2,6 +2,8 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
+#include <list>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -17,6 +19,8 @@
 namespace hotel {
 
 struct Room;
+struct Connection;
+class UserStore;
 
 constexpr int32_t DEFAULT_CURRENCIES[] = {0, 1, 2, 3, 4, 5, 101, 102, 103, 104, 105};
 
@@ -34,19 +38,24 @@ constexpr uint32_t MOTTO = 1u << 3;
 constexpr uint32_t GENDER = 1u << 4;
 }  // namespace changed
 
-// Called on a user's first change since the listeners were last told: has them told once the current event is done. In
-// hotel/users/user_events.cpp.
-void schedule_user_changes();
+// A user, by id, to hold across an async step (a Redis query, a posted task) instead of a User& that could be removed meanwhile:
+// UserStore::find looks it up again, and gives nullptr once the user is gone. Ids are never reused, so a ref never finds a
+// different user.
+struct UserRef {
+    int32_t id = 0;
+    bool operator==(const UserRef&) const = default;
+};
 
 // The fields other parts of the hotel react to are private, behind a setter that records the change, so none can be changed without
 // the listeners hearing of it. The rest are plain fields until something needs to react to them.
 struct User {
     User() : inventory(*this) {}
-    // The inventory refers back to this User, so a copy would point at the original: users stay in place in UserStore.
+    // The inventory refers back to this User, so a copy or a move would point at the original: users stay in place in UserStore.
     User(const User&) = delete;
     User& operator=(const User&) = delete;
 
     int32_t id = -1;
+    UserRef ref() const { return {id}; }
     const std::string& username() const { return username_; }  // set once, by UserStore::add
 
     // ---- watched: each setter records what changed, when it did ----
@@ -123,6 +132,9 @@ struct User {
     // enter and have not finished entering (Arcturus's loadingRoom), 0 when none.
     Room* room = nullptr;
     int32_t loading_room = 0;
+    // The open /hotel connection the user is logged in on (hotel/hotel.hpp), nullptr when offline. Set and cleared with its
+    // Connection::user, by hotel.cpp.
+    Connection* connection = nullptr;
     std::vector<int32_t> visited_rooms;  // for RoomEntry: rooms of others entered since boot
     inventory::UserInventory inventory;
 
@@ -133,10 +145,12 @@ private:
     void set(T& field, const V& v, uint32_t what) {
         if (field == v) return;  // no change, nothing to tell
         field = v;
-        if (changes_ == 0) schedule_user_changes();
+        if (changes_ == 0) first_change();
         changes_ |= what;
     }
+    void first_change();  // tells the store, which has the listeners told once the current event is done
 
+    UserStore* store_ = nullptr;  // the store the user is in: set by UserStore::add
     std::string username_;
     bool online_ = false;
     bool in_room_ = false;
@@ -146,17 +160,29 @@ private:
     uint32_t changes_ = 0;
 };
 
+// Every user since boot. Users stay where they are until removed, so a User& (and a User*) is valid until then; to hold one across an
+// async step, keep its UserRef. Not copyable or movable: each user points back at its store.
 class UserStore {
 public:
+    // on_change is called on a user's first change since its changes were last taken (User::take_changes), so the listeners can be
+    // told once the event is done: the Hotel schedules its flush there (hotel/users/user_events.hpp). A store without one tells
+    // nobody.
+    explicit UserStore(std::function<void()> on_change = {}) : on_change_(std::move(on_change)) {}
+    UserStore(const UserStore&) = delete;
+    UserStore& operator=(const UserStore&) = delete;
+
+    User* find(UserRef ref) { return ref.id > 0 ? find_by_id(ref.id) : nullptr; }
+    const User* find(UserRef ref) const { return ref.id > 0 ? find_by_id(ref.id) : nullptr; }
     User* find_by_id(int32_t id);
     const User* find_by_id(int32_t id) const;
     User* find_by_username(std::string_view username);
-    // The existing user, or a new one. nullptr when every slot is taken: users are never removed.
+
+    // The existing user, or a new one with the next id (ids are never reused).
     User* add(std::string_view username) {
         User* usr = this->find_by_username(username);
         if (usr) return usr;
-        usr = this->find_by_id(-1);
-        if (!usr) return nullptr;
+        usr = &slots_.emplace_back();
+        usr->store_ = this;
         usr->id = this->count_;
         this->count_++;
         usr->username_hash = core::sha256(username);
@@ -165,13 +191,27 @@ public:
         return usr;
     }
 
+    // Forgets the user. Only once nothing else points at them: false, removing nothing, while they are in or entering a room or
+    // logged in on a connection, or when there is no such user. hotel::remove_user unlinks them first.
+    bool remove(UserRef ref);
+
+    size_t size() const { return slots_.size(); }
     auto begin() { return slots_.begin(); }
     auto end() { return slots_.end(); }
+    auto begin() const { return slots_.begin(); }
+    auto end() const { return slots_.end(); }
 
 private:
+    friend struct User;
+
     uint32_t count_ = 1;
-    std::array<User, core::MAX_SESSIONS> slots_{};
+    std::function<void()> on_change_;
+    // A list adds and removes users without moving the others, so every other User& stays valid, and User needs no move.
+    std::list<User> slots_;
 };
 
-extern UserStore g_users;
+inline void User::first_change() {
+    if (store_ && store_->on_change_) store_->on_change_();
+}
+
 }  // namespace hotel

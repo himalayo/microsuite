@@ -16,14 +16,13 @@ void send_lists(User& user, const std::vector<int32_t>& set_ids, const std::vect
 }
 }  // namespace
 
-void send_user_clothes(User& user) {
+void send_user_clothes(Hotel& h, User& user) {
     const auto owned = user.inventory.wardrobe.clothing();
     if (owned.empty()) return send_lists(user, {}, {});
 
     std::vector<core::redis::Command> commands;
     for (int32_t id : owned) commands.push_back(clothing_query(id));
-    // Users are never removed from g_users, so the reference is still valid when the reply arrives.
-    const bool queued = core::redis::query(std::move(commands), [&user](core::redis::Result& r) {
+    const bool queued = query_for(h, user, std::move(commands), [](Hotel&, User& user, core::redis::Result& r) {
         if (!r.ok) {
             LOGW(TAG, "Redis unavailable: empty UserClothes for user %ld", long(user.id));
             return send_lists(user, {}, {});

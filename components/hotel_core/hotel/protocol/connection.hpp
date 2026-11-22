@@ -9,7 +9,7 @@
 namespace hotel {
 
 struct Connection : core::Client {
-    User* user = nullptr;  // set at login. Users are never removed from g_users, so this never dangles.
+    User* user = nullptr;  // set at login, with User::connection; hotel::remove_user clears it before the user is removed
     uint32_t serial = 0;   // unique per connection, so a queued send can tell a reused fd from the connection it was meant for
 };
 

@@ -8,6 +8,7 @@ namespace hotel {
 
 struct Connection;
 struct User;
+class UserStore;
 
 // UserClub, then records when it was sent: its next "minutes since last modified" counts from now, as Arcturus does.
 bool send_user_club(Connection& c, User& user, int32_t response_type, int64_t now_s);
@@ -17,6 +18,6 @@ bool send_user_club(Connection& c, User& user, int32_t response_type, int64_t no
 void club_changed(User& user, int64_t now_s);
 
 // Once a second, from housekeeping: ends the periods that have run out, like Arcturus's SubscriptionScheduler.
-void expire_club(int64_t now_s);
+void expire_club(UserStore& users, int64_t now_s);
 
 }  // namespace hotel

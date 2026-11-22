@@ -14,6 +14,7 @@
 
 namespace hotel {
 
+struct Hotel;
 struct User;
 
 inline std::string clothing_key(int32_t clothing_id) { return "clothing:" + std::to_string(clothing_id); }
@@ -43,6 +44,6 @@ inline bool add_clothing(const core::resp::Reply& reply, std::vector<int32_t>& s
 
 // Sends UserClothesComposer to the user's connection, once Redis has answered. When Redis cannot be reached, or its queue is full,
 // the list is sent empty (logged). Nothing is sent when the user has gone offline by then.
-void send_user_clothes(User& user);
+void send_user_clothes(Hotel& h, User& user);
 
 }  // namespace hotel

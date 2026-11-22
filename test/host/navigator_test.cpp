@@ -76,8 +76,8 @@ void room_categories_from_redis() {
 void navigator_window() {
     namespace in = hotel::packets::in;
     begin();
-    CHECK(hotel::on_open(53));
-    CHECK(hotel::on_message(53, request_packet(in::REQUEST_NAVIGATOR_INIT)));  // before login: ignored
+    CHECK(hotel::on_open(g_hotel, 53));
+    CHECK(hotel::on_message(g_hotel, 53, request_packet(in::REQUEST_NAVIGATOR_INIT)));  // before login: ignored
     fake::run_posted();
     CHECK(fake::sent.empty());
     end({53});
@@ -85,12 +85,12 @@ void navigator_window() {
     begin();
     CHECK(login(54, token_for("erin")));
     fake::run_posted();
-    hotel::User* erin = hotel::g_users.find_by_username("erin");
+    hotel::User* erin = g_hotel.users.find_by_username("erin");
     CHECK(erin != nullptr);
     if (!erin) return end({54});
     const auto send_from = [](uint16_t header, const std::vector<uint8_t>& body) {
         fake::sent.clear();
-        CHECK(hotel::on_message(54, packet_with(header, body)));
+        CHECK(hotel::on_message(g_hotel, 54, packet_with(header, body)));
         fake::run_posted();
     };
 
@@ -178,19 +178,19 @@ void navigator_window() {
 
 void rooms_and_navigator_search() {
     namespace in = hotel::packets::in;
-    hotel::RoomStore& rooms = hotel::g_rooms;
+    hotel::RoomStore& rooms = g_hotel.rooms;
     CHECK(rooms.all().empty());
     begin();
     CHECK(login(60, token_for("erin")));
     CHECK(login(61, token_for("frank")));
     fake::run_posted();
-    hotel::User* erin = hotel::g_users.find_by_username("erin");
-    hotel::User* frank = hotel::g_users.find_by_username("frank");
+    hotel::User* erin = g_hotel.users.find_by_username("erin");
+    hotel::User* frank = g_hotel.users.find_by_username("frank");
     CHECK(erin && frank);
     if (!erin || !frank) return end({60, 61});
     const auto send_from = [](int fd, uint16_t header, const std::vector<uint8_t>& body) {
         fake::sent.clear();
-        CHECK(hotel::on_message(fd, packet_with(header, body)));
+        CHECK(hotel::on_message(g_hotel, fd, packet_with(header, body)));
         fake::run_posted();
     };
     const auto search = [&](int fd, std::string_view view, std::string_view query) {
@@ -200,12 +200,12 @@ void rooms_and_navigator_search() {
     };
 
     // The store: ids from 1, never reused.
-    hotel::Room* a = rooms.create(erin->id, "Erin's place", "A cosy room", "model_a", 1, 25, 0);
-    hotel::Room* b = rooms.create(frank->id, "Frank's Disco", "Dance!", "model_b", 2, 50, 2);
+    hotel::Room* a = rooms.create(erin->id, erin->username(), "Erin's place", "A cosy room", "model_a", 1, 25, 0);
+    hotel::Room* b = rooms.create(frank->id, frank->username(), "Frank's Disco", "Dance!", "model_b", 2, 50, 2);
     CHECK(a && b && a->id == 1 && b->id == 2);
     if (!a || !b) return end({60, 61});
     b->tags = {"disco", "music"};
-    hotel::Room* c = rooms.create(erin->id, "Secret", "", "model_c", 1, 10, 0);
+    hotel::Room* c = rooms.create(erin->id, erin->username(), "Secret", "", "model_c", 1, 10, 0);
     CHECK(c && c->id == 3);
     if (!c) return end({60, 61});
     c->state = hotel::RoomState::Invisible;
@@ -306,7 +306,7 @@ void rooms_and_navigator_search() {
         send_from(60, in::CREATE_ROOM, body);
         CHECK(fake::sent.empty() && rooms.all().size() == 3);
         body.resize(body.size() - 4);  // short: malformed
-        CHECK(!hotel::on_message(60, packet_with(in::CREATE_ROOM, body)));
+        CHECK(!hotel::on_message(g_hotel, 60, packet_with(in::CREATE_ROOM, body)));
     }
 
     // DeleteRoom: only the owner's own, never their home room.
@@ -319,12 +319,12 @@ void rooms_and_navigator_search() {
     send_from(60, in::DELETE_ROOM, i32_body(1));
     CHECK(!rooms.find(1) && rooms.all().size() == 2);
     send_from(60, in::DELETE_ROOM, i32_body(42));  // none such: ignored
-    hotel::Room* d = rooms.create(erin->id, "Again", "", "model_a", 1, 25, 0);
+    hotel::Room* d = rooms.create(erin->id, erin->username(), "Again", "", "model_a", 1, 25, 0);
     CHECK(d && d->id == 4);  // ids are not reused
 
     // The store's limit.
-    while (rooms.all().size() < core::MAX_ROOMS) CHECK(rooms.create(frank->id, "Filler", "", "model_a", 1, 25, 0) != nullptr);
-    CHECK(!rooms.create(frank->id, "One too many", "", "model_a", 1, 25, 0));
+    while (rooms.all().size() < core::MAX_ROOMS) CHECK(rooms.create(frank->id, frank->username(), "Filler", "", "model_a", 1, 25, 0) != nullptr);
+    CHECK(!rooms.create(frank->id, frank->username(), "One too many", "", "model_a", 1, 25, 0));
 
     while (!rooms.all().empty()) rooms.remove(rooms.all().front().id);
     erin->favorite_rooms.clear();

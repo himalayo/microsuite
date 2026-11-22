@@ -57,7 +57,8 @@ struct RoomUnit {
 
 struct Room {
     int32_t id = 0;
-    int32_t owner_id = 0;  // a user's id: the owner's name is read from g_users when sent
+    int32_t owner_id = 0;
+    std::string owner_name;  // kept here, as Arcturus's rooms.owner_name, so a room shows its owner without looking them up
     std::string name;
     std::string description;
     std::string model;  // a room_models name
@@ -96,7 +97,7 @@ struct Room {
 class RoomStore {
 public:
     // The new room, with the next id (ids are never reused), or nullptr when the hotel already has core::MAX_ROOMS.
-    Room* create(int32_t owner_id, std::string_view name, std::string_view description, std::string_view model, int32_t category,
+    Room* create(int32_t owner_id, std::string_view owner_name, std::string_view name, std::string_view description, std::string_view model, int32_t category,
                  int32_t users_max, int32_t trade_mode);
     Room* find(int32_t id);
     const Room* find(int32_t id) const;
@@ -115,8 +116,6 @@ private:
     std::vector<std::unique_ptr<Room>> rooms_;
     int32_t next_id_ = 1;
 };
-
-extern RoomStore g_rooms;
 
 // Arcturus's Room.compareTo, how every navigator list is ordered: most users first, then the oldest.
 inline bool navigator_order(const Room* a, const Room* b) {

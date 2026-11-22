@@ -71,7 +71,7 @@ void club_shows_in_userclub_and_permissions() {
     begin();
     CHECK(login(34, token_for("dave")));
     fake::run_posted();
-    hotel::User* dave = hotel::g_users.find_by_username("dave");
+    hotel::User* dave = g_hotel.users.find_by_username("dave");
     CHECK(dave != nullptr);
     if (!dave) return end({34});
     fake::sent.clear();
@@ -86,13 +86,13 @@ void club_shows_in_userclub_and_permissions() {
     // Expiry, from housekeeping: one more second than the period has
     fake::sent.clear();
     fake::now_us += (2 * 86400 + 30) * core::US_PER_S;
-    hotel::housekeeping(fake::now_us);
+    hotel::housekeeping(g_hotel, fake::now_us);
     fake::run_posted();
     CHECK(headers_sent_to(34) == (std::vector<uint16_t>{out::USER_CLUB, out::USER_PERMISSIONS}));
     CHECK((club_sent_to(34) == Club{0, 0, true, 2, 0}));
     CHECK((permissions_sent_to(34) == Permissions{0, 1, false}));
     fake::sent.clear();
-    hotel::housekeeping(fake::now_us);  // only once
+    hotel::housekeeping(g_hotel, fake::now_us);  // only once
     fake::run_posted();
     CHECK(headers_sent_to(34).empty());
     end({34});
@@ -173,7 +173,7 @@ void achievement_list_follows_progress() {
 // Arcturus's progressAchievement, step by step, for an online user: the packets each step sends, and the badge, score and currency.
 void progressing_an_achievement() {
     begin();
-    hotel::User* dave = hotel::g_users.find_by_username("dave");
+    hotel::User* dave = g_hotel.users.find_by_username("dave");
     CHECK(dave != nullptr);
     if (!dave) return;
     CHECK(login(38, token_for("dave")));
@@ -243,12 +243,12 @@ void request_credits() {
     begin();
     CHECK(login(39, token_for("dave")));
     fake::run_posted();
-    hotel::User* dave = hotel::g_users.find_by_username("dave");
+    hotel::User* dave = g_hotel.users.find_by_username("dave");
     CHECK(dave != nullptr);
     if (!dave) return end({39});
     dave->add_currency(5, 7);
     fake::sent.clear();
-    CHECK(hotel::on_message(39, request_packet(hotel::packets::in::REQUEST_CREDITS)));
+    CHECK(hotel::on_message(g_hotel, 39, request_packet(hotel::packets::in::REQUEST_CREDITS)));
     fake::run_posted();
     CHECK(headers_sent_to(39) == (std::vector<uint16_t>{out::USER_CREDITS, out::USER_CURRENCY}));
     if (fake::sent.size() == 2) {
@@ -266,8 +266,8 @@ void request_credits() {
 
 void request_achievements() {
     begin();
-    CHECK(hotel::on_open(36));
-    CHECK(hotel::on_message(36, request_packet(hotel::packets::in::REQUEST_ACHIEVEMENTS)));  // before login: ignored
+    CHECK(hotel::on_open(g_hotel, 36));
+    CHECK(hotel::on_message(g_hotel, 36, request_packet(hotel::packets::in::REQUEST_ACHIEVEMENTS)));  // before login: ignored
     fake::run_posted();
     CHECK(fake::sent.empty() && fake::closed.empty());
     end({36});
@@ -277,7 +277,7 @@ void request_achievements() {
     CHECK(login(37, token_for("alice")));
     fake::run_posted();
     fake::sent.clear();
-    CHECK(hotel::on_message(37, request_packet(hotel::packets::in::REQUEST_ACHIEVEMENTS)));
+    CHECK(hotel::on_message(g_hotel, 37, request_packet(hotel::packets::in::REQUEST_ACHIEVEMENTS)));
     fake::run_posted();
     CHECK(headers_sent_to(37) == std::vector<uint16_t>{out::ACHIEVEMENT_LIST});
     if (fake::sent.size() == 1) {

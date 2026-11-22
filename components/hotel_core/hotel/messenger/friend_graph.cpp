@@ -2,10 +2,8 @@
 
 namespace hotel {
 
-FriendGraph g_friends{g_users};
-
 bool FriendGraph::befriend(int32_t x, int32_t y) {
-    // Free slots have id -1, so only positive ids are users.
+    // Only positive ids are users.
     if (x == y || x <= 0 || y <= 0 || !users_.find_by_id(x) || !users_.find_by_id(y) || are_friends(x, y)) return false;
     const auto [a, b] = std::minmax(x, y);
     friendships_.push_back({a, b});

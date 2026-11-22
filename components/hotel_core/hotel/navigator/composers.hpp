@@ -143,8 +143,7 @@ namespace detail {
 // One room as the navigator lists it (Arcturus's Room.serialize). No room here is public, in a group or promoted, so the flags are
 // always 8 (a guest room) and nothing follows them.
 inline void write_room(Writer& w, const Room& r) {
-    const User* owner = g_users.find_by_id(r.owner_id);
-    w.i32(r.id).str(r.name).i32(r.owner_id).str(owner ? std::string_view{owner->username()} : "");
+    w.i32(r.id).str(r.name).i32(r.owner_id).str(r.owner_name);
     w.i32(int32_t(r.state)).i32(r.user_count()).i32(r.users_max).str(r.description);
     w.i32(0).i32(r.score).i32(0).i32(r.category);
     w.i32(int32_t(r.tags.size()));

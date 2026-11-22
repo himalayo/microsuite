@@ -6,6 +6,7 @@
 // Not yet: doorbells (a locked room is closed to all but its owner and acc_enteranyroom), bans, queues, bots, pets, furniture.
 #pragma once
 
+#include "hotel/events.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/protocol/codec.hpp"
 #include "hotel/rooms/rooms.hpp"
@@ -13,20 +14,23 @@
 namespace hotel {
 
 // [int32 room id][int32][int32]: RoomData, telling Nitro to enter unless the ints are 0 and 1 (Arcturus's RequestRoomDataEvent).
-bool on_get_guest_room(Connection& c, Reader& r);
+bool on_get_guest_room(Hotel& h, Connection& c, Reader& r);
 // [int32 room id][str password]
-bool on_room_enter(Connection& c, Reader& r);
+bool on_room_enter(Hotel& h, Connection& c, Reader& r);
 // FurnitureAliases and GetRoomEntryData: no body.
-bool on_room_entry_data(Connection& c);
+bool on_room_entry_data(Hotel& h, Connection& c);
 // DesktopView: back to the hotel view, out of any room.
-bool on_hotel_view(Connection& c);
+bool on_hotel_view(Hotel& h, Connection& c);
 
 // Takes the user out of their room, telling the others; HotelView to them too when to_hotel_view. Also stops any room they were
 // loading. For a user going offline, a new login, and a room being deleted.
-void leave_room(User& user, bool to_hotel_view);
+void leave_room(Hotel& h, User& user, bool to_hotel_view);
+
+// UserRemoving: out of their room, the others told, and out of any room they were entering.
+void rooms_on_user_removing(Hotel& h, const UserRemoving& e);
 
 // Everyone out (to the hotel view), as Arcturus's ejectAll, before the room is deleted.
-void eject_all(Room& room);
+void eject_all(Hotel& h, Room& room);
 
 // Owner of the room: its owner, or acc_anyroomowner (Arcturus's isOwner).
 bool is_room_owner(const Room& room, const User& user);

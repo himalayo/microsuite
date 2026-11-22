@@ -42,18 +42,18 @@ void room_models() {
 
 void entering_rooms() {
     namespace in = hotel::packets::in;
-    hotel::RoomStore& rooms = hotel::g_rooms;
+    hotel::RoomStore& rooms = g_hotel.rooms;
     begin();
     CHECK(login(70, token_for("erin")));
     CHECK(login(71, token_for("frank")));
     fake::run_posted();
-    hotel::User* erin = hotel::g_users.find_by_username("erin");
-    hotel::User* frank = hotel::g_users.find_by_username("frank");
+    hotel::User* erin = g_hotel.users.find_by_username("erin");
+    hotel::User* frank = g_hotel.users.find_by_username("frank");
     CHECK(erin && frank);
     if (!erin || !frank) return end({70, 71});
     const auto send_from = [](int fd, uint16_t header, const std::vector<uint8_t>& body) {
         fake::sent.clear();
-        CHECK(hotel::on_message(fd, packet_with(header, body)));
+        CHECK(hotel::on_message(g_hotel, fd, packet_with(header, body)));
         fake::run_posted();
     };
     const auto enter_body = [](int32_t id, std::string_view password) {
@@ -67,7 +67,7 @@ void entering_rooms() {
     CHECK(model != nullptr);
     if (!model) return end({70, 71});
     hotel::cache_room_model(model);
-    hotel::Room* room = rooms.create(erin->id, "Erin's", "", "test_model", 1, 25, 0);
+    hotel::Room* room = rooms.create(erin->id, erin->username(), "Erin's", "", "test_model", 1, 25, 0);
     CHECK(room != nullptr);
     if (!room) return end({70, 71});
     const int32_t id = room->id;
@@ -224,7 +224,7 @@ void entering_rooms() {
     CHECK(fake::sent.empty());
 
     // A model Redis has to give: none here, so back to the hotel view.
-    hotel::Room* other = rooms.create(frank->id, "Frank's", "", "not_cached", 1, 25, 0);
+    hotel::Room* other = rooms.create(frank->id, frank->username(), "Frank's", "", "not_cached", 1, 25, 0);
     CHECK(other != nullptr);
     if (other) {
         send_from(71, in::ROOM_ENTER, enter_body(other->id, ""));
@@ -236,7 +236,7 @@ void entering_rooms() {
     send_from(71, in::ROOM_ENTER, enter_body(id, ""));
     send_from(71, in::ROOM_ENTRY_DATA, {});
     CHECK(frank->room == room && room->user_count() == 2);
-    hotel::Room* third = rooms.create(frank->id, "Third", "", "test_model", 1, 25, 0);
+    hotel::Room* third = rooms.create(frank->id, frank->username(), "Third", "", "test_model", 1, 25, 0);
     CHECK(third != nullptr);
     if (third) {
         send_from(71, in::ROOM_ENTER, enter_body(third->id, ""));
@@ -246,7 +246,7 @@ void entering_rooms() {
     }
 
     // Going offline leaves the room.
-    hotel::on_closed(71);
+    hotel::on_closed(g_hotel, 71);
     fake::run_posted();
     CHECK(!frank->room && !frank->in_room() && (!third || third->user_count() == 0));
     CHECK(!third || !third->model_data);  // nobody in it: let go of its model
@@ -264,13 +264,13 @@ void entering_rooms() {
 
 void walking() {
     namespace in = hotel::packets::in;
-    hotel::RoomStore& rooms = hotel::g_rooms;
+    hotel::RoomStore& rooms = g_hotel.rooms;
     // The door at (0, 0); a wall across row 1; a slope at (2, 3) and (2, 4).
     auto model = hotel::RoomModel::parse("walk_model", "0|0|2|0|00000\r\n0xxx0\r\n00000\r\n00100\r\n00200");
     CHECK(model != nullptr);
     if (!model) return;
     hotel::cache_room_model(model);
-    hotel::Room* room = rooms.create(1, "Walk", "", "walk_model", 1, 25, 0);
+    hotel::Room* room = rooms.create(1, "", "Walk", "", "walk_model", 1, 25, 0);
     CHECK(room != nullptr);
     if (!room) return;
     room->model_data = model;
@@ -341,13 +341,13 @@ void walking() {
     CHECK(login(80, token_for("erin")));
     CHECK(login(81, token_for("frank")));
     fake::run_posted();
-    hotel::User* erin = hotel::g_users.find_by_username("erin");
-    hotel::User* frank = hotel::g_users.find_by_username("frank");
+    hotel::User* erin = g_hotel.users.find_by_username("erin");
+    hotel::User* frank = g_hotel.users.find_by_username("frank");
     CHECK(erin && frank);
     if (!erin || !frank) return end({80, 81});
     const auto send_from = [](int fd, uint16_t header, const std::vector<uint8_t>& body) {
         fake::sent.clear();
-        CHECK(hotel::on_message(fd, packet_with(header, body)));
+        CHECK(hotel::on_message(g_hotel, fd, packet_with(header, body)));
         fake::run_posted();
     };
     const auto walk_to = [&](int fd, int32_t x, int32_t y) {
@@ -357,7 +357,7 @@ void walking() {
     };
     const auto tick = [] {
         fake::sent.clear();
-        hotel::cycle_rooms();
+        hotel::cycle_rooms(g_hotel);
         fake::run_posted();
     };
     struct Status {
@@ -427,7 +427,7 @@ void walking() {
     tick();
     CHECK(fake::sent.empty());
     // Malformed: closed.
-    CHECK(!hotel::on_message(81, packet_with(in::WALK, i32_body(1))));
+    CHECK(!hotel::on_message(g_hotel, 81, packet_with(in::WALK, i32_body(1))));
 
     // Onto the door: out of the room on the next tick, to the hotel view; erin sees them go.
     walk_to(80, 1, 0);
@@ -440,7 +440,7 @@ void walking() {
     CHECK(headers_sent_to(81) == std::vector<uint16_t>{out::ROOM_USER_REMOVE});
     CHECK(!erin->room && room->user_count() == 1);
 
-    hotel::leave_room(*frank, false);
+    hotel::leave_room(g_hotel, *frank, false);
     while (!rooms.all().empty()) rooms.remove(rooms.all().front().id);
     erin->visited_rooms.clear();
     frank->visited_rooms.clear();
@@ -449,7 +449,7 @@ void walking() {
 
 void room_actions() {
     namespace in = hotel::packets::in;
-    hotel::RoomStore& rooms = hotel::g_rooms;
+    hotel::RoomStore& rooms = g_hotel.rooms;
     auto model = hotel::RoomModel::parse("chat_model", "0|0|2|0|00000\r\n00000\r\n00000");
     CHECK(model != nullptr);
     if (!model) return;
@@ -458,21 +458,21 @@ void room_actions() {
     CHECK(login(82, token_for("erin")));
     CHECK(login(83, token_for("frank")));
     fake::run_posted();
-    hotel::User* gina = hotel::g_users.find_by_username("erin");
-    hotel::User* hank = hotel::g_users.find_by_username("frank");
+    hotel::User* gina = g_hotel.users.find_by_username("erin");
+    hotel::User* hank = g_hotel.users.find_by_username("frank");
     CHECK(gina && hank);
     if (!gina || !hank) return end({82, 83});
-    hotel::Room* room = rooms.create(gina->id, "Chat", "", "chat_model", 1, 25, 0);
+    hotel::Room* room = rooms.create(gina->id, gina->username(), "Chat", "", "chat_model", 1, 25, 0);
     CHECK(room != nullptr);
     if (!room) return end({82, 83});
     const auto send_from = [](int fd, uint16_t header, const std::vector<uint8_t>& body) {
         fake::sent.clear();
-        CHECK(hotel::on_message(fd, packet_with(header, body)));
+        CHECK(hotel::on_message(g_hotel, fd, packet_with(header, body)));
         fake::run_posted();
     };
     const auto tick = [] {
         fake::sent.clear();
-        hotel::cycle_rooms();
+        hotel::cycle_rooms(g_hotel);
         fake::run_posted();
     };
     std::vector<uint8_t> enter = i32_body(room->id);
@@ -658,10 +658,85 @@ void room_actions() {
     CHECK(hank->room == nullptr && gina->room == room && headers_sent_to(83) == std::vector<uint16_t>{out::HOTEL_VIEW});
     CHECK(headers_sent_to(82) == std::vector<uint16_t>{out::ROOM_USER_REMOVE});
 
-    hotel::leave_room(*gina, false);
+    hotel::leave_room(g_hotel, *gina, false);
     while (!rooms.all().empty()) rooms.remove(rooms.all().front().id);
     gina->chat_counter = hank->chat_counter = 0;
     end({82, 83});
+}
+
+// hotel::remove_user: out of the room and logged out, friendships gone, then forgotten; nothing left pointing at them.
+void removing_a_user() {
+    namespace in = hotel::packets::in;
+    begin();
+    const std::string ivan_token = token_for("ivan");
+    CHECK(login(90, ivan_token));
+    CHECK(login(91, token_for("judy")));
+    fake::run_posted();
+    hotel::User* ivan = g_hotel.users.find_by_username("ivan");
+    hotel::User* judy = g_hotel.users.find_by_username("judy");
+    CHECK(ivan && judy);
+    if (!ivan || !judy) return end({90, 91});
+    CHECK(g_hotel.friends.befriend(ivan->id, judy->id));
+    auto model = hotel::RoomModel::parse("remove_model", "1|0|2|0|x0x\r\n000\r\n001");
+    CHECK(model != nullptr);
+    if (!model) return end({90, 91});
+    hotel::cache_room_model(model);
+    hotel::Room* room = g_hotel.rooms.create(judy->id, judy->username(), "Judy's", "", "remove_model", 1, 25, 0);
+    for (const int fd : {91, 90}) {  // the owner first
+        std::vector<uint8_t> enter;
+        put_i32(enter, room->id);
+        put_str(enter, "");
+        CHECK(hotel::on_message(g_hotel, fd, packet_with(in::ROOM_ENTER, enter)));
+        CHECK(hotel::on_message(g_hotel, fd, request_packet(in::ROOM_ENTRY_DATA)));
+    }
+    fake::run_posted();
+    CHECK(room->units.size() == 2 && ivan->room == room);
+
+    // Not while anything points at them.
+    CHECK(!g_hotel.users.remove(ivan->ref()));
+    CHECK(g_hotel.users.find_by_username("ivan") == ivan);
+
+    const hotel::UserRef ref = ivan->ref();
+    const size_t users_before = g_hotel.users.size();
+    // A listener added after the hotel's own runs last, with the user still in the store and already let go of.
+    int told = 0;
+    CHECK(g_hotel.events.listen<hotel::UserRemoving>([&told, ref](hotel::Hotel& h, const hotel::UserRemoving& e) {
+        if (e.user.ref() != ref) return;
+        told++;
+        CHECK(h.users.find(ref) == &e.user && !e.user.room && !e.user.connection);
+        CHECK(h.friends.friend_count(ref.id) == 0);
+    }));
+    fake::sent.clear();
+    fake::closed.clear();
+    CHECK(hotel::remove_user(g_hotel, ref));
+    fake::run_posted();
+    CHECK(g_hotel.users.find(ref) == nullptr && g_hotel.users.find_by_username("ivan") == nullptr);
+    CHECK(g_hotel.users.size() == users_before - 1 && told == 1);
+    CHECK(!g_hotel.friends.are_friends(ref.id, judy->id) && g_hotel.friends.friend_count(judy->id) == 0);
+    CHECK(room->units.size() == 1 && room->units[0].user == judy);
+    CHECK(fake::closed == std::vector<int>{90});
+    // Judy sees them leave the room and her friend list.
+    CHECK(headers_sent_to(91) == (std::vector<uint16_t>{out::ROOM_USER_REMOVE, out::UPDATE_FRIEND}));
+    CHECK(headers_sent_to(90).empty());
+    CHECK(!hotel::remove_user(g_hotel, ref));  // already gone
+
+    // Until its socket closes, the connection is ignored, the login packet included.
+    fake::sent.clear();
+    CHECK(hotel::on_message(g_hotel, 90, request_packet(in::USER_DATA_REQUEST)));
+    CHECK(hotel::on_message(g_hotel, 90, login_packet(ivan_token)));
+    fake::run_posted();
+    CHECK(fake::sent.empty());
+    hotel::on_closed(g_hotel, 90);
+
+    // The session lasts: logging in with it again makes a new user, with a new id.
+    CHECK(login(92, ivan_token));
+    fake::run_posted();
+    const hotel::User* again = g_hotel.users.find_by_username("ivan");
+    CHECK(again && again->id != ref.id && g_hotel.users.find(ref) == nullptr);
+
+    hotel::leave_room(g_hotel, *judy, false);
+    g_hotel.rooms.remove(room->id);
+    end({91, 92});
 }
 
 }  // namespace
@@ -672,5 +747,6 @@ int main() {
         {"entering_rooms", entering_rooms},
         {"walking", walking},
         {"room_actions", room_actions},
+        {"removing_a_user", removing_a_user},
     });
 }

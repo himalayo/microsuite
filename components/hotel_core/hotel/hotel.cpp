@@ -3,10 +3,12 @@
 #include <cstdlib>
 #include <memory>
 #include <new>
+#include <utility>
 
 #include "core/clients.hpp"
 #include "core/sessions.hpp"
 #include "hotel/handlers.hpp"
+#include "hotel/messenger/friends.hpp"
 #include "hotel/protocol/codec.hpp"
 #include "hotel/protocol/composer.hpp"
 #include "hotel/rooms/entry.hpp"
@@ -20,28 +22,18 @@ namespace {
 
 const char* TAG = "hotel";
 
-core::ClientTable<Connection> g_clients;
-uint32_t g_next_serial = 0;
-
 // The connection is gone. The user goes offline, unless they have another connection (a newer login).
-void release_user(Connection& c) {
-    User* usr = c.user;
-    if (!usr) return;
-    c.user = nullptr;
-    if (connection_of(*usr)) return;
-    leave_room(*usr, false);
+void release_user(Hotel& h, Connection& c) {
+    User* usr = std::exchange(c.user, nullptr);
+    if (!usr || usr->connection != &c) return;
+    usr->connection = nullptr;
+    leave_room(h, *usr, false);
     usr->set_online(false);
 }
 
-// Closed without a message: the protocol has no packet for this yet.
-void on_session_end(uint32_t id, const char*) {
-    for (Connection& c : g_clients)
-        if (c.fd >= 0 && c.authed && !c.closing && c.session_id == id) disconnect(c);
-}
-
-// A serialized packet waiting to be sent. conn and serial identify the connection it was meant for.
+// A serialized packet waiting to be sent, to the connection in that slot with that serial.
 struct Outgoing {
-    int conn;
+    Connection* conn;
     uint32_t serial;
     size_t size;
     uint8_t* bytes;  // malloc'd: C++ exceptions are off on the ESP32, so a failed new would abort, where malloc returns nullptr
@@ -49,47 +41,75 @@ struct Outgoing {
     ~Outgoing() { std::free(bytes); }
 };
 
-// Runs on the game thread. The connection may have closed, and its id been reused, since the packet was queued.
+// Runs on the game thread. The connection may have closed, and its slot been reused, since the packet was queued: a new connection
+// has a new serial, and a forgotten slot serial 0.
 void send_queued(const Outgoing& out) {
-    Connection* c = g_clients.find(out.conn);
-    if (!c || c->serial != out.serial || c->closing) return;
-    if (!platform::ws_send_binary(c->fd, {out.bytes, out.size}))
-        disconnect(*c);
+    Connection& c = *out.conn;
+    if (c.fd < 0 || c.serial != out.serial || c.closing) return;
+    if (!platform::ws_send_binary(c.fd, {out.bytes, out.size}))
+        disconnect(c);
     else
         platform::activity_pulse();
 }
 
+// UserRemoving: every connection logged in as them, the current one and any older one still closing, is closed and unauthed, so
+// nothing it still sends reaches a handler. Last of the hotel's listeners: the ones before may still send to the user.
+void log_out_removed(Hotel& h, const UserRemoving& e) {
+    for (Connection& c : h.clients) {
+        if (c.user != &e.user) continue;
+        c.user = nullptr;
+        c.authed = false;
+        disconnect(c);
+    }
+    e.user.connection = nullptr;
+}
+
 }  // namespace
 
-void start() { core::g_sessions.add_end_listener(on_session_end); }
+Hotel::Hotel() : users([this] { schedule_user_changes(*this); }) {
+    // The hotel's own listeners, in the order they are told.
+    events.listen<UserChanged>(friends_on_user_changed);
+    events.listen<UserRemoving>(rooms_on_user_removing);
+    events.listen<UserRemoving>(friends_on_user_removing);
+    events.listen<UserRemoving>(log_out_removed);
+}
 
-bool on_open(int conn) {
-    Connection* c = g_clients.add(conn);
+void start(Hotel& h) {
+    // Closed without a message: the protocol has no packet for this yet.
+    core::g_sessions.add_end_listener([&h](uint32_t id, const char*) {
+        for (Connection& c : h.clients)
+            if (c.fd >= 0 && c.authed && !c.closing && c.session_id == id) disconnect(c);
+    });
+}
+
+bool on_open(Hotel& h, int conn) {
+    Connection* c = h.clients.add(conn);
     if (!c) return false;
-    c->serial = ++g_next_serial;
+    c->serial = ++h.next_serial;
     return true;
 }
 
-bool on_message(int conn, std::span<const uint8_t> bytes) {
-    Connection* c = g_clients.find(conn);
+bool on_message(Hotel& h, int conn, std::span<const uint8_t> bytes) {
+    Connection* c = h.clients.find(conn);
     if (!c || bytes.size() > MAX_IN_PACKET) return false;
+    if (c->closing) return true;  // on its way out (replaced by a newer login, or its user removed): nothing more from it
     Reader r{bytes};
     const int32_t size = r.i32();
     const int16_t header = r.i16();
     if (!r.ok() || size != int32_t(bytes.size()) - 4) return false;
-    return handle_packet(*c, uint16_t(header), r);
+    return handle_packet(h, *c, uint16_t(header), r);
 }
 
-void on_closed(int conn) {
-    if (Connection* c = g_clients.find(conn)) release_user(*c);
-    g_clients.forget(conn);
+void on_closed(Hotel& h, int conn) {
+    if (Connection* c = h.clients.find(conn)) release_user(h, *c);
+    h.clients.forget(conn);
 }
 
-void housekeeping(int64_t now_us) {
-    for (Connection& c : g_clients)
+void housekeeping(Hotel& h, int64_t now_us) {
+    for (Connection& c : h.clients)
         if (c.fd >= 0 && !c.authed && !c.closing && now_us >= c.auth_deadline_us) disconnect(c);
-    expire_club(now_us / core::US_PER_S);
-    flush_user_changes();  // in case posting the flush failed
+    expire_club(h.users, now_us / core::US_PER_S);
+    flush_user_changes(h);  // in case posting the flush failed
 }
 
 bool send(Connection& c, const Composer& packet) {
@@ -102,7 +122,7 @@ bool send(Connection& c, const Composer& packet) {
         LOGW(TAG, "packet of %u bytes is over the %u byte limit", unsigned(size), unsigned(MAX_OUT_PACKET));
         return false;
     }
-    std::shared_ptr<Outgoing> out{new (std::nothrow) Outgoing{c.fd, c.serial, size, static_cast<uint8_t*>(std::malloc(size))}};
+    std::shared_ptr<Outgoing> out{new (std::nothrow) Outgoing{&c, c.serial, size, static_cast<uint8_t*>(std::malloc(size))}};
     if (!out || !out->bytes) {
         LOGW(TAG, "no memory for a packet of %u bytes", unsigned(size));
         return false;
@@ -112,17 +132,28 @@ bool send(Connection& c, const Composer& packet) {
     return platform::post([out] { send_queued(*out); });
 }
 
-void broadcast(const Composer& packet) {
-    for (Connection& c : g_clients)
+void broadcast(Hotel& h, const Composer& packet) {
+    for (Connection& c : h.clients)
         if (c.fd >= 0 && c.user && !c.closing) send(c, packet);
 }
 
-Connection* connection_of(const User& u) {
-    for (Connection& c : g_clients)
-        if (c.fd >= 0 && c.user == &u && !c.closing) return &c;
-    return nullptr;
-}
+Connection* connection_of(const User& u) { return u.connection && !u.connection->closing ? u.connection : nullptr; }
 
 void disconnect(Connection& c) { core::client_close(c); }
+
+bool query_for(Hotel& h, const User& user, std::vector<core::redis::Command> commands, UserReply done) {
+    return core::redis::query(std::move(commands), [&h, ref = user.ref(), done = std::move(done)](core::redis::Result& r) {
+        if (User* u = h.users.find(ref)) done(h, *u, r);
+    });
+}
+
+bool remove_user(Hotel& h, UserRef ref) {
+    User* u = h.users.find(ref);
+    if (!u) return false;
+    h.events.publish(h, UserRemoving{*u});
+    if (h.users.remove(ref)) return true;
+    LOGE(TAG, "user %ld still linked after UserRemoving: not removed", long(ref.id));
+    return false;
+}
 
 }  // namespace hotel
