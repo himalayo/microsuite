@@ -173,7 +173,8 @@ Needs Docker (image `espressif/idf:v5.5.1`) and `pip install esptool`.
     scripts/fuzz.sh [TARGET [SECONDS]]       # fuzz what a client can send, with clang's libFuzzer: 60 s per target by default
 
 The fuzz targets in `test/fuzz/` feed hotel_core what strangers and a damaged Redis could: `/hotel` packets from two logged-in users
-in a room, with room ticks between them (`hotel_fuzz`); REST requests and `/ws` messages (`api_fuzz`); and saved users, rooms and
+in a room, with room ticks between them, and a fake Redis that answers each query when the input says, down, with the catalog or
+with fuzzed replies (`hotel_fuzz`); REST requests and `/ws` messages (`api_fuzz`); and saved users, rooms and
 whole hotels for the loader (`persist_fuzz`). They run with ASan and UBSan, start from the seeds `test/fuzz/make_seeds.py` writes,
 and keep their corpus in `build-fuzz/`. A crash is saved in `test/fuzz/crashes/TARGET/`; commit it with the fix, and
 `scripts/host_test.sh` replays it, with the seeds, on every run. `FUZZ_JOBS=N` runs N fuzzers per target, each allowed

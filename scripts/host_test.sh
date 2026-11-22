@@ -55,8 +55,11 @@ fuzz=0
 for t in "$ROOT"/test/fuzz/*_fuzz.cpp; do
     name=$(basename "$t" .cpp)
     fuzz=$((fuzz + 1))
+    # As scripts/fuzz.sh: "// fuzz: own redis" is linked without core/redis.cpp.
+    core=$CORE_OBJECTS
+    if grep -q "^// fuzz: own redis" "$t"; then core=${CORE_OBJECTS//"$OUT/obj/components_hotel_core_core_redis.o"/}; fi
     # shellcheck disable=SC2086
-    g++ "${FLAGS[@]}" -I"$ROOT/test/fuzz" "$t" "$OUT/obj/test_fuzz_replay_main.o" $PLATFORM_OBJECTS $CORE_OBJECTS $API_OBJECTS -lcrypto \
+    g++ "${FLAGS[@]}" -I"$ROOT/test/fuzz" "$t" "$OUT/obj/test_fuzz_replay_main.o" $PLATFORM_OBJECTS $core $API_OBJECTS -lcrypto \
         -o "$OUT/$name"
     echo "== $name"
     "$OUT/$name" "$ROOT/test/fuzz/seeds/$name" "$ROOT/test/fuzz/crashes/$name"

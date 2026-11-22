@@ -65,8 +65,11 @@ if [ -z "${targets[0]}" ]; then
 fi
 failed=0
 for name in "${targets[@]}"; do
+    # A target with the line "// fuzz: own redis" defines core::redis::query itself, and is linked without core/redis.cpp.
+    objects=$OBJECTS
+    if grep -q "^// fuzz: own redis" "$ROOT/test/fuzz/$name.cpp"; then objects=$(echo "$OBJECTS" | grep -v "_core_redis.o"); fi
     # shellcheck disable=SC2086
-    clang++ "${FLAGS[@]}" -fsanitize=fuzzer "$ROOT/test/fuzz/$name.cpp" $OBJECTS -lcrypto -o "$OUT/$name"
+    clang++ "${FLAGS[@]}" -fsanitize=fuzzer "$ROOT/test/fuzz/$name.cpp" $objects -lcrypto -o "$OUT/$name"
     mkdir -p "$OUT/corpus/$name" "$ROOT/test/fuzz/crashes/$name"
     echo "== $name, ${SECONDS_EACH} s (log: build-fuzz/$name.log)"
     # The new corpus entries go to the first directory; the seeds are read, not written. With -jobs, each job also logs to

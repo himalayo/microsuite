@@ -25,13 +25,24 @@ def i32(*vs):
     return b"".join(struct.pack(">i", v) for v in vs)
 
 
-# ---- hotel_fuzz: [op][int16 header][uint8 n][body]; op 0 is Alice's connection, 0x80 Bob's; 5 raw, 6 tick, 7 housekeeping ----
+# ---- hotel_fuzz: [op][int16 header][uint8 n][body]; op 0 is Alice's connection, 0x80 Bob's; 4 answers the oldest Redis query,
+# 5 raw, 6 tick, 7 housekeeping ----
 def pkt(header, body=b"", bob=False):
     assert len(body) < 256
     return bytes([0x80 if bob else 0]) + struct.pack(">HB", IN[header], len(body)) + body
 
 
 TICK, HOUSEKEEPING = b"\x06", b"\x07"
+DOWN, GOOD = b"\x04\x00", b"\x04\x01"  # Redis down for the oldest query; the catalog's answer
+
+
+def fuzzed_bulk(text):  # the oldest query answered with one bulk reply per command (here: one command)
+    b = text.encode()
+    assert len(b) < 256
+    return b"\x04\x02\x04" + bytes([len(b)]) + b
+
+
+ANSWER_ALL = GOOD * 8  # what logging in and the packets before asked; answering when nothing waits does nothing
 ALICE, BOB, ROOM = 1, 2, 1  # a fresh hotel's ids for the two users and Alice's room
 
 hotel = {
@@ -61,6 +72,32 @@ hotel = {
         pkt("CHANGE_RELATION", i32(BOB, 1)), pkt("SEARCH_USER", s("Bo")), HOUSEKEEPING,
         pkt("REMOVE_FRIENDS", i32(1, BOB)), pkt("REQUEST_FRIEND", s("Alice"), bob=True),
         pkt("DECLINE_FRIEND_REQUESTS", b"\x00" + i32(1, BOB)),
+    ]),
+    # Rooms on models from Redis: created (HEXISTS, HGET category), entered (HGET the model; RoomEntry), walked in.
+    "catalog": b"".join([
+        ANSWER_ALL,
+        pkt("GET_USER_FLAT_CATS"), GOOD, pkt("NAVIGATOR_SEARCH", s("hotel_view") + s("")), GOOD,
+        pkt("CREATE_ROOM", s("Big room") + s("on model_big") + s("model_big") + i32(1, 25, 0)), GOOD,
+        pkt("CREATE_ROOM", s("Small") + s("") + s("model_a") + i32(2, 10, 1), bob=True), GOOD,
+        pkt("ROOM_ENTER", i32(2) + s("")), GOOD, GOOD, pkt("ROOM_ENTRY_DATA"),
+        pkt("ROOM_ENTER", i32(2) + s(""), bob=True), GOOD, GOOD, pkt("ROOM_ENTRY_DATA", bob=True),
+        pkt("WALK", i32(20, 20)), TICK * 8, pkt("WALK", i32(2, 2), bob=True), TICK * 8,
+        pkt("ROOM_ENTER", i32(3) + s("")), GOOD, GOOD, pkt("ROOM_ENTRY_DATA"), pkt("WALK", i32(4, 4)), TICK * 4,
+        pkt("REQUEST_ACHIEVEMENTS"), GOOD, pkt("REQUEST_FRIEND", s("Bob")),
+        pkt("ACCEPT_FRIEND_REQUESTS", i32(1, ALICE), bob=True), GOOD, GOOD, HOUSEKEEPING,
+        pkt("CREATE_ROOM", s("Staff") + s("") + s("model_a") + i32(3, 10, 0)), GOOD,
+        pkt("CREATE_ROOM", s("Nowhere") + s("") + s("no_such_model") + i32(1, 10, 0)), GOOD,
+    ]),
+    # Parsers on what Redis hands them: a heightmap, a category, an achievement; and Redis down halfway.
+    "catalog_fuzzed": b"".join([
+        ANSWER_ALL,
+        pkt("CREATE_ROOM", s("Odd") + s("") + s("model_a") + i32(1, 25, 0)), GOOD,
+        pkt("ROOM_ENTER", i32(2) + s("")), fuzzed_bulk("2|1|4|0|x00\r\n0a0\r\n000x\r\n"), GOOD, pkt("ROOM_ENTRY_DATA"),
+        pkt("ROOM_ENTER", i32(2) + s(""), bob=True), fuzzed_bulk("9|9|0|0|00\r\n00"), GOOD,
+        pkt("GET_USER_FLAT_CATS"), fuzzed_bulk("1|25|0|1|0|1|x"),
+        pkt("REQUEST_ACHIEVEMENTS"), fuzzed_bulk("1|explore|1:1:10:0:10,"),
+        pkt("ROOM_ENTER", i32(1) + s("")), DOWN, pkt("ROOM_ENTER", i32(2) + s("")), DOWN, DOWN,
+        pkt("CREATE_ROOM", s("Late") + s("") + s("model_big") + i32(1, 25, 0)), pkt("HOTEL_VIEW"), GOOD,
     ]),
     "user": b"".join([
         pkt("USER_DATA_REQUEST"), pkt("REQUEST_CREDITS"), pkt("REQUEST_ACHIEVEMENTS"), pkt("REQUEST_USER_CLUB", s("habbo_club")),
