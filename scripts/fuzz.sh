@@ -5,6 +5,10 @@
 #   scripts/fuzz.sh hotel_fuzz 600  one target, 10 minutes
 #   FUZZ_JOBS=4 scripts/fuzz.sh     4 fuzzing processes per target
 #
+# Memory: each fuzzer stops (as an out-of-memory crash) past FUZZ_RSS_MB, 1024 by default, and ASan keeps 32 MB of freed memory
+# back instead of 256. FUZZ_JOBS is lowered when the jobs' limits together, for every fuzz.sh running at once, would pass half the
+# memory available.
+#
 # Each target starts from its seeds (test/fuzz/seeds/TARGET, from test/fuzz/make_seeds.py) and grows a corpus in
 # build-fuzz/corpus/TARGET, kept between runs. A crash is written to test/fuzz/crashes/TARGET/; commit it with the fix, and
 # scripts/host_test.sh replays it from then on.
@@ -14,6 +18,16 @@ CORE_DIR="$ROOT/components/hotel_core"
 OUT="$ROOT/build-fuzz"
 SECONDS_EACH=${2:-60}
 JOBS=${FUZZ_JOBS:-1}
+RSS_MB=${FUZZ_RSS_MB:-1024}
+export ASAN_OPTIONS=${ASAN_OPTIONS:-quarantine_size_mb=32}
+available_mb=$(awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo)
+# fuzz.sh processes, this one included; less one, as $(...) runs in a copy of this shell, which pgrep counts too.
+running=$(($(pgrep -cx fuzz.sh || true) - 1))
+max_jobs=$((available_mb / 2 / RSS_MB / (running > 0 ? running : 1)))
+if [ "$JOBS" -gt "$max_jobs" ]; then
+    echo "FUZZ_JOBS=$JOBS would pass half of the ${available_mb} MB available; running $((max_jobs > 0 ? max_jobs : 1))" >&2
+    JOBS=$((max_jobs > 0 ? max_jobs : 1))
+fi
 CJSON_DIR=${CJSON_DIR:-$ROOT/build-linux/_deps/cjson-src}
 if [ ! -f "$CJSON_DIR/cJSON.c" ]; then
     echo "fetching cJSON: configuring build-linux" >&2
@@ -60,7 +74,8 @@ for name in "${targets[@]}"; do
     RUN="$OUT/run/$name"
     mkdir -p "$RUN"
     rm -f "$RUN"/fuzz-*.log
-    if (cd "$RUN" && "$OUT/$name" -max_total_time="$SECONDS_EACH" -jobs="$JOBS" -workers="$JOBS" -timeout=10 -rss_limit_mb=4096 \
+    if (cd "$RUN" && "$OUT/$name" -max_total_time="$SECONDS_EACH" -jobs="$JOBS" -workers="$JOBS" -timeout=10 -rss_limit_mb="$RSS_MB" \
+        -malloc_limit_mb="$RSS_MB" \
         -artifact_prefix="$ROOT/test/fuzz/crashes/$name/" -print_final_stats=1 \
         "$OUT/corpus/$name" "$ROOT/test/fuzz/seeds/$name" >"$OUT/$name.log" 2>&1); then
         grep -E "DONE|stat::number_of_executed_units" "$OUT/$name.log" | tail -2

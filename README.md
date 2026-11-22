@@ -176,7 +176,8 @@ The fuzz targets in `test/fuzz/` feed hotel_core what strangers and a damaged Re
 in a room, with room ticks between them (`hotel_fuzz`); REST requests and `/ws` messages (`api_fuzz`); and saved users, rooms and
 whole hotels for the loader (`persist_fuzz`). They run with ASan and UBSan, start from the seeds `test/fuzz/make_seeds.py` writes,
 and keep their corpus in `build-fuzz/`. A crash is saved in `test/fuzz/crashes/TARGET/`; commit it with the fix, and
-`scripts/host_test.sh` replays it, with the seeds, on every run. `FUZZ_JOBS=N` runs N fuzzers per target.
+`scripts/host_test.sh` replays it, with the seeds, on every run. `FUZZ_JOBS=N` runs N fuzzers per target, each allowed
+`FUZZ_RSS_MB` (1024), and fewer if together they would take more than half the free memory.
 
 For clangd (Emacs, VS Code, ...), run `scripts/lsp_setup.sh` once, and again after adding or moving a source file. It copies the
 ESP-IDF and toolchain headers out of docker and writes `compile_commands.json` and `.clangd`, which are not committed. It covers
