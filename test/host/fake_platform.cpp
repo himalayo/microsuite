@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <deque>
+#include <mutex>
 #include <thread>
 
 #include "platform/platform.hpp"
@@ -16,17 +17,23 @@ std::vector<Sent> sent;
 std::vector<int> closed;
 bool send_fails = false;
 
-std::deque<std::function<void()>> g_posted;  // not static: platform::post below adds to it
+// Not static: platform::post below adds to them. post may be called from other threads (the hashing thread).
+std::mutex g_posted_mutex;
+std::deque<std::function<void()>> g_posted;
 
 int run_posted() {
     int n = 0;
-    while (!g_posted.empty()) {
-        auto fn = std::move(g_posted.front());
-        g_posted.pop_front();
+    for (;;) {
+        std::function<void()> fn;
+        {
+            std::lock_guard lock(g_posted_mutex);
+            if (g_posted.empty()) return n;
+            fn = std::move(g_posted.front());
+            g_posted.pop_front();
+        }
         fn();
         n++;
     }
-    return n;
 }
 
 void reset() {
@@ -34,6 +41,7 @@ void reset() {
     sent.clear();
     closed.clear();
     send_fails = false;
+    std::lock_guard lock(g_posted_mutex);
     g_posted.clear();
 }
 }  // namespace fake
@@ -64,6 +72,7 @@ void log(Level, const char* tag, const char* fmt, ...) {
 }
 
 bool post(std::function<void()> fn) {
+    std::lock_guard lock(fake::g_posted_mutex);
     fake::g_posted.push_back(std::move(fn));
     return true;
 }

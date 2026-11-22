@@ -46,12 +46,23 @@ void respond(uWS::HttpResponse<false>* res, const api::Response& r) {
     res->end(r.body, r.close);
 }
 
+// A request between uWebSockets and api::handle's reply, which may come after the handler returns: then only while the client is
+// still there, and corked, as uWebSockets wants writes from outside its own callbacks.
 struct PendingRequest {
     std::string method, path, authorization, body;
     size_t content_length = 0;
     bool aborted = false;
+    bool in_handler = true;  // inside a uWebSockets callback, which corks by itself
 
-    api::Response handle() const { return api::handle({method, path, authorization, content_length, body}); }
+    void handle(uWS::HttpResponse<false>* res, const std::shared_ptr<PendingRequest>& self, bool close_after) {
+        api::handle({method, path, authorization, content_length, body}, [res, self, close_after](api::Response r) {
+            if (self->aborted) return;
+            r.close = r.close || close_after;
+            if (self->in_handler) return respond(res, r);
+            res->cork([res, &r] { respond(res, r); });
+        });
+        in_handler = false;
+    }
 };
 
 void http_handler(uWS::HttpResponse<false>* res, uWS::HttpRequest* req) {
@@ -65,16 +76,14 @@ void http_handler(uWS::HttpResponse<false>* res, uWS::HttpRequest* req) {
         const unsigned long long n = std::strtoull(length.c_str(), &end, 10);
         p->content_length = (*end == '\0') ? static_cast<size_t>(n) : api::MAX_BODY;  // not a number: refused as too long
     }
+    res->onAborted([p] { p->aborted = true; });  // also needed by an answer that comes later
     if (p->content_length == 0 || p->content_length >= api::MAX_BODY) {  // nothing to read, or too much to read
-        api::Response r = p->handle();
-        r.close = r.close || p->content_length >= api::MAX_BODY;
-        respond(res, r);
+        p->handle(res, p, p->content_length >= api::MAX_BODY);
         return;
     }
-    res->onAborted([p] { p->aborted = true; });
     res->onData([res, p](std::string_view chunk, bool last) {
         if (p->body.size() + chunk.size() <= p->content_length) p->body.append(chunk);
-        if (last && !p->aborted) respond(res, p->handle());
+        if (last && !p->aborted) p->handle(res, p, false);
     });
 }
 

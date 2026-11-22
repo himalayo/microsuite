@@ -1,5 +1,6 @@
 #include "esp/endpoints.hpp"
 
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -35,6 +36,22 @@ const char* method_name(int method) {
     }
 }
 
+esp_err_t send_response(httpd_req_t* req, const api::Response& r) {
+    httpd_resp_set_status(req, r.status_line());
+    httpd_resp_set_type(req, r.content_type.c_str());
+    for (const auto& [name, value] : r.headers) httpd_resp_set_hdr(req, name.c_str(), value.c_str());  // kept until sent
+    return httpd_resp_send(req, r.body.data(), r.body.size());
+}
+
+// A request between esp_http_server and api::handle's reply. A reply during the handler answers req; one after it answers the
+// asynchronous copy the handler made, which holds the socket until it is completed.
+struct Pending {
+    httpd_req_t* req;
+    bool in_handler = true;
+    bool replied = false;
+    esp_err_t result = ESP_OK;  // what the handler returns when the reply came during it
+};
+
 esp_err_t http_handler(httpd_req_t* req) {
     const std::string authorization = header(req, "Authorization");
     std::string body;
@@ -48,13 +65,28 @@ esp_err_t http_handler(httpd_req_t* req) {
         }
         body.resize(got);
     }
-    const api::Response r = api::handle({method_name(req->method), req->uri, authorization, req->content_len, body});
-
-    httpd_resp_set_status(req, r.status_line());
-    httpd_resp_set_type(req, r.content_type.c_str());
-    for (const auto& [name, value] : r.headers) httpd_resp_set_hdr(req, name.c_str(), value.c_str());  // kept until sent
-    const esp_err_t err = httpd_resp_send(req, r.body.data(), r.body.size());
-    return r.close ? ESP_FAIL : err;  // ESP_FAIL closes the socket
+    auto p = std::make_shared<Pending>(Pending{req});
+    api::handle({method_name(req->method), req->uri, authorization, req->content_len, body}, [p](api::Response r) {
+        p->replied = true;
+        if (!p->req) return;  // the async copy could not be made: the connection is already closed
+        const esp_err_t err = send_response(p->req, r);
+        if (p->in_handler) {
+            p->result = r.close ? ESP_FAIL : err;  // ESP_FAIL closes the socket
+            return;
+        }
+        if (r.close || err != ESP_OK) httpd_sess_trigger_close(g_server, httpd_req_to_sockfd(p->req));
+        httpd_req_async_handler_complete(p->req);
+    });
+    p->in_handler = false;
+    if (p->replied) return p->result;
+    // To be answered later, on this same task: replies run on the game thread, which is this one, so none can come before this.
+    httpd_req_t* copy = nullptr;
+    if (httpd_req_async_handler_begin(req, &copy) != ESP_OK) {
+        p->req = nullptr;
+        return ESP_FAIL;
+    }
+    p->req = copy;
+    return ESP_OK;
 }
 
 esp_err_t not_found_handler(httpd_req_t* req, httpd_err_code_t) { return http_handler(req); }
@@ -108,6 +140,7 @@ void start_endpoints() {
     register_uri("/api/login", HTTP_POST, http_handler);
     register_uri("/api/session", HTTP_GET, http_handler);
     register_uri("/api/logout", HTTP_POST, http_handler);
+    register_uri("/api/register", HTTP_POST, http_handler);
     httpd_register_err_handler(g_server, HTTPD_404_NOT_FOUND, not_found_handler);
     register_uri("/ws", HTTP_GET, json_ws_handler, true);
     register_uri("/hotel", HTTP_GET, hotel_handler, true);

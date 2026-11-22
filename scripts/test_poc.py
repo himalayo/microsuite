@@ -700,6 +700,43 @@ check("session rejected with a made-up token", api("GET", "/api/session", token=
 status, body, _ = api("GET", "/api/session", token=token)
 check("session accepted with the token", status == 200 and body.get("user") == USER and 0 < body.get("expires_in", 0) <= 900, body)
 
+# Registration. Accounts last until the server restarts, so a later run finds this one taken: the same name and password each run.
+REG_USER = "PocTester"
+REG_PASSWORD = hashlib.sha256((PASSWORD + REG_USER).encode()).hexdigest()[:24]
+status, body, _ = api("POST", "/api/register", {"username": REG_USER, "password": REG_PASSWORD, "ttl_s": 30})
+check("register a new account: 201 with a token (or 409 when an earlier run since the restart made it)",
+      (status == 201 and re.fullmatch(r"[0-9a-f]{64}", body.get("token", "")) is not None) or status == 409, status)
+if status == 201:
+    api("POST", "/api/logout", token=body["token"])
+status, body, _ = api("POST", "/api/register", {"username": REG_USER.swapcase(), "password": "another password"})
+check("registering a taken name, in any case, gives 409 username_taken", status == 409 and body == {"error": "username_taken"},
+      (status, body))
+for name, data, error in (("a name of 2 characters", {"username": "ab", "password": "long enough"}, "invalid_username"),
+                          ("a name of 16 characters", {"username": "a" * 16, "password": "long enough"}, "invalid_username"),
+                          ("a space in the name", {"username": "two words", "password": "long enough"}, "invalid_username"),
+                          ("a password of 7 characters", {"username": "Fine-Name", "password": "1234567"}, "invalid_password"),
+                          ("a password of 65 characters", {"username": "Fine-Name", "password": "p" * 65}, "invalid_password")):
+    status, body, _ = api("POST", "/api/register", data)
+    check(f"registering with {name} gives 400 {error}", status == 400 and body == {"error": error}, (status, body))
+status, body, _ = api("POST", "/api/register", {"username": "Fine-Name"})
+check("registering without a password gives 400", status == 400, status)
+status, body, _ = api("POST", "/api/login", {"username": REG_USER.lower(), "password": REG_PASSWORD, "ttl_s": 30})
+reg_token = body.get("token", "")
+check("the registered account logs in, typed in any case (and failed registrations did not lock logins)", status == 200, status)
+status, body, _ = api("GET", "/api/session", token=reg_token)
+check("  as the account is spelt", status == 200 and body.get("user") == REG_USER, body)
+h, _ = hotel_login(reg_token)
+h.frame(2, packet(PKT_USER_DATA_REQUEST))
+ud = None
+while ud is None and (f := h.raw()) is not None:
+    ud = user_data(f)
+check("  and enters the hotel as that user", ud is not None and ud["username"] == REG_USER, ud)
+h.close()
+api("POST", "/api/logout", token=reg_token)
+status, _, _ = api("POST", "/api/login", {"username": REG_USER, "password": REG_PASSWORD + "x"})
+check("the registered account refuses a wrong password", status == 401, status)
+time.sleep(1.2)  # the lockout after that failure
+
 w = WS()
 check("websocket handshake", w.ok)
 w.send({"type": "echo", "data": "hi"})

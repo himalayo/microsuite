@@ -10,11 +10,20 @@ network. Real use needs TLS (`esp_https_server`), and per-client rather than glo
 | Method and path | Auth | Body | Result |
 |---|---|---|---|
 | `GET /api/health` | none | | `{"status":"ok","uptime_s":n}` |
+| `POST /api/register` | none | as `/api/login` | 201, as `/api/login`: a new account, logged in |
 | `POST /api/login` | none | `{"username":"...","password":"...","ttl_s":60}` (`ttl_s` optional, 5 to 900) | `{"token":"...","token_type":"Bearer","expires_in":900}` |
 | `GET /api/session` | Bearer | | `{"user":"...","session_id":n,"expires_in":n}` |
 | `POST /api/logout` | Bearer | | `{"ok":true}`; revokes the token and closes its WebSockets |
 
-Errors are `{"error":"..."}` with status 400, 401, 404, 413, 429 (repeated failed logins, see `Retry-After`) or 503 (8 live sessions).
+Errors are `{"error":"..."}` with status 400, 401, 404, 409 (`username_taken`), 413, 429 (repeated failed logins, see `Retry-After`)
+or 503 (8 live sessions, or 8 accounts).
+
+Accounts live in RAM until reboot, like everything else (`core/accounts.hpp`). The one in `main/secrets.h` exists from the start;
+`/api/register` adds more. Usernames follow Arcturus's rules: 3 to 15 characters out of letters, digits and `-=!?@:,.`, unique ignoring
+case. Passwords are 8 to 64 bytes, kept only as salted PBKDF2-HMAC-SHA256. Hashing takes about 150 ms on the ESP32, so it runs on a
+thread of its own (`core/hasher.*`), and login and register answer once it is done; meanwhile the hotel carries on. Logins are hashed
+one at a time, so a failed one locks out those waiting behind it; when 4 hashes are already waiting (256 on Linux), the answer is 503
+`busy` with `Retry-After`.
 
     curl -X POST http://BOARD_IP/api/login -H 'Content-Type: application/json' -d '{"username":"admin","password":"..."}'
     curl http://BOARD_IP/api/session -H 'Authorization: Bearer TOKEN'
@@ -117,7 +126,7 @@ as an ordinary Linux server on uWebSockets. Both serve the same endpoints and pa
 | `components/hotel_core/app.*` | starts every module; housekeeping and closed connections, for the platform to call |
 | `components/hotel_core/platform/` | the platform interface |
 | `components/hotel_core/api/` | `http.*` the REST API and test page as plain request and response, `json_ws.*` `/ws` |
-| `components/hotel_core/core/` | sessions and tokens, connection tables, table sizes (`config.hpp`), the Redis client (`redis.*`, `resp.hpp`) |
+| `components/hotel_core/core/` | accounts and the password hashing thread, sessions and tokens, connection tables, table sizes (`config.hpp`), the Redis client (`redis.*`, `resp.hpp`) |
 | `components/hotel_core/hotel/` | the `/hotel` protocol: `hotel.cpp` connections, login and sending, `handlers.cpp` the incoming packets' dispatch; every feature folder has its own `composers.hpp` for its outgoing packets |
 | `hotel/protocol/` | `codec.hpp` reader and writer, `packets.hpp` every header ID, `composer.hpp` the outgoing packets' base, `connection.hpp` |
 | `hotel/common/` | text helpers, ranks and permissions |
@@ -136,8 +145,8 @@ no locks; other threads, such as the Redis client's, hand work to it with `platf
 `hotel/protocol/packets.hpp`, a composer for a reply in its feature's `composers.hpp`, and a `case` in `hotel/handlers.cpp`. The
 tests in `test/host/`, one per feature sharing `helpers.hpp`, show how a platform drives the core.
 
-The tables (sessions, users, connections) are fixed-size arrays. The ESP32 keeps the defaults in `core/config.hpp`, 8 sessions and 7
-sockets; the Linux build raises them to 256 and 1024 in `linux/CMakeLists.txt`.
+The tables (accounts, sessions, users, connections) are fixed-size arrays. The ESP32 keeps the defaults in `core/config.hpp`, 8
+accounts, 8 sessions and 7 sockets; the Linux build raises them to 256, 256 and 1024 in `linux/CMakeLists.txt`.
 
 ## Build, flash, test
 
