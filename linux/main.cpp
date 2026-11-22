@@ -99,13 +99,6 @@ void http_handler(uWS::HttpResponse<false>* res, uWS::HttpRequest* req) {
 
 // ---- WebSockets ----
 
-// Closes the socket with code, from the game thread, on the socket's own thread.
-void close_from_game(int id, int code) {
-    server::to_network(server::owner_of(id), [id, code] {
-        if (server::Socket* s = server::find_socket(id)) s->end(code);
-    });
-}
-
 // Each event goes to the game thread, in the order it happened: one network thread's jobs run there in the order they were posted.
 template <class OnMessage>
 uWS::App::WebSocketBehavior<server::SocketData> behavior(bool (*on_open)(int), OnMessage on_message) {
@@ -116,12 +109,12 @@ uWS::App::WebSocketBehavior<server::SocketData> behavior(bool (*on_open)(int), O
     b.open = [on_open](server::Socket* ws) {
         const int id = server::add_socket(ws);
         server::to_game([on_open, id] {
-            if (!on_open(id)) close_from_game(id, 1013);  // try again later: the table is full
+            if (!on_open(id)) server::close_socket(id, 1013);  // try again later: the table is full
         });
     };
     b.message = [on_message](server::Socket* ws, std::string_view msg, uWS::OpCode op) {
         server::to_game([on_message, id = ws->getUserData()->id, msg = std::string(msg), op] {
-            if (!on_message(id, msg, op)) close_from_game(id, 1008);
+            if (!on_message(id, msg, op)) server::close_socket(id, 1008);
         });
     };
     b.close = [](server::Socket* ws, int, std::string_view) {

@@ -11,27 +11,13 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <functional>
-#include <memory>
 #include <span>
 #include <string_view>
-#include <vector>
+
+#include "core/packets.hpp"
 
 namespace platform {
-
-// A buffer that owns its bytes, so it can be handed to another thread. malloc'd: C++ exceptions are off on the ESP32, so a failed
-// new would abort, where malloc returns nullptr.
-struct Bytes {
-    struct Free {
-        void operator()(uint8_t* p) const { std::free(p); }
-    };
-    std::unique_ptr<uint8_t[], Free> data;
-    size_t size = 0;
-
-    static Bytes allocate(size_t n) { return {std::unique_ptr<uint8_t[], Free>(static_cast<uint8_t*>(std::malloc(n))), n}; }
-    std::span<const uint8_t> span() const { return {data.get(), size}; }
-};
 
 // ---- time, randomness, hashing, logging (any thread) ----
 
@@ -60,9 +46,10 @@ bool spawn(const char* name, size_t stack_bytes, std::function<void()> fn);
 // another thread (Linux) answers true once the message is on its way there, and closes the connection itself if the write fails.
 bool ws_send_binary(int conn, std::span<const uint8_t> bytes);
 bool ws_send_text(int conn, std::string_view text);
-// Several binary messages to one connection, in order, in as few writes as the platform can: one, on Linux. Takes the messages, so
-// they can go to another thread without a copy. False as for ws_send_binary; after a failure, the messages after it are not sent.
-bool ws_send_binaries(int conn, std::vector<Bytes> messages);
+// Several binary messages to one connection, in order, in as few writes as the platform can: one, on Linux. Takes the packets, so
+// they can go to another thread without a copy, and releases them once written. False as for ws_send_binary; after a failure, the
+// messages after it are not sent.
+bool ws_send_binaries(int conn, core::PacketList messages);
 
 // Asks for the connection to be closed. The platform reports it closed later, as for a close by the client.
 void close_connection(int conn);

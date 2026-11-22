@@ -126,7 +126,7 @@ as an ordinary Linux server on uWebSockets. Both serve the same endpoints and pa
 | `components/hotel_core/app.*` | starts every module; housekeeping and closed connections, for the platform to call |
 | `components/hotel_core/platform/` | the platform interface |
 | `components/hotel_core/api/` | `http.*` the REST API and test page as plain request and response, `json_ws.*` `/ws` |
-| `components/hotel_core/core/` | accounts and the password hashing thread, sessions and tokens, connection tables, table sizes (`config.hpp`), the Redis client (`redis.*`, `resp.hpp`) |
+| `components/hotel_core/core/` | accounts and the password hashing thread, sessions and tokens, connection tables, table sizes (`config.hpp`), the Redis client (`redis.*`, `resp.hpp`), the packet arena (`packets.*`) |
 | `components/hotel_core/hotel/` | the `/hotel` protocol: `hotel.*` the `Hotel` that holds all of the hotel's state, connections, login and sending, `events.hpp` its events, `handlers.cpp` the incoming packets' dispatch; every feature folder has its own `composers.hpp` for its outgoing packets |
 | `hotel/protocol/` | `codec.hpp` reader and writer, `packets.hpp` every header ID, `composer.hpp` the outgoing packets' base, `connection.hpp` |
 | `hotel/common/` | text helpers, ranks and permissions |
@@ -143,7 +143,9 @@ as an ordinary Linux server on uWebSockets. Both serve the same endpoints and pa
 hotel_core runs everything on one "game thread" (the HTTP server's task on the ESP32, the main thread on Linux), so it needs
 no locks; other threads, such as the Redis client's, hand work to it with `platform::post`. On Linux the sockets are not on the
 game thread: network threads (`HOTEL_THREADS`, default one fewer than the CPUs, at most 4) each run uWebSockets on the shared port,
-hand every message and HTTP request to the game thread, and write what it sends back, one corked write per connection per batch. To add a `/hotel` packet: its ID in
+hand every message and HTTP request to the game thread, and write what it sends back, one corked write per connection per batch.
+Outgoing packets are cut from 64 KiB chunks of a packet arena (4 KiB on the board), recycled once sent, rather than malloc'd one
+by one; what the game thread sends is handed to each network thread once per loop iteration. To add a `/hotel` packet: its ID in
 `hotel/protocol/packets.hpp`, a composer for a reply in its feature's `composers.hpp`, and a `case` in `hotel/handlers.cpp`. The
 tests in `test/host/`, one per feature sharing `helpers.hpp`, show how a platform drives the core.
 

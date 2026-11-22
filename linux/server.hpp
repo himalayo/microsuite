@@ -4,6 +4,7 @@
 //   network threads   each runs a uWebSockets App listening on the same port (SO_REUSEPORT: the kernel shares the connections out)
 //                     and owns its sockets: everything that touches one runs there
 // Connection ids carry the index of the thread that owns them, so the game thread knows where to send without a shared table.
+// What the game thread sends a connection is queued, and each network thread's queue handed to it once per game loop iteration.
 #pragma once
 
 #include "Loop.h"
@@ -24,6 +25,7 @@ constexpr int MAX_NETWORK_THREADS = 64;
 void init_game_thread(int network_threads);  // first thing in main(), on the main thread: its event loop
 void run_game_loop();                        // the main thread's last call
 void to_game(Job job);                       // any thread: run job on the game thread
+void close_socket(int id, int code);         // game thread: closes it, after whatever was sent to it before
 
 // ---- network threads ----
 void init_network_thread(int index);  // first thing on network thread index (0 .. network_threads - 1)

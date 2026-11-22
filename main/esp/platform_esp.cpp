@@ -104,8 +104,8 @@ bool ws_send_binary(int conn, std::span<const uint8_t> bytes) {
 }
 
 // httpd queues each frame on its own: there is nothing to gather them into.
-bool ws_send_binaries(int conn, std::vector<Bytes> messages) {
-    for (const Bytes& m : messages)
+bool ws_send_binaries(int conn, core::PacketList messages) {
+    for (const core::Packet& m : messages)
         if (!ws_send_binary(conn, m.span())) return false;
     return true;
 }

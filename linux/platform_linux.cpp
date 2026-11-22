@@ -1,6 +1,8 @@
 // hotel_core's platform interface on Linux. The game thread runs an event loop of its own; network threads each run one with their
 // sockets (server.hpp). Work crosses between them through mailboxes, which wake their loop once however many jobs arrive meanwhile:
 // uWebSockets' Loop::defer writes to an eventfd on every call, and one per packet would cost as much as the writes it replaces.
+// What the game thread sends goes further: it is queued per network thread, and each queue handed over in one job at the end of
+// the game loop's iteration, so a batch of room updates to thousands of connections is a handful of jobs.
 #include <openssl/rand.h>
 #include <openssl/sha.h>
 #include <sys/sysinfo.h>
@@ -14,10 +16,10 @@
 #include <cstdlib>
 #include <mutex>
 #include <string>
-#include <vector>
 #include <system_error>
 #include <thread>
 #include <unordered_map>
+#include <vector>
 
 #include "platform/platform.hpp"
 #include "server.hpp"
@@ -69,12 +71,70 @@ thread_local int t_index = -1;  // this network thread's index
 thread_local std::unordered_map<int, Socket*> t_sockets;  // this network thread's open sockets
 const auto g_start = std::chrono::steady_clock::now();
 
+// One thing the game thread gave a connection: packets, a text message, or a close.
+struct Outgoing {
+    int conn;
+    int close_code = 0;  // a close, with this code
+    core::PacketList packets{};
+    std::string text{};  // a text message, when there are no packets and it is not a close
+};
+
+std::vector<Outgoing> g_outgoing[MAX_NETWORK_THREADS];  // game thread only: for each network thread, in the order given
+
+// On the network thread. Each connection's packets corked: gathered and written with one syscall, where each send on its own would
+// make one. A failed write (more than maxBackpressure waiting) closes the connection, as hotel_core would on a false return.
+void write(std::vector<Outgoing>& batch) {
+    for (Outgoing& o : batch) {
+        Socket* s = find_socket(o.conn);
+        if (!s) continue;  // closed meanwhile; its packets are released with the batch
+        if (o.close_code) {
+            s->end(o.close_code);
+            continue;
+        }
+        bool dropped = false;
+        if (o.packets.empty()) {
+            dropped = s->send(o.text, uWS::OpCode::TEXT) == Socket::DROPPED;
+        } else {
+            s->cork([&] {
+                for (const core::Packet& p : o.packets) {
+                    const std::string_view v(reinterpret_cast<const char*>(p.span().data()), p.size);
+                    if (s->send(v, uWS::OpCode::BINARY) == Socket::DROPPED) {
+                        dropped = true;
+                        break;
+                    }
+                }
+            });
+            o.packets.clear();  // copied into the socket's buffer or written: their chunks can be reused sooner
+        }
+        if (dropped) s->end(1011);
+    }
+}
+
+// The game loop's post handler, after each iteration: every network thread gets what was queued for it, at once.
+void hand_out(uWS::Loop*) {
+    for (int i = 0; i < g_network_threads; i++) {
+        if (g_outgoing[i].empty()) continue;
+        to_network(i, [batch = std::exchange(g_outgoing[i], {})]() mutable { write(batch); });
+    }
+}
+
+// Game thread. False for an id no network thread owns.
+bool queue(Outgoing o) {
+    const int owner = owner_of(o.conn);
+    if (owner < 0) return false;
+    g_outgoing[owner].push_back(std::move(o));
+    return true;
+}
+
 }  // namespace
 
 void init_game_thread(int network_threads) {
     g_network_threads = network_threads;
     g_game.attach(uWS::Loop::get());
+    uWS::Loop::get()->addPostHandler(&g_outgoing, hand_out);
 }
+
+void close_socket(int id, int code) { queue({.conn = id, .close_code = code}); }
 
 void run_game_loop() { uWS::Loop::get()->run(); }
 
@@ -153,54 +213,26 @@ bool spawn(const char*, size_t, std::function<void()> fn) {
     }
 }
 
-namespace {
-// Runs fn(socket) on the thread that owns conn, if it is still open there. False for an id no thread owns.
-template <class Fn>
-bool on_socket(int conn, Fn fn) {
-    const int owner = server::owner_of(conn);
-    if (owner < 0) return false;
-    server::to_network(owner, [conn, fn = std::move(fn)]() mutable {
-        if (server::Socket* s = server::find_socket(conn)) fn(*s);
-    });
-    return true;
-}
-
-// A failed write (more than maxBackpressure waiting) closes the connection, as hotel_core would on a false return.
-void send_or_close(server::Socket& s, std::string_view bytes, uWS::OpCode op) {
-    if (s.send(bytes, op) == server::Socket::DROPPED) s.end(1011);
-}
-}  // namespace
+// All on the game thread, and so in the order hotel_core gave them, closes included: a packet sent just before a close goes first.
 
 bool ws_send_binary(int conn, std::span<const uint8_t> bytes) {
-    return on_socket(conn, [m = std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size())](server::Socket& s) {
-        send_or_close(s, m, uWS::OpCode::BINARY);
-    });
+    core::Packet* p = core::allocate_packet(bytes.size());
+    if (!p) return false;
+    std::copy(bytes.begin(), bytes.end(), p->bytes());
+    core::PacketList one;
+    one.push(p);
+    return ws_send_binaries(conn, std::move(one));
 }
 
-bool ws_send_text(int conn, std::string_view text) {
-    return on_socket(conn, [m = std::string(text)](server::Socket& s) { send_or_close(s, m, uWS::OpCode::TEXT); });
-}
+bool ws_send_text(int conn, std::string_view text) { return server::queue({.conn = conn, .text = std::string(text)}); }
 
-bool ws_send_binaries(int conn, std::vector<Bytes> messages) {
-    return on_socket(conn, [messages = std::move(messages)](server::Socket& s) {
-        // Corked: the frames are gathered and written with one syscall, where each send on its own would make one.
-        bool dropped = false;
-        s.cork([&] {
-            for (const Bytes& m : messages) {
-                const std::string_view v(reinterpret_cast<const char*>(m.data.get()), m.size);
-                if (s.send(v, uWS::OpCode::BINARY) == server::Socket::DROPPED) {
-                    dropped = true;
-                    break;
-                }
-            }
-        });
-        if (dropped) s.end(1011);
-    });
+bool ws_send_binaries(int conn, core::PacketList messages) {
+    return server::queue({.conn = conn, .packets = std::move(messages)});
 }
 
 void close_connection(int conn) {
-    // Always later, on the socket's own thread: closing calls the close handler, and so back into hotel_core.
-    on_socket(conn, [](server::Socket& s) { s.end(1000); });
+    // Later, on the socket's own thread: closing calls the close handler, and so back into hotel_core.
+    server::close_socket(conn, 1000);
 }
 
 MemoryStats memory_stats() {

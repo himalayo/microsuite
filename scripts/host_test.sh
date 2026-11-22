@@ -23,8 +23,9 @@ export -f compile
 mkdir -p "$OUT/obj"
 { ls "$CORE_DIR"/core/*.cpp; find "$CORE_DIR"/hotel -name "*.cpp"; echo "$ROOT/test/host/fake_platform.cpp"; } |
     xargs -P "$(nproc)" -I{} bash -c 'compile "$1" "$2"' _ {} "$ROOT"
-CORE_OBJECTS=$(ls "$OUT"/obj/components_*.o)
-PLATFORM_OBJECT="$OUT/obj/test_host_fake_platform.o"
+# The packet arena goes with the platform, which every test links: the platform is handed packets, and releases them.
+PLATFORM_OBJECTS="$OUT/obj/test_host_fake_platform.o $OUT/obj/components_hotel_core_core_packets.o"
+CORE_OBJECTS=$(ls "$OUT"/obj/components_*.o | grep -v core_packets.o)
 
 count=0
 for t in "$ROOT"/test/host/*_test.cpp; do
@@ -33,7 +34,7 @@ for t in "$ROOT"/test/host/*_test.cpp; do
     extra=""
     if head -1 "$t" | grep -q "^// host_test: link hotel_core"; then extra=$CORE_OBJECTS; fi
     # shellcheck disable=SC2086
-    g++ "${FLAGS[@]}" "$t" "$PLATFORM_OBJECT" $extra -lcrypto -o "$OUT/$name"
+    g++ "${FLAGS[@]}" "$t" $PLATFORM_OBJECTS $extra -lcrypto -o "$OUT/$name"
     echo "== $name"
     "$OUT/$name"
 done

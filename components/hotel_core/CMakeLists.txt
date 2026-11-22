@@ -2,7 +2,7 @@
 # Built as an ESP-IDF component by the firmware, and as an ordinary CMake library anywhere else.
 set(HOTEL_CORE_SOURCES
     app.cpp api/http.cpp api/json_ws.cpp
-    core/accounts.cpp core/clients.cpp core/crypto.cpp core/hasher.cpp core/redis.cpp core/sessions.cpp
+    core/accounts.cpp core/clients.cpp core/crypto.cpp core/hasher.cpp core/packets.cpp core/redis.cpp core/sessions.cpp
     hotel/handlers.cpp hotel/hotel.cpp
     hotel/inventory/effects.cpp
     hotel/messenger/friend_graph.cpp hotel/messenger/friends.cpp

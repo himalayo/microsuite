@@ -36,7 +36,7 @@ void release_user(Hotel& h, Connection& c) {
 void flush(Connection& c, uint32_t serial) {
     if (c.serial != serial) return;
     c.flush_posted = false;
-    std::vector<platform::Bytes> out = std::exchange(c.outbox, {});
+    core::PacketList out = std::exchange(c.outbox, {});
     if (c.fd < 0 || c.closing || out.empty()) return;
     if (!platform::ws_send_binaries(c.fd, std::move(out)))
         disconnect(c);
@@ -120,14 +120,17 @@ bool send(Connection& c, const Composer& packet) {
         LOGW(TAG, "%u packets already waiting for connection %d: one dropped", unsigned(c.outbox.size()), c.fd);
         return false;
     }
-    platform::Bytes out = platform::Bytes::allocate(size);
-    if (!out.data) {
+    core::Packet* out = core::allocate_packet(size);
+    if (!out) {
         LOGW(TAG, "no memory for a packet of %u bytes", unsigned(size));
         return false;
     }
-    Writer w{std::span<uint8_t>(out.data.get(), size)};
-    if (!packet.compose(w) || w.size() != size) return false;
-    c.outbox.push_back(std::move(out));
+    Writer w{std::span<uint8_t>(out->bytes(), size)};
+    if (!packet.compose(w) || w.size() != size) {
+        core::release_packet(out);
+        return false;
+    }
+    c.outbox.push(out);
     // One flush per connection however many packets it gets meanwhile. When the post fails, housekeeping flushes it.
     if (!c.flush_posted) c.flush_posted = platform::post([conn = &c, serial = c.serial] { flush(*conn, serial); });
     return true;

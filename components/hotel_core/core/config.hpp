@@ -29,6 +29,12 @@ constexpr int SESSION_TTL_MIN_S = 5;  // shortest lifetime a client may request
 #ifndef HOTEL_MAX_OUTBOX
 #define HOTEL_MAX_OUTBOX 64  // packets waiting for one connection's next write; more are refused (hotel::send)
 #endif
+#ifndef HOTEL_PACKET_CHUNK
+#define HOTEL_PACKET_CHUNK 4096  // bytes in each chunk of the packet arena (core/packets.hpp)
+#endif
+#ifndef HOTEL_PACKET_CHUNKS_KEPT
+#define HOTEL_PACKET_CHUNKS_KEPT 2  // empty chunks kept for reuse; more are freed
+#endif
 #ifndef HOTEL_MAX_SOCKETS
 #define HOTEL_MAX_SOCKETS 7  // the ESP32's httpd max_open_sockets, shared by every endpoint
 #endif
@@ -38,6 +44,8 @@ constexpr size_t MAX_ACCOUNTS = HOTEL_MAX_ACCOUNTS;
 constexpr size_t MAX_PENDING_HASHES = HOTEL_MAX_PENDING_HASHES;
 constexpr size_t REDIS_MAX_QUEUED = HOTEL_REDIS_MAX_QUEUED;
 constexpr size_t MAX_OUTBOX = HOTEL_MAX_OUTBOX;
+constexpr size_t PACKET_CHUNK = HOTEL_PACKET_CHUNK;
+constexpr size_t PACKET_CHUNKS_KEPT = HOTEL_PACKET_CHUNKS_KEPT;
 constexpr size_t MAX_SOCKETS = HOTEL_MAX_SOCKETS;  // the most WebSockets open at once on each endpoint
 constexpr int64_t AUTH_TIMEOUT_US = 5 * US_PER_S;  // a new WebSocket must authenticate within this
 
