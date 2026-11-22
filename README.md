@@ -181,6 +181,18 @@ other way, `linux/hotel_server` reads them from environment variables, listed at
 JSON lines as on the board, from stdin and from TCP on 127.0.0.1 only. RCON has no authentication, so any user on the machine can use
 the TCP port.
 
+## Benchmarks
+
+`bench/` load-tests the Linux server and, for comparison, Arcturus Morningstar with its NitroWebsockets plugin, the same way:
+logins, rooms, chat fan-out, and walking with chat, while sampling each server's CPU and memory. Needs Go, Java and MariaDB's
+`mariadbd`; the Arcturus side uses an Arcturus-Community checkout's `release/` folder and a MariaDB of its own on 127.0.0.1.
+
+    ARCTURUS_DIR=path/to/Arcturus-Community bench/run.sh [N ...]   # each user count on both servers; tables at the end
+    bench/run.sh --only hotel 50 100                                # this server only
+
+The load client is `bench/main.go`, standard library only; its header says what each phase measures. Results go to
+`build-bench/results`, and `python3 bench/compare.py build-bench/results` prints them again.
+
 ## How it works
 
 - Tokens are 256 random bits from the hardware RNG. The board stores only their SHA-256 hashes, in RAM, so a reboot ends every session.
