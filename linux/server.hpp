@@ -1,8 +1,13 @@
-// Shared by the Linux server's files. Everything here runs on the main thread, which is uWebSockets' event loop and hotel_core's
-// game thread.
+// Shared by the Linux server's files. Two kinds of threads:
+//   the game thread   the main thread: hotel_core's game thread, running an event loop of its own with no sockets, only the timers
+//                     and the work handed to it (platform::post)
+//   network threads   each runs a uWebSockets App listening on the same port (SO_REUSEPORT: the kernel shares the connections out)
+//                     and owns its sockets: everything that touches one runs there
+// Connection ids carry the index of the thread that owns them, so the game thread knows where to send without a shared table.
 #pragma once
 
 #include "Loop.h"
+#include "MoveOnlyFunction.h"
 #include "WebSocket.h"  // not App.h: it defines a function that is not inline, so only main.cpp may include it
 
 namespace server {
@@ -11,10 +16,23 @@ struct SocketData {
     int id;  // hotel_core's connection id; ids are never reused
 };
 using Socket = uWS::WebSocket<false, true, SocketData>;
+using Job = uWS::MoveOnlyFunction<void()>;
 
-void init_platform();  // first thing in main(): the event loop that platform::post hands work to
-int add_socket(Socket* s);
+constexpr int MAX_NETWORK_THREADS = 64;
+
+// ---- the game thread ----
+void init_game_thread(int network_threads);  // first thing in main(), on the main thread: its event loop
+void run_game_loop();                        // the main thread's last call
+void to_game(Job job);                       // any thread: run job on the game thread
+
+// ---- network threads ----
+void init_network_thread(int index);  // first thing on network thread index (0 .. network_threads - 1)
+int network_index();                  // on a network thread: its index
+void to_network(int index, Job job);  // any thread: run job on that network thread
+int add_socket(Socket* s);            // on the socket's thread: its new id
 void remove_socket(int id);
+Socket* find_socket(int id);  // on the thread that owns id; nullptr once it has closed
+int owner_of(int id);         // the index of the network thread that owns id, or -1
 
 void start_rcon(int tcp_port);  // stdin, and TCP on 127.0.0.1 when tcp_port > 0
 

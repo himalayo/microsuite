@@ -140,8 +140,10 @@ as an ordinary Linux server on uWebSockets. Both serve the same endpoints and pa
 | `main/esp/` | ESP32: the platform (`platform_esp.cpp`), the endpoints on esp_http_server (`endpoints.cpp`), RCON on the serial port, the LED |
 | `linux/` | Linux: the platform (`platform_linux.cpp`), the endpoints on uWebSockets (`main.cpp`), RCON on stdin and TCP (`rcon.cpp`) |
 
-hotel_core runs everything on one "game thread" (the HTTP server's task on the ESP32, the event loop's thread on Linux), so it needs
-no locks; other threads, such as the Redis client's, hand work to it with `platform::post`. To add a `/hotel` packet: its ID in
+hotel_core runs everything on one "game thread" (the HTTP server's task on the ESP32, the main thread on Linux), so it needs
+no locks; other threads, such as the Redis client's, hand work to it with `platform::post`. On Linux the sockets are not on the
+game thread: network threads (`HOTEL_THREADS`, default one fewer than the CPUs, at most 4) each run uWebSockets on the shared port,
+hand every message and HTTP request to the game thread, and write what it sends back, one corked write per connection per batch. To add a `/hotel` packet: its ID in
 `hotel/protocol/packets.hpp`, a composer for a reply in its feature's `composers.hpp`, and a `case` in `hotel/handlers.cpp`. The
 tests in `test/host/`, one per feature sharing `helpers.hpp`, show how a platform drives the core.
 

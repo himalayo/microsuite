@@ -36,12 +36,9 @@ void release_user(Hotel& h, Connection& c) {
 void flush(Connection& c, uint32_t serial) {
     if (c.serial != serial) return;
     c.flush_posted = false;
-    std::vector<OutPacket> out = std::exchange(c.outbox, {});
+    std::vector<platform::Bytes> out = std::exchange(c.outbox, {});
     if (c.fd < 0 || c.closing || out.empty()) return;
-    std::vector<std::span<const uint8_t>> messages;
-    messages.reserve(out.size());
-    for (const OutPacket& p : out) messages.emplace_back(p.bytes.get(), p.size);
-    if (!platform::ws_send_binaries(c.fd, messages))
+    if (!platform::ws_send_binaries(c.fd, std::move(out)))
         disconnect(c);
     else
         platform::activity_pulse();
@@ -123,12 +120,12 @@ bool send(Connection& c, const Composer& packet) {
         LOGW(TAG, "%u packets already waiting for connection %d: one dropped", unsigned(c.outbox.size()), c.fd);
         return false;
     }
-    OutPacket out{std::unique_ptr<uint8_t[], OutPacket::Free>(static_cast<uint8_t*>(std::malloc(size))), size};
-    if (!out.bytes) {
+    platform::Bytes out = platform::Bytes::allocate(size);
+    if (!out.data) {
         LOGW(TAG, "no memory for a packet of %u bytes", unsigned(size));
         return false;
     }
-    Writer w{std::span<uint8_t>(out.bytes.get(), size)};
+    Writer w{std::span<uint8_t>(out.data.get(), size)};
     if (!packet.compose(w) || w.size() != size) return false;
     c.outbox.push_back(std::move(out));
     // One flush per connection however many packets it gets meanwhile. When the post fails, housekeeping flushes it.
