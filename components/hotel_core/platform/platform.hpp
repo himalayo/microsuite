@@ -43,6 +43,9 @@ bool spawn(const char* name, size_t stack_bytes, std::function<void()> fn);
 // Send one complete binary or text message. False when it failed; the connection should then be closed.
 bool ws_send_binary(int conn, std::span<const uint8_t> bytes);
 bool ws_send_text(int conn, std::string_view text);
+// Several binary messages to one connection, in order, in as few writes as the platform can: one, on Linux. False when one failed
+// (those after it are not sent); the connection should then be closed.
+bool ws_send_binaries(int conn, std::span<const std::span<const uint8_t>> messages);
 
 // Asks for the connection to be closed. The platform reports it closed later, as for a close by the client.
 void close_connection(int conn);

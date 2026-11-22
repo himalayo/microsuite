@@ -88,6 +88,12 @@ bool ws_send_binary(int conn, std::span<const uint8_t> bytes) {
     return true;
 }
 
+bool ws_send_binaries(int conn, std::span<const std::span<const uint8_t>> messages) {
+    for (const std::span<const uint8_t> m : messages)
+        if (!ws_send_binary(conn, m)) return false;
+    return true;
+}
+
 bool ws_send_text(int conn, std::string_view text) {
     if (fake::send_fails) return false;
     fake::sent.push_back({conn, {text.begin(), text.end()}, true});

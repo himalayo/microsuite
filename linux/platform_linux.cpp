@@ -103,6 +103,21 @@ bool ws_send_binary(int conn, std::span<const uint8_t> bytes) {
 
 bool ws_send_text(int conn, std::string_view text) { return send(conn, text, uWS::OpCode::TEXT); }
 
+bool ws_send_binaries(int conn, std::span<const std::span<const uint8_t>> messages) {
+    server::Socket* s = server::find_socket(conn);
+    if (!s) return false;
+    // Corked: the frames are gathered and written with one syscall, where each send on its own would make one.
+    bool ok = true;
+    s->cork([&] {
+        for (const std::span<const uint8_t> m : messages) {
+            if (!ok) break;
+            ok = s->send(std::string_view(reinterpret_cast<const char*>(m.data()), m.size()), uWS::OpCode::BINARY) !=
+                 server::Socket::DROPPED;
+        }
+    });
+    return ok;
+}
+
 void close_connection(int conn) {
     // Later, not now: closing calls the close handler, and so back into hotel_core, at once.
     server::g_loop->defer([conn] {

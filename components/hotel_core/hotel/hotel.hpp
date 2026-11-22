@@ -61,8 +61,9 @@ void housekeeping(Hotel& h, int64_t now_us);  // once a second: authentication t
 // ---- for the game ----
 
 // Queues one packet for the connection, sent later on the game thread. The packet is serialized immediately, so the composer can be
-// a temporary. Packets queued for a connection go out in order. Dropped silently when the connection has closed by then; on a send
-// error the connection is closed. False when the packet does not fit, there is no memory, or the queue is full.
+// a temporary. Packets queued for a connection go out in order, and those queued during one event together, in one write where the
+// platform can. Dropped silently when the connection has closed by then; on a send error the connection is closed. False when the
+// packet does not fit, there is no memory, or core::MAX_OUTBOX packets are already waiting for the connection.
 bool send(Connection& c, const Composer& packet);
 
 // Sends one packet to every logged-in connection.

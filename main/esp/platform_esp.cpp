@@ -103,6 +103,13 @@ bool ws_send_binary(int conn, std::span<const uint8_t> bytes) {
     return httpd_ws_send_frame_async(esp::g_server, conn, &frame) == ESP_OK;
 }
 
+// httpd queues each frame on its own: there is nothing to gather them into.
+bool ws_send_binaries(int conn, std::span<const std::span<const uint8_t>> messages) {
+    for (const std::span<const uint8_t> m : messages)
+        if (!ws_send_binary(conn, m)) return false;
+    return true;
+}
+
 bool ws_send_text(int conn, std::string_view text) {
     httpd_ws_frame_t frame{};
     frame.final = true;

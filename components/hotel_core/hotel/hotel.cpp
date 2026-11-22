@@ -2,8 +2,8 @@
 
 #include <cstdlib>
 #include <memory>
-#include <new>
 #include <utility>
+#include <vector>
 
 #include "core/clients.hpp"
 #include "core/sessions.hpp"
@@ -31,22 +31,17 @@ void release_user(Hotel& h, Connection& c) {
     usr->set_online(false);
 }
 
-// A serialized packet waiting to be sent, to the connection in that slot with that serial.
-struct Outgoing {
-    Connection* conn;
-    uint32_t serial;
-    size_t size;
-    uint8_t* bytes;  // malloc'd: C++ exceptions are off on the ESP32, so a failed new would abort, where malloc returns nullptr
-
-    ~Outgoing() { std::free(bytes); }
-};
-
-// Runs on the game thread. The connection may have closed, and its slot been reused, since the packet was queued: a new connection
-// has a new serial, and a forgotten slot serial 0.
-void send_queued(const Outgoing& out) {
-    Connection& c = *out.conn;
-    if (c.fd < 0 || c.serial != out.serial || c.closing) return;
-    if (!platform::ws_send_binary(c.fd, {out.bytes, out.size}))
+// Writes the connection's outbox, if it is still the connection it was queued for: the connection may have closed, and its slot
+// been reused, since. A new connection has a new serial, and a forgotten slot serial 0.
+void flush(Connection& c, uint32_t serial) {
+    if (c.serial != serial) return;
+    c.flush_posted = false;
+    std::vector<OutPacket> out = std::exchange(c.outbox, {});
+    if (c.fd < 0 || c.closing || out.empty()) return;
+    std::vector<std::span<const uint8_t>> messages;
+    messages.reserve(out.size());
+    for (const OutPacket& p : out) messages.emplace_back(p.bytes.get(), p.size);
+    if (!platform::ws_send_binaries(c.fd, messages))
         disconnect(c);
     else
         platform::activity_pulse();
@@ -106,8 +101,10 @@ void on_closed(Hotel& h, int conn) {
 }
 
 void housekeeping(Hotel& h, int64_t now_us) {
-    for (Connection& c : h.clients)
+    for (Connection& c : h.clients) {
         if (c.fd >= 0 && !c.authed && !c.closing && now_us >= c.auth_deadline_us) disconnect(c);
+        if (!c.outbox.empty() && !c.flush_posted) flush(c, c.serial);  // its flush could not be posted
+    }
     expire_club(h.users, now_us / core::US_PER_S);
     flush_user_changes(h);  // in case posting the flush failed
 }
@@ -122,14 +119,21 @@ bool send(Connection& c, const Composer& packet) {
         LOGW(TAG, "packet of %u bytes is over the %u byte limit", unsigned(size), unsigned(MAX_OUT_PACKET));
         return false;
     }
-    std::shared_ptr<Outgoing> out{new (std::nothrow) Outgoing{&c, c.serial, size, static_cast<uint8_t*>(std::malloc(size))}};
-    if (!out || !out->bytes) {
+    if (c.outbox.size() >= core::MAX_OUTBOX) {
+        LOGW(TAG, "%u packets already waiting for connection %d: one dropped", unsigned(c.outbox.size()), c.fd);
+        return false;
+    }
+    OutPacket out{std::unique_ptr<uint8_t[], OutPacket::Free>(static_cast<uint8_t*>(std::malloc(size))), size};
+    if (!out.bytes) {
         LOGW(TAG, "no memory for a packet of %u bytes", unsigned(size));
         return false;
     }
-    Writer w{std::span<uint8_t>(out->bytes, size)};
+    Writer w{std::span<uint8_t>(out.bytes.get(), size)};
     if (!packet.compose(w) || w.size() != size) return false;
-    return platform::post([out] { send_queued(*out); });
+    c.outbox.push_back(std::move(out));
+    // One flush per connection however many packets it gets meanwhile. When the post fails, housekeeping flushes it.
+    if (!c.flush_posted) c.flush_posted = platform::post([conn = &c, serial = c.serial] { flush(*conn, serial); });
+    return true;
 }
 
 void broadcast(Hotel& h, const Composer& packet) {
