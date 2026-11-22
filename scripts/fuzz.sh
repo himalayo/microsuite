@@ -56,16 +56,18 @@ for name in "${targets[@]}"; do
     mkdir -p "$OUT/corpus/$name" "$ROOT/test/fuzz/crashes/$name"
     echo "== $name, ${SECONDS_EACH} s (log: build-fuzz/$name.log)"
     # The new corpus entries go to the first directory; the seeds are read, not written. With -jobs, each job also logs to
-    # fuzz-N.log in build-fuzz.
-    rm -f "$OUT"/fuzz-*.log
-    if (cd "$OUT" && "./$name" -max_total_time="$SECONDS_EACH" -jobs="$JOBS" -workers="$JOBS" -timeout=10 -rss_limit_mb=4096 \
+    # fuzz-N.log in the target's own directory, so targets can run at the same time.
+    RUN="$OUT/run/$name"
+    mkdir -p "$RUN"
+    rm -f "$RUN"/fuzz-*.log
+    if (cd "$RUN" && "$OUT/$name" -max_total_time="$SECONDS_EACH" -jobs="$JOBS" -workers="$JOBS" -timeout=10 -rss_limit_mb=4096 \
         -artifact_prefix="$ROOT/test/fuzz/crashes/$name/" -print_final_stats=1 \
         "$OUT/corpus/$name" "$ROOT/test/fuzz/seeds/$name" >"$OUT/$name.log" 2>&1); then
         grep -E "DONE|stat::number_of_executed_units" "$OUT/$name.log" | tail -2
     else
         failed=1
         logs=("$OUT/$name.log")
-        if [ "$JOBS" -gt 1 ]; then logs=("$OUT"/fuzz-*.log); fi
+        if [ "$JOBS" -gt 1 ]; then logs=("$RUN"/fuzz-*.log); fi
         grep -hE -A30 "ERROR: (AddressSanitizer|libFuzzer|LeakSanitizer)|runtime error" "${logs[@]}" 2>/dev/null |
             grep -vE "in fuzzer::|libc_start|^0x|^\s*$|^Base64|^stat::" | head -40
         echo "== $name FAILED; the input is in test/fuzz/crashes/$name/"
