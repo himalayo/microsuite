@@ -61,7 +61,8 @@ seed_users() {
     # Its worker threads: Arcturus warns at startup when this is below the machine's cores.
     sql arcturus -e "REPLACE INTO emulator_settings VALUES ('runtime.threads', '$(nproc)');"
     # Arcturus empties a ticket once used (when debug.mode is off), so every start sets them again.
-    sql arcturus -e "INSERT INTO users (username, password, account_created, ip_register, ip_current, auth_ticket) VALUES $values
+    # On stdin: thousands of rows are more than one command-line argument may hold (128 KiB).
+    sql arcturus <<<"INSERT INTO users (username, password, account_created, ip_register, ip_current, auth_ticket) VALUES $values
                      ON DUPLICATE KEY UPDATE auth_ticket = VALUES(auth_ticket), online = '0';"
 }
 
