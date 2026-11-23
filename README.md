@@ -84,13 +84,15 @@ A user exists once they have logged in on `/hotel`. There is no authentication: 
 
 ## Redis: data from outside the board
 
-Data the board does not own, so far the clothing definitions (`catalog_clothing`) and the achievements (`achievements`), comes
-from a Redis on this computer. Scripts load it there from a MySQL dump; the board only reads it.
+Data the board does not own, so far the clothing definitions (`catalog_clothing`), the furniture definitions (`items_base`), the
+achievements (`achievements`), the room categories and the room models, comes from a Redis on this computer. Scripts load it there
+from a MySQL dump; the board only reads it.
 
     python3 scripts/setup_secrets.py --redis 192.168.1.10     # this computer's address on the board's network; port 6380, new password
     scripts/redis.sh                                          # (re)starts Redis in docker with that password
     python3 scripts/load_clothing.py path/to/base_database.sql
     python3 scripts/load_achievements.py path/to/base_database.sql
+    python3 scripts/load_furniture.py path/to/base_database.sql
     scripts/build.sh && scripts/flash.sh /dev/ttyUSB0          # the board needs the new secrets.h
 
 Each script replaces its keys in one transaction, so run it again whenever the database changes; the board needs no
@@ -100,6 +102,8 @@ rebuild for that. `scripts/redis.sh` starts an empty Redis, so load again after 
 |---|---|---|
 | `clothing:<id>` | hash | `name`, `setid` (figure set ids, comma-separated, as in the database) |
 | `clothing:by_name` | hash | name to id |
+| `furni:<id>` | hash | an `items_base` row, a field per column but `id`, as the database has it; read as Arcturus reads the row (`hotel/items/definitions.hpp`), and kept only while something holds it. Rows Arcturus could not load are left out |
+| `furni:by_name` | hash | `item_name` to id, the lower id where a name is used twice |
 | `achievements` | hash | name to `id\|category\|level:progress_needed:reward_amount:reward_type:points,...`, levels in ascending order; sent whole as `InventoryAchievements` at login, and as `AchievementList`, with the user's progress, when the client asks |
 
 The board talks to Redis from its own thread (`core/redis` in hotel_core), so a slow or missing Redis never stalls the server. Login sends
@@ -174,8 +178,9 @@ Needs Docker (image `espressif/idf:v5.5.1`) and `pip install esptool`.
 
 The fuzz targets in `test/fuzz/` feed hotel_core what strangers and a damaged Redis could: `/hotel` packets from two logged-in users
 in a room, with room ticks between them, and a fake Redis that answers each query when the input says, down, with the catalog or
-with fuzzed replies (`hotel_fuzz`); REST requests and `/ws` messages (`api_fuzz`); and saved users, rooms and
-whole hotels for the loader (`persist_fuzz`). They run with ASan and UBSan, start from the seeds `test/fuzz/make_seeds.py` writes,
+with fuzzed replies (`hotel_fuzz`); REST requests and `/ws` messages (`api_fuzz`); saved users, rooms and
+whole hotels for the loader (`persist_fuzz`); and furniture definitions, fetched while their holders come and go, and made up
+field by field (`items_fuzz`). They run with ASan and UBSan, start from the seeds `test/fuzz/make_seeds.py` writes,
 and keep their corpus in `build-fuzz/`. A crash is saved in `test/fuzz/crashes/TARGET/`; commit it with the fix, and
 `scripts/host_test.sh` replays it, with the seeds, on every run. `FUZZ_JOBS=N` runs N fuzzers per target, each allowed
 `FUZZ_RSS_MB` (1024), and fewer if together they would take more than half the free memory.

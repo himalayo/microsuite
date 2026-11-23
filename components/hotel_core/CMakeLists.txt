@@ -5,6 +5,7 @@ set(HOTEL_CORE_SOURCES
     core/accounts.cpp core/clients.cpp core/crypto.cpp core/hasher.cpp core/packets.cpp core/redis.cpp core/sessions.cpp
     hotel/handlers.cpp hotel/hotel.cpp
     hotel/inventory/badges.cpp hotel/inventory/effects.cpp
+    hotel/items/definitions.cpp
     hotel/messenger/friend_graph.cpp hotel/messenger/friends.cpp
     hotel/navigator/navigator.cpp
     hotel/persist/persist.cpp

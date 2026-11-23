@@ -1,7 +1,8 @@
 #!/bin/bash
 # Builds and runs the host unit tests in test/host with the system g++ (and OpenSSL's libcrypto, for SHA-256), without ESP-IDF or a
 # board. Each test links test/host/fake_platform.cpp, hotel_core's platform for tests. A test whose first line is
-# "// host_test: link hotel_core" also links all of hotel_core except the RCON commands. hotel_core is compiled once, in parallel,
+# "// host_test: link hotel_core" also links all of hotel_core except the RCON commands; "// host_test: link hotel_core, own redis"
+# all of it but core/redis.cpp too, for a test that answers Redis itself. hotel_core is compiled once, in parallel,
 # and linked into each of those tests; every test is a program of its own, so each starts with a fresh hotel. cJSON, which
 # hotel/persist needs, is the copy the Linux build (LINUX_BUILD, default build-linux) fetches, or CJSON_DIR: configuring that build
 # fetches it, if it has not yet.
@@ -48,6 +49,10 @@ for t in "$ROOT"/test/host/*_test.cpp; do
     count=$((count + 1))
     extra=""
     if head -1 "$t" | grep -q "^// host_test: link hotel_core"; then extra=$CORE_OBJECTS; fi
+    # ", own redis" after it: the test defines core::redis::query itself, and is linked without core/redis.cpp.
+    if head -1 "$t" | grep -q "^// host_test: link hotel_core, own redis"; then
+        extra=${CORE_OBJECTS//"$OUT/obj/components_hotel_core_core_redis.o"/}
+    fi
     # shellcheck disable=SC2086
     g++ "${FLAGS[@]}" "$t" $PLATFORM_OBJECTS $extra -lcrypto -o "$OUT/$name"
     echo "== $name"

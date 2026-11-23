@@ -18,6 +18,7 @@
 #include "core/clients.hpp"
 #include "core/redis.hpp"
 #include "hotel/events.hpp"
+#include "hotel/items/definitions.hpp"
 #include "hotel/messenger/friend_graph.hpp"
 #include "hotel/protocol/connection.hpp"
 #include "hotel/rooms/rooms.hpp"
@@ -43,6 +44,7 @@ struct Hotel {
     UserStore users;
     RoomStore rooms;
     FriendGraph friends;
+    items::DefinitionStore item_definitions;  // furniture definitions, from Redis (hotel/items/definitions.hpp)
     // The /hotel connections. Their slots never move, so a queued send can hold its Connection (see send).
     core::ClientTable<Connection> clients;
     Events events;  // hotel/events.hpp

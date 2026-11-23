@@ -1,4 +1,4 @@
--- achievements, catalog_clothing, navigator_flatcats, room_models from base_database.sql, by test/fixtures/make_catalog.py
+-- achievements, catalog_clothing, items_base, navigator_flatcats, room_models from base_database.sql, by test/fixtures/make_catalog.py
 
 -- achievements: 1319 statements
 INSERT INTO `achievements` VALUES (981, 'AdvancedHorticulturist', 'games', 1, 10, 0, 10, 1, '1');
@@ -1911,6 +1911,60 @@ INSERT INTO `catalog_clothing` VALUES (841, 'clothing_r20_gothicset', '3999,4000
 INSERT INTO `catalog_clothing` VALUES (842, 'clothing_h20th', '4003,4004');
 INSERT INTO `catalog_clothing` VALUES (843, 'clothing_darkelegantset', '3985,3986,3987,3988');
 INSERT INTO `catalog_clothing` VALUES (844, 'clothing_r20_harmonyset', '3983,3982,3980,3981');
+
+-- items_base: CREATE TABLE and 24 of its rows
+CREATE TABLE `items_base`  (
+  `id` int(0) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `sprite_id` int(0) NOT NULL DEFAULT 0,
+  `public_name` varchar(56) CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL DEFAULT '',
+  `item_name` varchar(70) CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL,
+  `type` varchar(3) CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL DEFAULT 's',
+  `width` int(0) NOT NULL DEFAULT 1,
+  `length` int(0) NOT NULL DEFAULT 1,
+  `stack_height` double(4, 2) NOT NULL DEFAULT 0.00,
+  `allow_stack` tinyint(1) NOT NULL DEFAULT 1,
+  `allow_sit` tinyint(1) NOT NULL DEFAULT 0,
+  `allow_lay` tinyint(1) NOT NULL DEFAULT 0,
+  `allow_walk` tinyint(1) NOT NULL DEFAULT 0,
+  `allow_gift` tinyint(1) NOT NULL DEFAULT 1,
+  `allow_trade` tinyint(1) NOT NULL DEFAULT 1,
+  `allow_recycle` tinyint(1) NOT NULL DEFAULT 0,
+  `allow_marketplace_sell` tinyint(1) NOT NULL DEFAULT 0,
+  `allow_inventory_stack` tinyint(1) NOT NULL DEFAULT 1,
+  `interaction_type` varchar(500) CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL DEFAULT 'default',
+  `interaction_modes_count` int(0) NOT NULL DEFAULT 1,
+  `vending_ids` varchar(255) CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL DEFAULT '0',
+  `multiheight` varchar(50) CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL DEFAULT '0',
+  `customparams` varchar(256) CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL DEFAULT '',
+  `effect_id_male` int(0) NOT NULL DEFAULT 0,
+  `effect_id_female` int(0) NOT NULL DEFAULT 0,
+  `clothing_on_walk` varchar(255) CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL DEFAULT '',
+  PRIMARY KEY (`id`) USING BTREE
+) ENGINE = InnoDB AUTO_INCREMENT = 50513 CHARACTER SET = latin1 COLLATE = latin1_swedish_ci ROW_FORMAT = Dynamic;
+INSERT INTO `items_base` VALUES (1, 1, 'post.it', 'post.it', 'i', 0, 0, 1.00, 1, 0, 0, 0, 0, 0, 0, 1, 1, 'postit', 1, '0', '', '', 0, 0, '');
+INSERT INTO `items_base` VALUES (4, 0, 'bot_generic', 'bot_generic', 'r', 0, 0, 0.00, 1, 1, 1, 1, 1, 1, 0, 1, 0, 'default', 1, '0', '', '', 0, 0, '');
+INSERT INTO `items_base` VALUES (7, 0, 'avatar_effect158', 'avatar_effect158', 'e', 0, 0, 0.00, 1, 1, 1, 1, 1, 1, 0, 1, 0, 'default', 1, '0', '', '158', 158, 158, '');
+INSERT INTO `items_base` VALUES (8, 0, 'room_ad_plus_badge', 'room_ad_plus_badge', 'b', 1, 1, 0.00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 'room_event', 1, '0', '0', '', 0, 0, '');
+INSERT INTO `items_base` VALUES (20, 20, 'Beige Coffee Table', 'table_norja_med', 's', 2, 2, 1.00, 1, 0, 0, 0, 1, 1, 0, 0, 1, 'default', 2, '0', '', '', 0, 0, '');
+INSERT INTO `items_base` VALUES (30, 30, 'Beige Chair', 'chair_norja', 's', 1, 1, 1.00, 1, 1, 0, 0, 1, 1, 0, 0, 1, 'default', 2, '0', '', '', 0, 0, '');
+INSERT INTO `items_base` VALUES (41, 41, 'Aquamarine Double Bed', 'bed_polyfon', 's', 2, 3, 1.40, 0, 0, 1, 0, 1, 1, 0, 0, 1, 'bed', 1, '0', '', '', 0, 0, '');
+INSERT INTO `items_base` VALUES (59, 59, 'Floor rug', 'carpet_standard', 's', 3, 5, 0.00, 1, 0, 0, 1, 1, 1, 0, 0, 1, 'default', 2, '0', '', '', 0, 0, '');
+INSERT INTO `items_base` VALUES (127, 127, 'Mini-bar', 'bar_polyfon', 's', 1, 1, 1.00, 1, 0, 0, 0, 1, 1, 0, 0, 1, 'vendingmachine', 0, '6,5,2,1', '', '', 0, 0, '');
+INSERT INTO `items_base` VALUES (129, 129, 'Empty Spinning Bottle', 'bottle', 's', 1, 1, 1.00, 1, 0, 0, 0, 1, 1, 0, 0, 1, 'dice', 8, '0', '', '', 0, 0, '');
+INSERT INTO `items_base` VALUES (202, 202, 'Telephone Box', 'door', 's', 1, 1, 0.00, 1, 0, 0, 0, 1, 1, 0, 0, 1, 'teleport', 1, '0', '', '', 0, 0, '');
+INSERT INTO `items_base` VALUES (244, 244, 'Aquamarine Gate', 'divider_poly3', 's', 1, 1, 0.00, 1, 0, 0, 0, 1, 1, 0, 0, 1, 'gate', 2, '0', '', '', 0, 0, '');
+INSERT INTO `items_base` VALUES (1001, 1001, '', 'Chess', 'i', 1, 1, 1.00, 1, 0, 0, 0, 1, 1, 0, 1, 1, 'default', 2, '0', '', '', 0, 0, '');
+INSERT INTO `items_base` VALUES (1627, 1627, 'Blue Dragon Lamp', 'rare_dragonlamp*1', 's', 1, 1, 1.00, 0, 0, 0, 0, 1, 1, 1, 1, 1, 'default', 2, '0', '', '', 0, 0, '');
+INSERT INTO `items_base` VALUES (2171, 2171, '', 'sound_machine*1', 's', 1, 1, 1.00, 1, 0, 0, 0, 1, 1, 0, 0, 1, 'trax_machine', 2, '0', '', '', 0, 0, '');
+INSERT INTO `items_base` VALUES (3023, 3023, 'kinkysofa', 'kinkysofa', 's', 2, 1, 1.30, 1, 2, 1, 1, 1, 1, 0, 1, 0, 'default', 1, '0', '', '', 0, 0, '');
+INSERT INTO `items_base` VALUES (3500, 3500, 'Stadium Bench', 'fball_audbench', 's', 4, 1, 1.00, 1, 1, 0, 0, 1, 1, 0, 0, 1, 'multiheight', 3, '0', '1.2;1.9;2.5', '', 0, 0, '');
+INSERT INTO `items_base` VALUES (4221, 4221, 'Horse Saddle', 'horse_saddle1', 's', 1, 1, 1.00, 1, 0, 0, 0, 1, 1, 0, 0, 1, 'default', 0, '', '', '15 4 9 0 77', 0, 0, '');
+INSERT INTO `items_base` VALUES (4987, 4987, 'Crackable Egg - Level 4', 'easter13_egg_3', 's', 1, 1, 1.00, 0, 0, 0, 0, 1, 1, 1, 1, 1, 'crackable', 20000, '0', '', '', 0, 0, '');
+INSERT INTO `items_base` VALUES (5502, 5502, 'Candy Pipe', 'xmas13_candycane2', '', 2, 1, 1.00, 1, 0, 0, 0, 1, 1, 0, 0, 1, 'default', 2, '0', '', '', 0, 0, '');
+INSERT INTO `items_base` VALUES (9745, 9745, 'Kiirastulten lohikäärme', 'hween_dragengage', '2', 1, 1, 2.00, 0, 1, 0, 0, 0, 0, 0, 0, 1, 'default', 1, '0', '', '', 0, 0, '');
+INSERT INTO `items_base` VALUES (20060, 20060, 'DEAL_HC_1', 'DEAL_HC_1', 'h', 0, 0, 0.00, 1, 1, 1, 1, 1, 1, 0, 1, 1, 'default', 0, '0', '', '', 0, 0, '');
+INSERT INTO `items_base` VALUES (45470, 4547, 'The Duck Pond', 'diamond_painting2', 'i', 0, 0, 0.00, 1, 0, 0, 0, 1, 1, 0, 0, 1, 'default', 2, '0', '', '', 0, 0, '');
+INSERT INTO `items_base` VALUES (45473, 45473, 'The Duck Pond', 'diamond_painting2', 'i', 1, 1, 0.00, 1, 0, 0, 0, 1, 1, 0, 0, 1, 'default', 1, '0', '0', '', 0, 0, '');
 
 -- navigator_flatcats: 9 statements
 INSERT INTO `navigator_flatcats` VALUES (1, 1, 'caption_save', '${navigator.flatcategory.global.BC}', '0', 100, '0', 0, 0);

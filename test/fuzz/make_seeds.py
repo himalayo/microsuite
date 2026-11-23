@@ -178,7 +178,29 @@ persist = {
     ]),
 }
 
-for target, seeds in (("hotel_fuzz", hotel), ("api_fuzz", api), ("persist_fuzz", persist)):
+
+# ---- items_fuzz: [0][n][ids] a fetch, [1][mode] Redis answers, [2][which] a holder lets go, [3][int32 id][base][24 fields] a parse
+def fetch(*ids):
+    return bytes([0, len(ids)]) + bytes(ids)
+
+
+I_DOWN, I_GOOD, I_FUZZED = b"\x01\x00", b"\x01\x01", b"\x01\x02"
+FIELDS = 24
+items_seeds = {
+    # The catalog's definitions, fetched, held, fetched again from the cache, then let go and fetched once more.
+    "fetch": b"".join([fetch(1, 2, 3, 1, 9), I_GOOD, fetch(4, 5, 7, 2), I_GOOD, fetch(1, 4), b"\x02\x00", b"\x02\x00",
+                       fetch(3), fetch(3), I_GOOD, I_GOOD, b"\x02\x00"]),
+    # Redis down, and replies that are not definitions.
+    "down_and_fuzzed": b"".join([fetch(1, 2), I_DOWN, fetch(3), I_FUZZED + b"\x05\x02\x04\x01x\x00", fetch(4), I_FUZZED + b"\x00"]),
+    # Parses: the catalog's furni:3 (multiheight) as it is, then with its stack_height and its vending_ids made up.
+    "parse": b"".join([
+        b"\x03" + i32(30) + b"\x02" + b"\x00" * FIELDS,
+        b"\x03" + i32(31) + b"\x02" + b"\x00" * 6 + b"\x01\x040.00" + b"\x00" * 11 + b"\x01\x044;+7" + b"\x00" * 5,
+        b"\x03" + i32(32) + b"\x03" + b"\x00" * 6 + b"\x01\x03nan" + b"\x00" * 17,
+    ]),
+}
+
+for target, seeds in (("hotel_fuzz", hotel), ("api_fuzz", api), ("persist_fuzz", persist), ("items_fuzz", items_seeds)):
     d = OUT / target
     d.mkdir(parents=True, exist_ok=True)
     for name, data in seeds.items():

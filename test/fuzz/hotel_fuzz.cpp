@@ -1,15 +1,14 @@
 // The /hotel endpoint, as a client on the internet can reach it: two users logged in (Alice on connection 1, Bob on 2), a room of
 // Alice's with a model in the cache, and then whatever the input sends, with room ticks and housekeeping in between.
 //
-// Redis is this file's: core::redis::query is defined here, and core/redis.cpp is not linked (the "fuzz: own redis" line below).
-// A query waits, in order, as with the real client, up to REDIS_MAX_QUEUED of them; the input answers the oldest when it chooses,
-// so a user can leave, or go offline, before the answer comes. The hotel's catalog data (room models, room categories,
-// achievements, clothing) is in the formats scripts/load_*.py write.
+// Redis is test/fuzz/fake_redis.hpp's, so core/redis.cpp is not linked (the "fuzz: own redis" line below): a query waits until
+// the input answers it, so a user can leave, or go offline, before the answer comes. The hotel's catalog data (room models, room
+// categories, achievements, clothing) is in the formats scripts/load_*.py write.
 //
 // Each operation: [op] then
 //   op % 8 < 4   a packet from connection 1 + (op >> 7): [int16 header][uint8 n][n bytes of body]
 //   op % 8 == 4  the oldest Redis query is answered: [mode], mode % 3 is 0 Redis down, 1 the catalog's answer, 2 a reply per command
-//                read from the input (fuzzed_reply)
+//                read from the input (fuzz::answer)
 //   op % 8 == 5  raw bytes, framing and all, from that connection: [uint8 n][n bytes]
 //   op % 8 == 6  a room tick, 500 ms later
 //   op % 8 == 7  housekeeping, a second later
@@ -21,14 +20,11 @@
 // fuzz: own redis
 #include <cstdio>
 #include <cstdlib>
-#include <deque>
 #include <map>
 #include <memory>
 
-#include "core/config.hpp"
-#include "core/redis.hpp"
-
 #include "core/sessions.hpp"
+#include "fake_redis.hpp"
 #include "fuzz.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/protocol/packets.hpp"
@@ -37,39 +33,15 @@
 #include "hotel/rooms/rooms.hpp"
 #include "platform/platform.hpp"
 
-using core::redis::Command;
-using core::resp::Reply;
+using fuzz::array;
+using fuzz::bulk;
+using fuzz::Command;
+using fuzz::integer;
+using fuzz::Reply;
 
 namespace {
 
-// ---- Redis ----
-
-struct Query {
-    std::vector<Command> commands;
-    core::redis::Done done;
-};
-std::deque<Query> g_queries;
-
-Reply bulk(std::string s) {
-    Reply r;
-    r.type = Reply::Type::Bulk;
-    r.str = std::move(s);
-    return r;
-}
-
-Reply integer(int64_t v) {
-    Reply r;
-    r.type = Reply::Type::Integer;
-    r.integer = v;
-    return r;
-}
-
-Reply array(std::vector<Reply> items) {
-    Reply r;
-    r.type = Reply::Type::Array;
-    r.items = std::move(items);
-    return r;
-}
+// ---- Redis: test/fuzz/fake_redis.hpp, with this catalog ----
 
 std::string big_heightmap() {
     std::string rows;
@@ -136,51 +108,6 @@ Reply catalog_reply(const Command& c) {
     return {};
 }
 
-// [type] then, by type % 6: nil; status, error or bulk [uint8 n][n bytes]; integer [int32]; array [uint8 count % 8][items], nested
-// at most twice. A bulk may be what a parser is handed whole: a heightmap, a room category, an achievement.
-Reply fuzzed_reply(fuzz::Input& in, int depth = 0) {
-    Reply r;
-    switch (in.u8() % 6) {
-        case 0: break;
-        case 1: r.type = Reply::Type::Status; r.str = in.bytes(in.u8()); break;
-        case 2: r.type = Reply::Type::Error; r.str = in.bytes(in.u8()); break;
-        case 3: r = integer(in.i32()); break;
-        case 4: r = bulk(std::string(in.bytes(in.u8()))); break;
-        case 5: {
-            r.type = Reply::Type::Array;
-            const int n = in.u8() % 8;
-            for (int i = 0; i < n && depth < 2; i++) r.items.push_back(fuzzed_reply(in, depth + 1));
-            break;
-        }
-    }
-    return r;
-}
-
-// Answers the oldest query. done runs on the game thread, as the real client posts it.
-void answer(fuzz::Input& in) {
-    const uint8_t mode = in.u8() % 3;  // read even when nothing waits, so the bytes after it mean the same either way
-    if (g_queries.empty()) return;
-    Query q = std::move(g_queries.front());
-    g_queries.pop_front();
-    core::redis::Result r;
-    r.ok = mode != 0;
-    if (r.ok)
-        for (const Command& c : q.commands) r.replies.push_back(mode == 1 ? catalog_reply(c) : fuzzed_reply(in));
-    platform::post([r = std::move(r), done = std::move(q.done)]() mutable { done(r); });
-}
-
-// Whatever is still waiting: Redis down, so every done has run before the hotel it holds goes.
-void answer_all_down() {
-    while (!g_queries.empty()) {
-        Query q = std::move(g_queries.front());
-        g_queries.pop_front();
-        platform::post([done = std::move(q.done)] {
-            core::redis::Result r;
-            done(r);
-        });
-    }
-}
-
 // Kept here, as the cache only holds models while something uses them.
 const std::shared_ptr<const hotel::RoomModel>& model() {
     static const auto m = hotel::RoomModel::parse("fuzz_model", "0|0|2|0|0000000\r\n0xx0x00\r\n0001000\r\n0002100\r\n00x0000");
@@ -214,15 +141,6 @@ bool log_in(hotel::Hotel& h, Client& c) {
 
 }  // namespace
 
-namespace core::redis {
-void start(Config) {}
-bool query(std::vector<Command> commands, Done done) {
-    if (g_queries.size() >= REDIS_MAX_QUEUED) return false;
-    g_queries.push_back({std::move(commands), std::move(done)});
-    return true;
-}
-}  // namespace core::redis
-
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     if (!model()) __builtin_trap();
     hotel::cache_room_model(model());
@@ -249,11 +167,11 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         const uint8_t op = in.u8();
         if (trace) std::fprintf(stderr, "op %u (%s), %zu Redis queries waiting:", op & 0x80 ? 2u : 1u,
                                 OPS[op % 8],
-                                g_queries.size());
+                                fuzz::g_queries.size());
         Client& c = clients[op >> 7];
         switch (op % 8) {
             case 4:
-                answer(in);
+                fuzz::answer(in, catalog_reply);
                 break;
             case 5: {
                 const std::string_view raw = in.bytes(in.u8());
@@ -294,7 +212,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         if (c.session) core::g_sessions.end(c.session, "done");
     }
     fake::run_posted();
-    answer_all_down();
+    fuzz::answer_all_down();
     fake::run_posted();
     h.reset();
     fake::run_posted();
