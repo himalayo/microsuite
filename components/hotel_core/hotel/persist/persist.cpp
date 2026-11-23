@@ -195,6 +195,15 @@ bool fill_user(const cJSON* o, User& u) {
                 u.inventory.badges.restore({id, code, int32(b, "slot", 0)});
         }
     }
+    if (const cJSON* items = item(o, "items"); cJSON_IsArray(items)) {
+        const cJSON* i = nullptr;
+        cJSON_ArrayForEach(i, items) {
+            inventory::Item it{int32(i, "id", 0), int32(i, "definition", 0), string(i, "extradata"), int32(i, "limited_number", 0),
+                               int32(i, "limited_stack", 0)};
+            // As badges: not the last id there is. One the inventory has already, or past its limit, is dropped.
+            if (it.id > 0 && it.id < INT32_MAX && it.definition_id > 0) u.inventory.items.restore(std::move(it));
+        }
+    }
     return true;
 }
 
@@ -273,6 +282,19 @@ std::string user_to_json(const User& u) {
         cJSON_AddItemToArray(badges, x);
     }
     cJSON_AddItemToObject(o, "badges", badges);
+    cJSON* items = cJSON_CreateArray();
+    for (const inventory::Item& i : u.inventory.items.items()) {
+        cJSON* x = cJSON_CreateObject();
+        add(x, "id", i.id);
+        add(x, "definition", i.definition_id);
+        add(x, "extradata", i.extradata);
+        if (i.limited()) {
+            add(x, "limited_number", i.limited_number);
+            add(x, "limited_stack", i.limited_stack);
+        }
+        cJSON_AddItemToArray(items, x);
+    }
+    cJSON_AddItemToObject(o, "items", items);
     return print(o);
 }
 

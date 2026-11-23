@@ -7,6 +7,7 @@
 #include "core/sessions.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/inventory/composers.hpp"
+#include "hotel/inventory/furniture.hpp"
 #include "hotel/messenger/composers.hpp"
 #include "hotel/messenger/friend_graph.hpp"
 #include "hotel/messenger/friends.hpp"
@@ -192,6 +193,9 @@ bool handle_packet(Hotel& h, Connection& c, uint16_t header, Reader& r) {
             return on_sit(c);
         case packets::in::LOOK_AT:
             return on_look_at(c, r);
+        case packets::in::REQUEST_INVENTORY_ITEMS:
+            if (c.authed) send_inventory_items(h, *c.user);  // after a Redis round trip
+            return true;
         default:
             return true;  // unknown packets, and anything sent before login, are ignored
     }

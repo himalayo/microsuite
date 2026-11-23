@@ -1,0 +1,63 @@
+// The furniture a user has in their inventory: Arcturus's ItemsComponent, the rows of its items table with room_id 0. Kept in RAM
+// and saved with the user (hotel/persist). An item is an instance of a furniture definition (hotel/items/definitions.hpp), which
+// it names by id only: the definition is fetched from Redis when the inventory is shown, so the board keeps none for items nobody
+// is looking at. Every change goes through here, which marks the user changed::SAVED.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "core/config.hpp"
+
+namespace hotel {
+struct User;
+}  // namespace hotel
+
+namespace hotel::inventory {
+
+struct Item {
+    int32_t id = 0;             // unique in the hotel, from 1
+    int32_t definition_id = 0;  // the items_base row: furni:<id> in Redis
+    std::string extradata = "0";  // the item's state, as Arcturus: "0" when the database has it empty
+    // A limited edition: number limited_number of the limited_stack made (Arcturus's limited_data, "sells:stack"). Not limited
+    // when limited_stack is 0.
+    int32_t limited_number = 0;
+    int32_t limited_stack = 0;
+
+    bool limited() const { return limited_stack > 0; }
+};
+
+class ItemsComponent {
+public:
+    static constexpr size_t MAX_EXTRADATA = 512;  // longer is cut: an inventory packet holds many items
+
+    explicit ItemsComponent(User& owner) : owner_(owner) {}
+
+    // The item with this id, or nullptr. Valid until the next item is added or removed.
+    const Item* find(int32_t id) const;
+
+    // A new item with the next free id; nullptr when the inventory already has core::MAX_INVENTORY_ITEMS (or the hotel has run out
+    // of ids). An empty extradata is "0", as Arcturus has it. Valid until the next item is added or removed.
+    const Item* add(int32_t definition_id, std::string extradata = "", int32_t limited_number = 0, int32_t limited_stack = 0);
+    // False when the user has no such item.
+    bool remove(int32_t id);
+
+    // In the order they were added.
+    std::span<const Item> items() const { return items_; }
+    size_t size() const { return items_.size(); }
+    bool full() const { return items_.size() >= core::MAX_INVENTORY_ITEMS; }
+
+    // A saved item (hotel/persist), with its id: later ids come after it. False, and nothing kept, when the inventory is full,
+    // already has an item with that id, or the id is not from 1 to INT32_MAX - 1. Marks nothing.
+    bool restore(Item item);
+
+private:
+    inline static int32_t next_id_ = 1;  // game thread only
+    User& owner_;
+    std::vector<Item> items_;
+};
+
+}  // namespace hotel::inventory

@@ -1,7 +1,7 @@
 // host_test: link hotel_core, own redis
 // Host tests for the furniture definitions (hotel/items/definitions.hpp): reading furni:<id> as Arcturus reads an items_base row,
-// and the DefinitionStore's cache and fetches. Redis is this file's: core::redis::query below queues each query until the test
-// answers it. Run with scripts/host_test.sh.
+// and the DefinitionStore's cache and fetches. Redis is fake_redis.hpp's: each query waits until the test answers it. Run with
+// scripts/host_test.sh.
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
@@ -12,6 +12,7 @@
 #include "core/config.hpp"
 #include "core/redis.hpp"
 #include "fake_platform.hpp"
+#include "fake_redis.hpp"
 #include "hotel/items/definitions.hpp"
 #include "platform/platform.hpp"
 
@@ -33,80 +34,17 @@ int g_failures = 0;
         }                                                                          \
     } while (0)
 
-using Row = std::map<std::string, std::string>;
+using fake_redis::post_it;
+using fake_redis::with;
+using Row = fake_redis::Hash;
 
-// items_base row 1 of the base database, as scripts/load_furniture.py writes it.
-Row post_it() {
-    return {{"sprite_id", "1"},       {"public_name", "post.it"}, {"item_name", "post.it"}, {"type", "i"},
-            {"width", "0"},           {"length", "0"},            {"stack_height", "1.00"}, {"allow_stack", "1"},
-            {"allow_sit", "0"},       {"allow_lay", "0"},         {"allow_walk", "0"},      {"allow_gift", "0"},
-            {"allow_trade", "0"},     {"allow_recycle", "0"},     {"allow_marketplace_sell", "1"},
-            {"allow_inventory_stack", "1"}, {"interaction_type", "postit"}, {"interaction_modes_count", "1"},
-            {"vending_ids", "0"},     {"multiheight", ""},        {"customparams", ""},     {"effect_id_male", "0"},
-            {"effect_id_female", "0"}, {"clothing_on_walk", ""}};
-}
-
-Row with(Row row, const std::string& field, const std::string& value) {
-    row[field] = value;
-    return row;
-}
-
-Reply bulk(const std::string& s) {
-    Reply r;
-    r.type = Reply::Type::Bulk;
-    r.str = s;
-    return r;
-}
-
-// HMGET's reply for the row: its values in FIELDS order, nil for the fields it does not have.
-Reply reply_of(const Row& row) {
-    Reply r;
-    r.type = Reply::Type::Array;
-    for (std::string_view f : FIELDS) {
-        const auto it = row.find(std::string(f));
-        r.items.push_back(it == row.end() ? Reply{} : bulk(it->second));
-    }
-    return r;
-}
+Reply reply_of(const Row& row) { return fake_redis::definition_reply(row); }
 
 Definition parse(const Row& row, int32_t id = 1) { return ItemDefinition::parse(id, reply_of(row)); }
 
-// ---- Redis: queued until the test answers ----
-
-struct Query {
-    std::vector<core::redis::Command> commands;
-    core::redis::Done done;
-};
-std::deque<Query> g_queries;
-std::map<std::string, Row> g_redis;  // furni:<id> -> row
-
-// Answers the oldest query from g_redis, or as Redis down; done runs once the posted work does.
-void answer(bool up = true) {
-    Query q = std::move(g_queries.front());
-    g_queries.pop_front();
-    core::redis::Result r;
-    r.ok = up;
-    if (up)
-        for (const auto& c : q.commands) {
-            const auto it = g_redis.find(c.at(1));
-            r.replies.push_back(it == g_redis.end() ? reply_of({}) : reply_of(it->second));
-        }
-    platform::post([r = std::move(r), done = std::move(q.done)]() mutable { done(r); });
-    fake::run_posted();
-}
-
-}  // namespace
-
-namespace core::redis {
-void start(Config) {}
-bool query(std::vector<Command> commands, Done done) {
-    if (g_queries.size() >= REDIS_MAX_QUEUED) return false;
-    g_queries.push_back({std::move(commands), std::move(done)});
-    return true;
-}
-}  // namespace core::redis
-
-namespace {
+auto& g_queries = fake_redis::queries;
+auto& g_redis = fake_redis::hashes;
+void answer(bool up = true) { fake_redis::answer(up); }
 
 void test_query() {
     const auto c = hotel::items::definition_query(42);

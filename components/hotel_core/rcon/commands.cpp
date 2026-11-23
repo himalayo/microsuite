@@ -3,11 +3,13 @@
 #include <algorithm>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "cJSON.h"
 #include "core/clock.hpp"
 #include "core/redis.hpp"
 #include "hotel/hotel.hpp"
+#include "hotel/inventory/furniture.hpp"
 #include "hotel/users/achievements.hpp"
 #include "hotel/users/clothing.hpp"
 #include "hotel/users/club.hpp"
@@ -72,6 +74,35 @@ void give_clothing(hotel::Hotel& h, const cJSON* data) {
     if (!usr->inventory.wardrobe.add_clothing(clothing->valueint)) return reply(ERROR, "already owned");
     if (usr->online()) hotel::send_user_clothes(h, *usr);
     reply(OK, usr->online() ? "" : "user offline; clothing stored");
+}
+
+// {"user_id" or "username", "item_id", "extradata" (optional)}: one item of the items_base row item_id in the user's inventory, as
+// a purchase would put it there. Not an Arcturus command: its SendGift wraps the item in a gift, and there are no gifts yet. The
+// definition is looked up in Redis, so this replies once Redis has answered. An online user's client is told.
+void give_item(hotel::Hotel& h, const cJSON* data) {
+    hotel::User* usr = find_user(h.users, data);
+    if (!usr) return reply(USER_NOT_FOUND, "user not found");
+    const cJSON* item = cJSON_GetObjectItemCaseSensitive(data, "item_id");
+    if (!cJSON_IsNumber(item)) return reply(ERROR, "item_id required");
+    const cJSON* extradata_json = cJSON_GetObjectItemCaseSensitive(data, "extradata");
+    if (extradata_json && !cJSON_IsString(extradata_json)) return reply(ERROR, "extradata must be a string");
+    if (usr->inventory.items.full()) return reply(ERROR, "inventory full");
+    const int32_t item_id = item->valueint;
+    std::string extradata = extradata_json ? extradata_json->valuestring : "";
+    Done done = defer();
+    const bool queued = h.item_definitions.fetch(
+        {item_id}, [&h, ref = usr->ref(), extradata = std::move(extradata), done](bool ok, std::vector<hotel::items::Definition>& d) {
+            if (!ok) return done(reply_json(SYSTEM_ERROR, "Redis unavailable"));
+            if (!d[0]) return done(reply_json(ERROR, "item not found"));
+            hotel::User* usr = h.users.find(ref);
+            if (!usr) return done(reply_json(USER_NOT_FOUND, "user not found"));
+            const hotel::inventory::Item* added = usr->inventory.items.add(d[0]->id(), extradata);
+            if (!added) return done(reply_json(ERROR, "inventory full"));
+            const int32_t id = added->id;
+            hotel::notify_new_items(*usr, {&id, 1});
+            done(reply_json(OK, usr->online() ? "" : "user offline; item stored"));
+        });
+    if (!queued) done(reply_json(SYSTEM_ERROR, "Redis queue full"));
 }
 
 // {"user_id" or "username", "type": "HABBO_CLUB", "action": "add"/"+"/"a" or "remove"/"-"/"r", "duration": seconds}, as
@@ -142,6 +173,7 @@ struct Command {
 constexpr Command COMMANDS[] = {
     {"giveeffect", give_effect},
     {"giveclothing", give_clothing},
+    {"giveitem", give_item},
     {"modifysubscription", modify_subscription},
     {"progressachievement", progress_achievement},
 };

@@ -50,6 +50,7 @@ constexpr uint16_t ACTION = 2456;  // wave, kiss, laugh, idle, jump, thumbs up
 constexpr uint16_t SIGN = 1975;
 constexpr uint16_t SIT = 2235;      // Nitro's UNIT_POSTURE
 constexpr uint16_t LOOK_AT = 3301;  // Nitro's UNIT_LOOK
+constexpr uint16_t REQUEST_INVENTORY_ITEMS = 3150;  // Nitro's USER_FURNITURE
 }
 
 // server -> client
@@ -80,6 +81,8 @@ constexpr uint16_t ACHIEVEMENT_PROGRESS = 2107;
 constexpr uint16_t ACHIEVEMENT_UNLOCKED = 806;
 constexpr uint16_t ADD_USER_BADGE = 2493;
 constexpr uint16_t ADD_HABBO_ITEM = 2103;
+constexpr uint16_t INVENTORY_ITEMS = 994;     // Nitro's USER_FURNITURE
+constexpr uint16_t INVENTORY_REFRESH = 3151;  // Nitro's USER_FURNITURE_REFRESH
 constexpr uint16_t USER_POINTS = 2275;
 constexpr uint16_t NAVIGATOR_SAVED_SEARCHES = 3984;
 constexpr uint16_t USER_CREDITS = 3475;

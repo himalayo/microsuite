@@ -31,63 +31,19 @@ using hotel::items::FIELDS;
 
 namespace {
 
-using Row = std::map<std::string, std::string>;
-
-Row row(std::string name) {
-    return {{"sprite_id", "10"},       {"public_name", name},       {"item_name", name},         {"type", "s"},
-            {"width", "1"},            {"length", "1"},             {"stack_height", "1.00"},    {"allow_stack", "1"},
-            {"allow_sit", "0"},        {"allow_lay", "0"},          {"allow_walk", "0"},         {"allow_gift", "1"},
-            {"allow_trade", "1"},      {"allow_recycle", "0"},      {"allow_marketplace_sell", "1"},
-            {"allow_inventory_stack", "1"}, {"interaction_type", "default"}, {"interaction_modes_count", "2"},
-            {"vending_ids", "0"},      {"multiheight", ""},         {"customparams", ""},        {"effect_id_male", "0"},
-            {"effect_id_female", "0"}, {"clothing_on_walk", ""}};
-}
-
-Row with(Row r, std::initializer_list<std::pair<const char*, const char*>> changes) {
-    for (const auto& [k, v] : changes) r[k] = v;
-    return r;
-}
-
-// The catalog, as scripts/load_furniture.py writes items_base: furni:1 to furni:7, but furni:6, with the values the base database
-// has that Arcturus reads in its own way, and one Arcturus could not load (furni:5).
-const std::map<std::string, Row>& catalog() {
-    static const std::map<std::string, Row> c = {
-        {"furni:1", with(row("post.it"), {{"type", "i"}, {"width", "0"}, {"length", "0"}, {"interaction_type", "postit"}})},
-        {"furni:2", with(row("chair_norja"), {{"allow_sit", "2"}, {"stack_height", "0.00"}, {"interaction_type", "Default"}})},
-        {"furni:3", with(row("hc_dsk"), {{"multiheight", "1.0;0.75;0.5;0.25;0.1"}, {"interaction_type", "multiheight"}})},
-        {"furni:4", with(row("fridge"), {{"vending_ids", "4; 19,"}, {"interaction_type", "vendingmachine"}, {"type", ""}})},
-        {"furni:5", with(row("broken"), {{"width", "40000"}})},
-        {"furni:7", with(row("diamond_painting2"), {{"type", "2"}, {"interaction_modes_count", "20000"}})},
-    };
-    return c;
-}
-
-Reply catalog_reply(const Command& c) {
-    if (c.size() < 2 || c[0] != "HMGET") return {};
-    const auto it = catalog().find(c[1]);
-    std::vector<Reply> items;
-    for (size_t i = 2; i < c.size(); i++) {
-        if (it == catalog().end()) {
-            items.emplace_back();
-            continue;
-        }
-        const auto f = it->second.find(c[i]);
-        items.push_back(f == it->second.end() ? Reply{} : fuzz::bulk(f->second));
-    }
-    return fuzz::array(std::move(items));
-}
+using fuzz::furni_reply;
 
 // A reply to definition_query, field by field: [uint8 base] picks the catalog's row to start from (base % 8, past the last none),
 // then for each field [uint8 k], by k % 4: the row's value, a bulk [uint8 n][n bytes], a fuzz::fuzzed_reply, or nil.
 Reply made_up(fuzz::Input& in) {
     const uint8_t base = in.u8() % 8;
-    auto it = catalog().begin();
-    for (uint8_t i = 0; i < base && it != catalog().end(); i++) ++it;
+    auto it = fuzz::furni_catalog().begin();
+    for (uint8_t i = 0; i < base && it != fuzz::furni_catalog().end(); i++) ++it;
     std::vector<Reply> items;
     for (std::string_view f : FIELDS) {
         switch (in.u8() % 4) {
             case 0: {
-                const bool have = it != catalog().end() && it->second.count(std::string(f));
+                const bool have = it != fuzz::furni_catalog().end() && it->second.count(std::string(f));
                 items.push_back(have ? fuzz::bulk(it->second.at(std::string(f))) : Reply{});
                 break;
             }
@@ -145,7 +101,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
                 break;
             }
             case 1:
-                fuzz::answer(in, catalog_reply);
+                fuzz::answer(in, furni_reply);
                 break;
             case 2:
                 if (!held.empty()) held.erase(held.begin() + in.u8() % held.size());

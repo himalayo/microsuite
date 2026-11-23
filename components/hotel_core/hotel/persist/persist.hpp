@@ -1,5 +1,6 @@
 // Saving the hotel, for a platform that keeps it (Linux; the board does not), in Redis: accounts, users (with their badges, which
-// come with their achievements; the rest of the inventory is not saved yet), friendships, friend requests and rooms. The hotel keeps
+// come with their achievements, and their furniture; the rest of the inventory is not saved yet), friendships, friend requests
+// and rooms. The hotel keeps
 // running on what is in RAM and never waits for it: the Saver listens to the hotel's events (hotel/events.hpp) and the account
 // store, notes what changed, and once the event is done writes the current state of each of those records, all in one MULTI/EXEC.
 //

@@ -146,6 +146,9 @@ PKT_ACHIEVEMENT_PROGRESS = 2107
 PKT_ACHIEVEMENT_UNLOCKED = 806
 PKT_ADD_USER_BADGE = 2493
 PKT_ADD_HABBO_ITEM = 2103
+PKT_REQUEST_INVENTORY_ITEMS = 3150
+PKT_INVENTORY_ITEMS = 994
+PKT_INVENTORY_REFRESH = 3151
 PKT_USER_POINTS = 2275
 PKT_REQUEST_CREDITS = 273
 PKT_REQUEST_FRIENDS_INIT = 2781
@@ -575,6 +578,91 @@ def is_user_clothes(f):
     """A well-formed UserClothes. Not necessarily empty: RCON tests on an earlier run may have given clothing. Clothing owned means
     the board asked Redis, so this needs Redis running and loaded (scripts/redis.sh, scripts/load_clothing.py)."""
     return user_clothes(f) is not None
+
+
+class Body:
+    """Reads a packet's fields in order; ok is False once a read runs past the end."""
+    def __init__(self, b, pos=6):
+        self.b, self.pos, self.ok = b, pos, True
+
+    def take(self, fmt):
+        n = struct.calcsize(fmt)
+        if self.pos + n > len(self.b):
+            self.ok = False
+            return (0,) * len(fmt.lstrip(">"))
+        v = struct.unpack(fmt, self.b[self.pos:self.pos + n])
+        self.pos += n
+        return v
+
+    def i32(self):
+        return self.take(">i")[0]
+
+    def boolean(self):
+        return self.take(">?")[0]
+
+    def text(self):
+        (k,) = self.take(">H")
+        s = self.b[self.pos:self.pos + k]
+        if self.pos + k > len(self.b):
+            self.ok = False
+        self.pos += k
+        return s.decode(errors="replace")
+
+    def done(self):
+        return self.ok and self.pos == len(self.b)
+
+
+def body_with(f, header):
+    """f's Body when f is a binary frame of that packet, else None"""
+    if f is None or f[0] != 2 or len(f[1]) < 6 or struct.unpack(">H", f[1][4:6])[0] != header:
+        return None
+    return Body(f[1]) if struct.unpack(">i", f[1][:4])[0] == len(f[1]) - 4 else None
+
+
+def add_habbo_item(f):
+    """AddHabboItem as (category, [ids]) for one category, or None"""
+    b = body_with(f, PKT_ADD_HABBO_ITEM)
+    if not b or b.i32() != 1:
+        return None
+    category, n = b.i32(), b.i32()
+    ids = [b.i32() for _ in range(max(n, 0))]
+    return (category, ids) if b.done() else None
+
+
+def inventory_items(f):
+    """InventoryItems as (total fragments, fragment, [(id, type, sprite id, extradata)]), or None. Each item as Arcturus writes an
+    InteractionDefault's, or a wallpaper's, floor's, landscape's, poster's or song disk's."""
+    b = body_with(f, PKT_INVENTORY_ITEMS)
+    if not b:
+        return None
+    total, fragment, n = b.i32(), b.i32(), b.i32()
+    items = []
+    for _ in range(max(n, 0)):
+        item_id, kind, again, sprite, category = b.i32(), b.text(), b.i32(), b.i32(), b.i32()
+        flags = b.i32()  # 0 for the special categories, 256 for a limited edition
+        extradata = b.text()
+        if category in (1, 13) and flags & 256:
+            b.i32(), b.i32()
+        b.take(">????"), b.i32(), b.boolean(), b.i32()
+        if kind == "S":
+            b.text(), b.i32()
+        if again != item_id:
+            return None
+        items.append((item_id, kind, sprite, extradata))
+    return (total, fragment, items) if b.done() else None
+
+
+def request_inventory(h):
+    """Asks for the inventory, and reads its fragments: [(id, type, sprite id, extradata)], or None"""
+    h.frame(2, packet(PKT_REQUEST_INVENTORY_ITEMS))
+    items, total, seen = [], 1, 0
+    while seen < total:
+        inv = inventory_items(h.raw())
+        if inv is None:
+            return None
+        total, seen = inv[0], seen + 1
+        items += inv[2]
+    return items
 
 
 def effects_list_add(effect, duration):
@@ -1107,6 +1195,31 @@ if len(sys.argv) > 2:  # RCON on the serial port, or over TCP
     check("rcon giveclothing again gives 'already owned'", r == {"status": 1, "message": "already owned"}, r)
     r = rcon(s, "giveclothing", {"username": USER})
     check("rcon giveclothing without clothing_id gives status 1", r == {"status": 1, "message": "clothing_id required"}, r)
+    # giveitem: items_base 30 is chair_norja (sprite 30, a floor item) and 1 is post.it (a wall item), in base_database.sql and in
+    # the e2e fixture.
+    before = request_inventory(h)
+    check("RequestInventoryItems sends the inventory", before is not None, before)
+    r = rcon(s, "giveitem", {"username": USER, "item_id": 30})
+    new, refresh = add_habbo_item(h.raw()), h.raw()
+    check("rcon giveitem: AddHabboItem marks the new furniture, then InventoryRefresh",
+          r == {"status": 0, "message": ""} and new and new[0] == 1 and len(new[1]) == 1
+          and refresh and refresh[1][4:] == struct.pack(">H", PKT_INVENTORY_REFRESH), (r, new, refresh))
+    after = request_inventory(h)
+    chair = next((x for x in after or [] if new and x[0] == new[1][0]), None)
+    check("  and the inventory lists it, with what Redis has for it", chair == (chair and chair[0], "S", 30, "0")
+          and len(after) == len(before or []) + 1, (chair, after and len(after)))
+    r = rcon(s, "giveitem", {"username": USER, "item_id": 1, "extradata": "FFFF33"})
+    new = add_habbo_item(h.raw())
+    h.raw()
+    note = next((x for x in request_inventory(h) or [] if new and x[0] == new[1][0]), None)
+    check("rcon giveitem with extradata: a wall item that keeps it", r == {"status": 0, "message": ""}
+          and note == (note and note[0], "I", 1, "FFFF33"), (r, note))
+    for data, message in (({}, "item_id required"), ({"item_id": 99999999}, "item not found"),
+                          ({"item_id": 30, "extradata": 5}, "extradata must be a string")):
+        r = rcon(s, "giveitem", {"username": USER, **data})
+        check(f"rcon giveitem: {message}", r == {"status": 1, "message": message}, r)
+    check("  and the client hears of none of them", nothing_arrives(h, 0.5))
+    inventory_count = len(request_inventory(h) or [])
     h2, lp = hotel_login(ht)
     effs = effects_list(lp and lp[PKT_USER_EFFECTS_LIST])
     clothes = user_clothes(lp and lp[PKT_USER_CLOTHES])
@@ -1198,6 +1311,8 @@ if len(sys.argv) > 2:  # RCON on the serial port, or over TCP
     check("rcon progressachievement to an offline user: not found, as Arcturus", r == {"status": 2, "message": "user offline"}, r)
     r = rcon(s, "giveeffect", {"username": USER, "effect_id": 7})
     check("rcon giveeffect to an offline user stores it", r == {"status": 0, "message": "user offline; effect stored"}, r)
+    r = rcon(s, "giveitem", {"username": USER, "item_id": 30})
+    check("rcon giveitem to an offline user stores it", r == {"status": 0, "message": "user offline; item stored"}, r)
     # Packets over the old 512-byte limit: give the offline user the first 150 catalog_clothing ids (some ids have no row, and are
     # left out of UserClothes), then log in.
     replies = [rcon(s, "giveclothing", {"username": USER, "clothing_id": i}) for i in range(1, 151)]
@@ -1209,6 +1324,9 @@ if len(sys.argv) > 2:  # RCON on the serial port, or over TCP
     clothes = user_clothes(f)
     check("UserClothes for 150 items arrives in one packet over 512 bytes",
           clothes is not None and len(clothes[1]) >= 100 and len(f[1]) > 2048, (len(f[1]) if f else f, clothes and len(clothes[1])))
+    items = request_inventory(h)
+    check("  and the inventory has the item given while offline", items is not None and len(items) == inventory_count + 1,
+          (inventory_count, items and len(items)))
     api("POST", "/api/logout", token=ht)
     s.close()
 

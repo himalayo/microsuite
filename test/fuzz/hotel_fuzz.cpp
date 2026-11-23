@@ -3,7 +3,7 @@
 //
 // Redis is test/fuzz/fake_redis.hpp's, so core/redis.cpp is not linked (the "fuzz: own redis" line below): a query waits until
 // the input answers it, so a user can leave, or go offline, before the answer comes. The hotel's catalog data (room models, room
-// categories, achievements, clothing) is in the formats scripts/load_*.py write.
+// categories, achievements, clothing, furniture) is in the formats scripts/load_*.py write. Alice has clothing and furniture.
 //
 // Each operation: [op] then
 //   op % 8 < 4   a packet from connection 1 + (op >> 7): [int16 header][uint8 n][n bytes of body]
@@ -98,6 +98,7 @@ Reply catalog_reply(const Command& c) {
     if (c.size() == 2 && c[0] == "HGETALL" && c[1] == "navigator:flatcats") return hash(CATEGORIES);
     if (c.size() == 3 && c[0] == "HGET" && c[1] == "achievements") return field(ACHIEVEMENTS, c[2]);
     if (c.size() == 2 && c[0] == "HGETALL" && c[1] == "achievements") return hash(ACHIEVEMENTS);
+    if (c.size() >= 2 && c[0] == "HMGET" && c[1].starts_with("furni:")) return fuzz::furni_reply(c);
     if (c.size() >= 2 && c[0] == "HMGET") {
         const auto it = CLOTHING.find(c[1]);
         std::vector<Reply> items;
@@ -158,6 +159,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         a->inventory.wardrobe.add_clothing(1);
         a->inventory.wardrobe.add_clothing(2);
         a->inventory.wardrobe.add_clothing(99);
+        // And furniture: what the inventory shows asks Redis for its definitions (fake_redis.hpp's furni_catalog), one unknown.
+        for (int32_t definition : {1, 2, 3, 2, 5, 6}) a->inventory.items.add(definition, definition == 3 ? "2" : "");
     }
 
     static const bool trace = std::getenv("FUZZ_TRACE") != nullptr;

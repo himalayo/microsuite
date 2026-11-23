@@ -77,6 +77,7 @@ into a line, so look for `RCON {` anywhere in it.
 |---|---|---|
 | `giveeffect` | `user_id` or `username`, `effect_id`, `duration` (seconds, optional, default 86400; 0 or less is permanent) | one more of the effect, as if bought; an online user gets `EffectsListAdd` |
 | `giveclothing` | `user_id` or `username`, `clothing_id` (a `catalog_clothing` id) | adds it to the user's wardrobe (status 1 `already owned` if they have it); an online user gets `UserClothes` |
+| `giveitem` | `user_id` or `username`, `item_id` (an `items_base` id), `extradata` (optional) | one of that furniture in the user's inventory, as a purchase would put it there; not an Arcturus command (its `sendgift` wraps the item in a gift, and there are no gifts yet). Replies after a Redis round trip: status 1 `item not found` when Redis has no such definition, `inventory full` past the limit (50 on the board, 10,000 on Linux); an online user gets `AddHabboItem` and `InventoryRefresh` |
 | `modifysubscription` | `user_id` or `username`, `type` (`HABBO_CLUB`), `action` (`add`/`+`/`a` or `remove`/`-`/`r`), `duration` (seconds; for remove, optional, -1 or left out removes all of it) | extends the current Habbo Club period or starts one, or shortens it; an online user gets `UserClub` and `UserPermissions` |
 | `progressachievement` | `user_id` or `username` (online only, as in Arcturus), `achievement_id`, `progress` (amount to add) | adds progress; the client gets `AchievementProgress`, and on a new level `AchievementUnlocked`, the level's badge, score and reward. Replies after a Redis round trip: message `level up`, or `already at the last level` |
 
@@ -136,7 +137,8 @@ as an ordinary Linux server on uWebSockets. Both serve the same endpoints and pa
 | `hotel/protocol/` | `codec.hpp` reader and writer, `packets.hpp` every header ID, `composer.hpp` the outgoing packets' base, `connection.hpp` |
 | `hotel/common/` | text helpers, ranks and permissions |
 | `hotel/users/` | users and their changes, clothing, club, achievements, call-for-help topics |
-| `hotel/inventory/` | badges, effects, wardrobe, club periods |
+| `hotel/inventory/` | badges, effects, wardrobe, club periods, furniture (`items.*`, and the inventory's packets in `furniture.*`) |
+| `hotel/items/` | furniture definitions, from Redis (`definitions.*`) |
 | `hotel/messenger/` | the friend graph and the friend list's packets |
 | `hotel/navigator/` | the navigator: its per-user state, searches, creating and deleting rooms |
 | `hotel/rooms/` | the room store, models, entering and leaving, pathfinding and walking, the 500 ms room tick (`cycle.*`), chat, expressions |
@@ -224,7 +226,7 @@ JSON lines as on the board, from stdin and from TCP on 127.0.0.1 only. RCON has 
 the TCP port.
 
 Unlike the board, the Linux server keeps the hotel across restarts: accounts, users (profile, credits and currencies, rank,
-achievements and their badges), friendships, friend requests and rooms. Effects, clothing, club and the navigator's settings are not
+achievements and their badges, furniture), friendships, friend requests and rooms. Effects, clothing, club and the navigator's settings are not
 saved yet. `hotel/persist` saves them in Redis, by default the catalog's (`PERSIST_REDIS_*` for another), under keys prefixed
 `hotel:` (`HOTEL_PERSIST_PREFIX`); the keys are described at the top of `persist.hpp`. The hotel still runs on what is in RAM:
 every change to a saved field goes through a setter, or a store, that raises an event, and once the event is done the saver writes

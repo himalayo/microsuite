@@ -6,6 +6,8 @@
 
 #include <cstdint>
 #include <deque>
+#include <initializer_list>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -65,6 +67,55 @@ inline Reply fuzzed_reply(Input& in, int depth = 0) {
         }
     }
     return r;
+}
+
+// ---- furniture ----
+
+using FurniRow = std::map<std::string, std::string>;
+
+inline FurniRow furni_row(std::string name) {
+    return {{"sprite_id", "10"},       {"public_name", name},       {"item_name", name},         {"type", "s"},
+            {"width", "1"},            {"length", "1"},             {"stack_height", "1.00"},    {"allow_stack", "1"},
+            {"allow_sit", "0"},        {"allow_lay", "0"},          {"allow_walk", "0"},         {"allow_gift", "1"},
+            {"allow_trade", "1"},      {"allow_recycle", "0"},      {"allow_marketplace_sell", "1"},
+            {"allow_inventory_stack", "1"}, {"interaction_type", "default"}, {"interaction_modes_count", "2"},
+            {"vending_ids", "0"},      {"multiheight", ""},         {"customparams", ""},        {"effect_id_male", "0"},
+            {"effect_id_female", "0"}, {"clothing_on_walk", ""}};
+}
+
+inline FurniRow with(FurniRow r, std::initializer_list<std::pair<const char*, const char*>> changes) {
+    for (const auto& [k, v] : changes) r[k] = v;
+    return r;
+}
+
+// The furniture, as scripts/load_furniture.py writes items_base: furni:1 to furni:7, but furni:6, with the values the base
+// database has that Arcturus reads in its own way, and one Arcturus could not load (furni:5).
+inline const std::map<std::string, FurniRow>& furni_catalog() {
+    static const std::map<std::string, FurniRow> c = {
+        {"furni:1", with(furni_row("post.it"), {{"type", "i"}, {"width", "0"}, {"length", "0"}, {"interaction_type", "postit"}})},
+        {"furni:2", with(furni_row("chair_norja"), {{"allow_sit", "2"}, {"stack_height", "0.00"}, {"interaction_type", "Default"}})},
+        {"furni:3", with(furni_row("hc_dsk"), {{"multiheight", "1.0;0.75;0.5;0.25;0.1"}, {"interaction_type", "multiheight"}})},
+        {"furni:4", with(furni_row("fridge"), {{"vending_ids", "4; 19,"}, {"interaction_type", "vendingmachine"}, {"type", ""}})},
+        {"furni:5", with(furni_row("broken"), {{"width", "40000"}})},
+        {"furni:7", with(furni_row("diamond_painting2"), {{"type", "2"}, {"interaction_modes_count", "20000"}})},
+    };
+    return c;
+}
+
+// The answer to definition_query (HMGET furni:<id> ...) from furni_catalog; nil for anything else.
+inline Reply furni_reply(const Command& c) {
+    if (c.size() < 2 || c[0] != "HMGET") return {};
+    const auto it = furni_catalog().find(c[1]);
+    std::vector<Reply> items;
+    for (size_t i = 2; i < c.size(); i++) {
+        if (it == furni_catalog().end()) {
+            items.emplace_back();
+            continue;
+        }
+        const auto f = it->second.find(c[i]);
+        items.push_back(f == it->second.end() ? Reply{} : bulk(f->second));
+    }
+    return array(std::move(items));
 }
 
 // Answers the oldest query: [mode], mode % 3 is 0 Redis down, 1 the target's catalog (catalog(command) for each command), 2 a

@@ -1,14 +1,20 @@
-// Outgoing packets about the inventory: effects, clothing, badges and new items.
+// Outgoing packets about the inventory: effects, clothing, badges, furniture and new items.
 #pragma once
 
+#include <charconv>
 #include <cstdint>
 #include <limits>
 #include <span>
 #include <string>
+#include <string_view>
+#include <system_error>
+#include <vector>
 
 #include "core/clock.hpp"
 #include "hotel/inventory/badges.hpp"
 #include "hotel/inventory/effects.hpp"
+#include "hotel/inventory/items.hpp"
+#include "hotel/items/definitions.hpp"
 #include "hotel/protocol/composer.hpp"
 #include "hotel/protocol/packets.hpp"
 #include "hotel/users/users.hpp"
@@ -72,19 +78,95 @@ private:
     std::string code_;
 };
 
-// Items to mark as new in the inventory: [int32 1][int32 category][int32 1][int32 id], for one item.
+// Items to mark as new in the inventory: [int32 1][int32 category][int32 n][n x int32 id], for items of one category.
 class AddHabboItemComposer : public Composer {
 public:
+    static constexpr int32_t CATEGORY_FURNI = 1;  // Arcturus's OWNED_FURNI
     static constexpr int32_t CATEGORY_BADGE = 4;
 
-    AddHabboItemComposer(int32_t category, int32_t id) : Composer(packets::out::ADD_HABBO_ITEM), category_(category), id_(id) {}
+    AddHabboItemComposer(int32_t category, int32_t id) : AddHabboItemComposer(category, std::span<const int32_t>(&id, 1)) {}
+    AddHabboItemComposer(int32_t category, std::span<const int32_t> ids)
+        : Composer(packets::out::ADD_HABBO_ITEM), category_(category), ids_(ids.begin(), ids.end()) {}
 
 protected:
-    void body(Writer& w) const override { w.i32(1).i32(category_).i32(1).i32(id_); }
+    void body(Writer& w) const override {
+        w.i32(1).i32(category_).i32(int32_t(ids_.size()));
+        for (int32_t id : ids_) w.i32(id);
+    }
 
 private:
     int32_t category_;
-    int32_t id_;
+    std::vector<int32_t> ids_;
+};
+
+// No body: the client asks for its furniture again (RequestInventoryItems), as Arcturus's InventoryRefreshComposer.
+class InventoryRefreshComposer : public Composer {
+public:
+    InventoryRefreshComposer() : Composer(packets::out::INVENTORY_REFRESH) {}
+};
+
+// One item of the inventory, with its definition.
+struct InventoryEntry {
+    const inventory::Item* item;
+    const items::ItemDefinition* definition;
+};
+
+// One fragment of the user's furniture, as Arcturus's InventoryItemsComposer: [int32 total fragments][int32 this fragment, from 0]
+// [int32 n] then each item. Items are written as Arcturus writes an InteractionDefault's; the interactions that write their state
+// in their own way (gifts, trophies, mannequins...) are not told apart yet.
+class InventoryItemsComposer : public Composer {
+public:
+    InventoryItemsComposer(int32_t total_fragments, int32_t fragment, std::span<const InventoryEntry> entries)
+        : Composer(packets::out::INVENTORY_ITEMS), total_(total_fragments), fragment_(fragment), entries_(entries) {}
+
+    // The bytes one item takes here, near enough to cut the inventory into fragments that fit a packet.
+    static size_t estimate(const inventory::Item& item) { return 64 + item.extradata.size(); }
+
+protected:
+    void body(Writer& w) const override {
+        w.i32(total_).i32(fragment_).i32(int32_t(entries_.size()));
+        for (const InventoryEntry& e : entries_) write(w, *e.item, *e.definition);
+    }
+
+private:
+    static void write(Writer& w, const inventory::Item& item, const items::ItemDefinition& d) {
+        const std::string& name = d.name();
+        const char type = char(d.type());  // the letter: "S", "I"...
+        w.i32(item.id).str(std::string_view(&type, 1)).i32(item.id).i32(d.sprite_id());
+        // Wallpaper, floors, landscapes, posters and song disks: a category, then their state as a plain string.
+        int32_t category = 0;
+        if (name == "landscape") category = 4;
+        else if (name == "floor") category = 3;
+        else if (name == "wallpaper") category = 2;
+        else if (name == "poster") category = 6;
+        else if (name == "song_disk") category = 8;
+        if (category) {
+            w.i32(category).i32(0).str(item.extradata);
+        } else {
+            w.i32(name == "gnome_box" ? 13 : 1);
+            w.i32(item.limited() ? 256 : 0).str(item.extradata);  // InteractionDefault's serializeExtradata
+            if (item.limited()) w.i32(item.limited_number).i32(item.limited_stack);
+        }
+        w.boolean(d.allow_recycle()).boolean(d.allow_trade()).boolean(!item.limited() && d.allow_inventory_stack());
+        w.boolean(d.allow_marketplace()).i32(-1).boolean(true).i32(-1);
+        if (d.type() == items::FurnitureType::Floor) {
+            w.str("");
+            w.i32(name == "song_disk" ? song_id(item.extradata) : 1);
+        }
+    }
+
+    // A song disk's extradata ends with its song's id, on a line of its own. Arcturus fails the whole packet when it does not.
+    static int32_t song_id(std::string_view extradata) {
+        const size_t nl = extradata.rfind('\n');
+        const std::string_view last = nl == std::string_view::npos ? extradata : extradata.substr(nl + 1);
+        int32_t id = 0;
+        const auto [end, ec] = std::from_chars(last.data(), last.data() + last.size(), id);
+        return ec == std::errc{} && end == last.data() + last.size() ? id : 0;
+    }
+
+    int32_t total_;
+    int32_t fragment_;
+    std::span<const InventoryEntry> entries_;
 };
 
 class EffectsListAddComposer : public Composer {

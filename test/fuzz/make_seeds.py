@@ -56,6 +56,12 @@ hotel = {
         pkt("DANCE", i32(2)), pkt("ACTION", i32(1)), pkt("SIGN", i32(7)), pkt("SIT", i32(1)), pkt("LOOK_AT", i32(1, 1)),
         TICK, pkt("HOTEL_VIEW"), TICK, HOUSEKEEPING,
     ]),
+    # Alice's furniture: the definitions from Redis, Redis down, then made-up replies; and an inventory asked for twice at once.
+    "inventory": b"".join([
+        ANSWER_ALL, pkt("REQUEST_INVENTORY_ITEMS"), GOOD, pkt("REQUEST_INVENTORY_ITEMS"), DOWN,
+        pkt("REQUEST_INVENTORY_ITEMS"), b"\x04\x02" + b"\x05\x03" + b"\x04\x01x" * 3, pkt("REQUEST_INVENTORY_ITEMS"),
+        pkt("REQUEST_INVENTORY_ITEMS"), GOOD, GOOD,
+    ]),
     "navigator": b"".join([
         pkt("REQUEST_NAVIGATOR_INIT"), pkt("GET_USER_FLAT_CATS"), pkt("GET_USER_EVENT_CATS"),
         pkt("NAVIGATOR_SEARCH", s("myworld_view") + s("")), pkt("NAVIGATOR_SEARCH", s("hotel_view") + s("owner:Alice")),
@@ -151,7 +157,9 @@ api = {
 user = {"username": "Alice", "look": "hd-180-1", "motto": "saved", "gender": "F", "home_room": 1, "credits": 99, "pixels": 5,
         "points": 1, "respect_received": 2, "respect_given": 1, "respect_to_give": 3, "pet_respect_to_give": 3,
         "allow_name_change": False, "rank": 7, "achievement_score": 40, "achievements": [[9, 4], [12, 1]],
-        "currencies": [[0, 10], [5, 30]], "badges": [{"id": 3, "code": "ACH_Test1", "slot": 1}]}
+        "currencies": [[0, 10], [5, 30]], "badges": [{"id": 3, "code": "ACH_Test1", "slot": 1}],
+        "items": [{"id": 4, "definition": 30, "extradata": "0"}, {"id": 9, "definition": 1, "extradata": "FFFF33"},
+                  {"id": 12, "definition": 1627, "extradata": "1", "limited_number": 3, "limited_stack": 100}]}
 room = {"owner_id": 1, "owner_name": "Alice", "name": "Den", "description": "a room", "model": "model_a", "state": 2,
         "password": "pw", "users_max": 10, "category": 2, "trade_mode": 1, "score": 3, "tags": ["one", "two"],
         "paper_floor": "0.0", "paper_wall": "0.0", "paper_landscape": "0.0", "wall_thickness": 0, "floor_thickness": 0,

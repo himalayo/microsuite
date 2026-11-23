@@ -3,6 +3,7 @@
 // time, a failed one tried again whole, and not loading when Redis cannot be read.
 #include <map>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -137,6 +138,9 @@ void saves_and_loads() {
     alice->set_achievement_score(55);
     alice->set_rank(hotel::RANKS[6]);
     const int32_t badge_id = alice->inventory.badges.add("ACH_Test1").id;
+    const int32_t chair_id = alice->inventory.items.add(30)->id;
+    const int32_t note_id = alice->inventory.items.add(1, "FFFF33")->id;
+    const int32_t rare_id = alice->inventory.items.add(1627, "", 3, 100)->id;
     CHECK(a->h.friends.befriend(alice->id, bob->id));
     CHECK(a->h.friends.set_relation(alice->id, bob->id, hotel::Relation::Heart));
     CHECK(a->h.friends.request_friendship(carol->id, alice->id));
@@ -162,6 +166,14 @@ void saves_and_loads() {
     CHECK(alice2 && !alice2->online());  // loaded offline
     const hotel::inventory::Badge* badge = alice2 ? alice2->inventory.badges.find("ACH_Test1") : nullptr;
     CHECK(badge && badge->id == badge_id);
+    // The furniture, in order, with its state and limited edition.
+    const auto items = alice2 ? alice2->inventory.items.items() : std::span<const hotel::inventory::Item>{};
+    CHECK(items.size() == 3);
+    if (items.size() == 3) {
+        CHECK(items[0].id == chair_id && items[0].definition_id == 30 && items[0].extradata == "0" && !items[0].limited());
+        CHECK(items[1].id == note_id && items[1].definition_id == 1 && items[1].extradata == "FFFF33");
+        CHECK(items[2].id == rare_id && items[2].limited_number == 3 && items[2].limited_stack == 100);
+    }
     CHECK(b.h.friends.are_friends(alice->id, bob->id) && b.h.friends.relation(alice->id, bob->id) == hotel::Relation::Heart &&
           b.h.friends.relation(bob->id, alice->id) == hotel::Relation::None);
     CHECK(b.h.friends.has_request(carol->id, alice->id));
@@ -274,6 +286,14 @@ void records_round_trip() {
     CHECK(!hotel::persist::user_from_json("not json", u) && !hotel::persist::user_from_json("[1]", u));
     CHECK(hotel::persist::user_from_json(R"({"credits": 42, "rank": 999, "gender": "X", "achievements": [[1, 2], "junk"]})", u));
     CHECK(u.credits() == 42 && u.rank().id == hotel::DEFAULT_RANK.id && u.gender() == "M" && u.achievement_progress(1) == 2);
+    // Items with no id, no definition or an id taken are dropped; an empty state is "0"; the inventory stops at its limit.
+    hotel::User v;
+    std::string many = R"({"items": [{"id": 0, "definition": 3}, {"id": 5}, {"id": 6, "definition": 3, "extradata": ""},
+                                     {"id": 6, "definition": 4}, "junk", {"id": 2147483647, "definition": 3})";
+    for (int i = 0; i < int(core::MAX_INVENTORY_ITEMS) + 5; i++) many += R"(, {"id": )" + std::to_string(100 + i) + R"(, "definition": 9})";
+    CHECK(hotel::persist::user_from_json(many + "]}", v));
+    CHECK(v.inventory.items.size() == core::MAX_INVENTORY_ITEMS && v.inventory.items.items()[0].id == 6 &&
+          v.inventory.items.items()[0].definition_id == 3 && v.inventory.items.items()[0].extradata == "0");
     hotel::Room r;
     r.name = "quote \" and \\ backslash";
     r.state = hotel::RoomState::Password;
