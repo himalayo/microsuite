@@ -131,7 +131,7 @@ std::vector<Sent> inventory_sent_to(int conn) {
     for (const fake::Sent& s : fake::sent) {
         if (s.conn != conn || header_of(s) != out::INVENTORY_ITEMS) continue;
         BodyReader r{s.bytes};
-        Sent x{r.i32(), r.i32()};
+        Sent x{r.i32(), r.i32(), {}};
         const int32_t n = r.i32();
         for (int32_t i = 0; i < n && r.ok; i++) x.items.push_back(read_item(r));
         CHECK(r.at_end());

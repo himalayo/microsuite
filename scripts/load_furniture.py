@@ -21,8 +21,6 @@ FIELDS = ("sprite_id", "public_name", "item_name", "type", "width", "length", "s
 INTS = {"sprite_id": 31, "width": 15, "length": 15, "interaction_modes_count": 15, "effect_id_male": 15, "effect_id_female": 15}
 FLAGS = [f for f in FIELDS if f.startswith("allow_")]
 
-CREATE = re.compile(r"CREATE TABLE `%s`\s*\((.*?)\n\)" % TABLE, re.S)
-INSERT = re.compile(r"^INSERT INTO `%s`\s*(?:\(([^)]*)\)\s*)?VALUES\s*(.*?);\s*$" % TABLE, re.S | re.M)
 VALUE = re.compile(r"\s*(?:'((?:[^'\\]|\\.)*)'|(NULL)|([-+0-9.eE]+))\s*")
 DECIMAL = re.compile(r"-?\d+")
 NUMBER = re.compile(r"[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?")
@@ -57,17 +55,19 @@ def rows_of(values):
     return out
 
 
-def read_dump(path):
-    """[{column: value}] for every row of items_base in the dump, by the CREATE TABLE's column order or the INSERT's own."""
-    with open(path, encoding="utf-8", errors="replace") as f:
-        text = f.read()
-    create = CREATE.search(text)
+def read_dump(path, table=TABLE, text=None):
+    """[{column: value}] for every row of the table in the dump, by the CREATE TABLE's column order or the INSERT's own. text: the
+    dump, already read."""
+    if text is None:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    create = re.search(r"CREATE TABLE `%s`\s*\((.*?)\n\)" % table, text, re.S)
     table_columns = re.findall(r"^\s*`([^`]+)`", create[1], re.M) if create else None
     rows = []
-    for columns, values in INSERT.findall(text):
+    for columns, values in re.findall(r"^INSERT INTO `%s`\s*(?:\(([^)]*)\)\s*)?VALUES\s*(.*?);\s*$" % table, text, re.S | re.M):
         names = re.findall(r"`([^`]+)`", columns) if columns else table_columns
         if not names:
-            sys.exit(f"no CREATE TABLE `{TABLE}` to name the columns by")
+            sys.exit(f"no CREATE TABLE `{table}` to name the columns by")
         for row in rows_of(values):
             if len(row) != len(names):
                 sys.exit(f"a row of {len(row)} values for {len(names)} columns")

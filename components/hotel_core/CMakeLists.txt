@@ -4,6 +4,7 @@ set(HOTEL_CORE_SOURCES
     app.cpp api/http.cpp api/json_ws.cpp
     core/accounts.cpp core/clients.cpp core/crypto.cpp core/hasher.cpp core/packets.cpp core/redis.cpp core/sessions.cpp
     hotel/handlers.cpp hotel/hotel.cpp
+    hotel/catalog/catalog.cpp hotel/catalog/pages.cpp hotel/catalog/purchase.cpp
     hotel/inventory/badges.cpp hotel/inventory/effects.cpp hotel/inventory/furniture.cpp hotel/inventory/items.cpp
     hotel/items/definitions.cpp
     hotel/messenger/friend_graph.cpp hotel/messenger/friends.cpp

@@ -105,6 +105,23 @@ hotel = {
         pkt("ROOM_ENTER", i32(1) + s("")), DOWN, pkt("ROOM_ENTER", i32(2) + s("")), DOWN, DOWN,
         pkt("CREATE_ROOM", s("Late") + s("") + s("model_big") + i32(1, 25, 0)), pkt("HOTEL_VIEW"), GOOD,
     ]),
+    # The shop (fake_redis.hpp's shop_reply): the index, pages, and buying what can be bought and what cannot, a second apart.
+    "shop": b"".join([
+        ANSWER_ALL, pkt("REQUEST_CATALOG_MODE", s("NORMAL")), GOOD, pkt("REQUEST_CATALOG_PAGE", i32(3, -1) + s("NORMAL")), GOOD,
+        GOOD, pkt("REQUEST_CATALOG_PAGE", i32(1, -1) + s("NORMAL")), GOOD, pkt("REQUEST_CATALOG_PAGE", i32(4, -1) + s("NORMAL")),
+        GOOD, pkt("REQUEST_GIFT_CONFIGURATION"), GOOD, pkt("REQUEST_DISCOUNT"),
+        pkt("CATALOG_BUY_ITEM", i32(3, 10) + s("") + i32(1)), GOOD, HOUSEKEEPING * 2,
+        pkt("CATALOG_BUY_ITEM", i32(3, 11) + s("") + i32(1)), GOOD, GOOD, HOUSEKEEPING * 2,
+        pkt("CATALOG_BUY_ITEM", i32(3, 10) + s("") + i32(6)), GOOD, HOUSEKEEPING * 2,
+        pkt("CATALOG_BUY_ITEM", i32(3, 12) + s("") + i32(1)), GOOD, HOUSEKEEPING * 2,
+        pkt("CATALOG_BUY_ITEM", i32(-1, 13) + s("") + i32(1)), GOOD, HOUSEKEEPING * 2,
+        pkt("CATALOG_BUY_ITEM", i32(3, 14) + s("") + i32(1)), GOOD, HOUSEKEEPING * 2,
+        pkt("CATALOG_BUY_ITEM", i32(3, 14) + s("") + i32(1)), GOOD, HOUSEKEEPING * 2,
+        pkt("CATALOG_BUY_ITEM", i32(3, 15) + s("") + i32(1)), GOOD, HOUSEKEEPING * 2,
+        pkt("CATALOG_BUY_ITEM", i32(4, 10) + s("") + i32(1)), GOOD,
+        pkt("CATALOG_BUY_ITEM", i32(3, 11) + s("") + i32(1), bob=True), pkt("CATALOG_BUY_ITEM", i32(3, 10) + s("") + i32(1), bob=True),
+        GOOD, DOWN, pkt("REQUEST_INVENTORY_ITEMS"), GOOD,
+    ]),
     "user": b"".join([
         pkt("USER_DATA_REQUEST"), pkt("REQUEST_CREDITS"), pkt("REQUEST_ACHIEVEMENTS"), pkt("REQUEST_USER_CLUB", s("habbo_club")),
         HOUSEKEEPING, b"\x05\x06" + i32(2) + b"\x00\x00", b"\x05\x00",
@@ -208,7 +225,42 @@ items_seeds = {
     ]),
 }
 
-for target, seeds in (("hotel_fuzz", hotel), ("api_fuzz", api), ("persist_fuzz", persist), ("items_fuzz", items_seeds)):
+# ---- catalog_fuzz: [0] an index, [1] an offer line, [2] a page, [3] a price; a line is [uint8 n][n bytes], 0xFF for a tab ----
+def line(text):
+    b = text.replace("\t", "\xff").encode("latin-1")
+    assert len(b) < 256
+    return bytes([len(b)]) + b
+
+
+def lines(*ls):  # one chunk
+    return bytes([len(ls)]) + b"".join(line(x) for x in ls)
+
+
+OFFER = "10\t3\tchair\t2\t0\t0\t1\t0\t0\t1\t1\t-1\t\t2\t1\ts\t10\tchair_norja\tdefault\t0\t0"
+LTD = "11\t3\twallpaper_single_7\t5\t0\t0\t1\t3\t0\t0\t1\t-1\t\t2\t1\tI\t10\twallpaper\tdefault\t0\t0"
+catalog_seeds = {
+    # An index as load_catalog.py writes one, for a member and for staff with club.
+    "index": b"".join([
+        b"\x00\x01\x00\x02",
+        lines("0\t1\t1\t1\t1\t0\t1\tfront_page\tFront\t", "0\t2\t1\t1\t1\t0\t2\tfurni\tFurni\t", "1\t3\t1\t1\t1\t0\t3\tc\tC\t9,8"),
+        lines("1\t4\t1\t1\t7\t1\t4\tstaff\tStaff\t", "2\t5\t1\t1\t1\t0\t5\tunder\tUnder\t", "0\t6\t0\t1\t1\t0\t6\th\tH\t"),
+        b"\x00\x07\x01\x01", lines("0\t1\t1\t1\t1\t0\t1\tfront_page\tFront\t", "3\t9\t1\t1\t1\t0\t1\tdeep\tDeep\t"),
+    ]),
+    # Offers: furniture, a limited wallpaper with more sold than made, a purchase entry.
+    "offers": b"".join([b"\x01" + line(OFFER) + i32(0), b"\x01" + line(LTD) + i32(5), b"\x01" + line("7\tdefault_3x3\t" + OFFER) + i32(0)]),
+    # Pages: the front page ("@" picks frontpage) with featured slots, a page of offers, and one whose rank does not parse.
+    "pages": b"".join([
+        b"\x02\x02\x00" + line("@") + b"\x05" + line("head") + b"\x01" + lines(OFFER, LTD)
+        + line("1\tPets\tp.png\t0\tpets\t-1#2\tPage\tq.png\t1\t3\t5") + i32(10),
+        b"\x02\x01\x08" + line("a||b") + b"\x02" + lines(OFFER) + lines(LTD) + line("") + i32(-1),
+        b"\x02\x01\x01" + line("x") + b"\x00" + line("") + i32(0),
+    ]),
+    "prices": b"".join([b"\x03" + i32(3, 6) + b"\x01", b"\x03" + i32(3, 100) + b"\x01", b"\x03" + i32(2147483647, 2147483647) + b"\x01",
+                        b"\x03" + i32(-5, 7) + b"\x00"]),
+}
+
+for target, seeds in (("hotel_fuzz", hotel), ("api_fuzz", api), ("persist_fuzz", persist), ("items_fuzz", items_seeds),
+                      ("catalog_fuzz", catalog_seeds)):
     d = OUT / target
     d.mkdir(parents=True, exist_ok=True)
     for name, data in seeds.items():

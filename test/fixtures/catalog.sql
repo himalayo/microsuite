@@ -1,4 +1,4 @@
--- achievements, catalog_clothing, items_base, navigator_flatcats, room_models from base_database.sql, by test/fixtures/make_catalog.py
+-- achievements, catalog_clothing, items_base, navigator_flatcats, room_models, catalog_items, catalog_featured_pages, gift_wrappers, catalog_pages from base_database.sql, by test/fixtures/make_catalog.py
 
 -- achievements: 1319 statements
 INSERT INTO `achievements` VALUES (981, 'AdvancedHorticulturist', 'games', 1, 10, 0, 10, 1, '1');
@@ -2038,3 +2038,165 @@ INSERT INTO `room_models` VALUES ('model_7', 0, 17, 2, 'xxxxxxxxxxxxxxxxxxxxxxxx
 INSERT INTO `room_models` VALUES ('model_8', 0, 15, 2, 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\nx5555555555555555555555555xxxxxxxxx\r\nx5555555555555555555555555xxxxxxxxx\r\nx5555555555555555555555555xxxxxxxxx\r\nx5555555555555555555555555xxxxxxxxx\r\nx5555555555555555555555555xxxxxxxxx\r\nx5555555555555555555555555xxxxxxxxx\r\nx5555555555xxxxxxxxxxxxxxxxxxxxxxxx\r\nx55555555554321000000000000000000xx\r\nx55555555554321000000000000000000xx\r\nx5555555555xxxxx00000000000000000xx\r\nx555555x44x0000000000000000000000xx\r\nx555555x33x0000000000000000000000xx\r\nx555555x22x0000000000000000000000xx\r\nx555555x11x0000000000000000000000xx\r\n5555555x00x0000000000000000000000xx\r\nx555555x0000000000000000000000000xx\r\nx555555x0000000000000000000000000xx\r\nx555555x0000000000000000000000000xx\r\nx555555x0000000000000000000000000xx\r\nx555555x0000000000000000000000000xx\r\nx555555x0000000000000000000000000xx\r\nx555555x0000000000000000000000000xx\r\nx555555x0000000000000000000000000xx\r\nx555555x0000000000000000000000000xx\r\nx555555x0000000000000000000000000xx\r\nxxxxxxxx0000000000000000000000000xx\r\nxxxxxxxx0000000000000000000000000xx\r\nxxxxxxxx0000000000000000000000000xx\r\nxxxxxxxx0000000000000000000000000xx\r\nxxxxxxxx0000000000000000000000000xx\r\nxxxxxxxx0000000000000000000000000xx\r\nxxxxxxxx0000000000000000000000000xx\r\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', '', '0');
 INSERT INTO `room_models` VALUES ('model_9', 0, 17, 2, 'xxxxxxxxxxxxxxxxxxxxxxxx\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\n00000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nx0000000000000000000000x\r\nxxxxxxxxxxxxxxxxxxxxxxxx', '', '0');
 INSERT INTO `room_models` VALUES ('infobus_bus', 16, 11, 2, 'xxxxxxxxxxxxxxxxxxx\r\nxxxxxxxxxxxxx0xxxxx\r\nxxxxxxxxxxxxxxxxxxx\r\nxx00000000000000000\r\nxx00000000000000000\r\nxx00000000000000000\r\nxx00000000000000000\r\nxx00000000000000000\r\nxx00000000000000000\r\nxx00000000000000000\r\nxx00000000000000000\r\nxxxxxxxxxxxxxxxx0xx', ' ', '0');
+
+-- catalog_items: CREATE TABLE and 27 of its rows
+CREATE TABLE `catalog_items`  (
+  `id` int(0) NOT NULL AUTO_INCREMENT,
+  `item_ids` varchar(666) CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL,
+  `page_id` int(0) NOT NULL,
+  `catalog_name` varchar(100) CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL,
+  `cost_credits` int(0) NOT NULL DEFAULT 3,
+  `cost_points` int(0) NOT NULL DEFAULT 0,
+  `points_type` int(0) NOT NULL DEFAULT 0 COMMENT '0 for duckets; 5 for diamonds; and any seasonal/GOTW currencies you have in your emu_settings table.',
+  `amount` int(0) NOT NULL DEFAULT 1,
+  `limited_stack` int(0) NOT NULL DEFAULT 0 COMMENT 'Change this number to make the item limited.',
+  `limited_sells` int(0) NOT NULL DEFAULT 0 COMMENT 'This automatically logs from the emu; do not change it.',
+  `order_number` int(0) NOT NULL DEFAULT 1,
+  `offer_id` int(0) NOT NULL DEFAULT -1,
+  `song_id` int(0) UNSIGNED NOT NULL DEFAULT 0,
+  `extradata` varchar(500) CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL DEFAULT '',
+  `have_offer` enum('0','1') CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL DEFAULT '1',
+  `club_only` enum('0','1') CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL DEFAULT '0',
+  PRIMARY KEY (`id`) USING BTREE,
+  INDEX `page_id`(`page_id`) USING BTREE,
+  INDEX `catalog_name`(`catalog_name`) USING BTREE,
+  INDEX `costs`(`cost_credits`, `cost_points`, `points_type`) USING BTREE,
+  INDEX `id`(`id`) USING BTREE
+) ENGINE = InnoDB AUTO_INCREMENT = 20501 CHARACTER SET = latin1 COLLATE = latin1_swedish_ci ROW_FORMAT = Dynamic;
+INSERT INTO `catalog_items` VALUES (1, '1', 197, 'post.it', 4, 0, 0, 1, 0, 0, 99, -1, 0, '', '1', '0');
+INSERT INTO `catalog_items` VALUES (4, '4', 9, 'bot_generic', 25, 0, 0, 1, 0, 0, 1, -1, 0, 'name:Robbie;motto:Generic;figure:hr-3020-31.sh-3089-82.lg-3057-1330.ch-225-1408.ca-3084-82-82.wa-2003-63.hd-3091-1383;gender:m', '0', '0');
+INSERT INTO `catalog_items` VALUES (7, '7', 429, 'avatar_effect158', 4, 0, 0, 1, 0, 0, 99, -1, 0, '158', '1', '0');
+INSERT INTO `catalog_items` VALUES (13, '20', 27, 'A1 PYN', 5, 0, 0, 1, 0, 0, 11, -1, 0, '', '1', '0');
+INSERT INTO `catalog_items` VALUES (22, '30', 27, 'A1 TUN', 2, 0, 0, 1, 0, 0, 1, -1, 0, '', '1', '0');
+INSERT INTO `catalog_items` VALUES (32, '41', 17, 'A2 S2P', 4, 0, 0, 1, 0, 0, 99, -1, 0, '', '1', '0');
+INSERT INTO `catalog_items` VALUES (50, '59', 559, 'A1 BM1', 4, 0, 0, 1, 0, 0, 14, -1, 0, '', '1', '0');
+INSERT INTO `catalog_items` VALUES (117, '127', 17, 'A2 BAP', 4, 0, 0, 1, 0, 0, 99, -1, 0, '', '1', '0');
+INSERT INTO `catalog_items` VALUES (119, '129', 22, 'A2 PUL', 4, 0, 0, 1, 0, 0, 11, -1, 0, '', '1', '0');
+INSERT INTO `catalog_items` VALUES (188, '202', 224, 'DEV door', 1, 225, 0, 1, 0, 0, 3, -1, 0, '', '1', '0');
+INSERT INTO `catalog_items` VALUES (222, '244', 17, 'a2 polyovi', 3, 0, 0, 1, 0, 0, 99, -1, 0, '', '1', '0');
+INSERT INTO `catalog_items` VALUES (280, '1001', 429, 'Chess', 4, 0, 0, 1, 0, 0, 5, -1, 0, '', '0', '0');
+INSERT INTO `catalog_items` VALUES (422, '1627', 328, 'a2 rare_dragonlamp', 0, 3600, 5, 1, 0, 0, 1, -1, 0, '', '1', '0');
+INSERT INTO `catalog_items` VALUES (874, '2171', 187, 'sound_machine_1', 4, 0, 0, 1, 0, 0, -1, -1, 0, '', '1', '0');
+INSERT INTO `catalog_items` VALUES (1443, '3023', 197, 'kinkysofa', 4, 0, 0, 1, 0, 0, 99, -1, 0, '', '1', '0');
+INSERT INTO `catalog_items` VALUES (1916, '3500', 523, 'fball_audbench', 6, 0, 0, 1, 0, 0, 1, -1, 0, '', '1', '0');
+INSERT INTO `catalog_items` VALUES (2633, '4221', 242, 'horse_saddle1', 5, 0, 0, 1, 0, 0, 1, -1, 0, '', '1', '0');
+INSERT INTO `catalog_items` VALUES (3390, '4987', 667, 'easter13_egg_3', 3, 0, 0, 1, 0, 0, 99, -1, 0, '', '1', '0');
+INSERT INTO `catalog_items` VALUES (3905, '5502', 483, 'xmas13_candycane2', 4, 0, 0, 1, 0, 0, 14, -1, 0, '', '1', '0');
+INSERT INTO `catalog_items` VALUES (8148, '9745', 712, 'hween_dragengage', 4, 0, 0, 1, 0, 0, 99, -1, 0, '', '1', '0');
+INSERT INTO `catalog_items` VALUES (9627, '20060', 683, 'DEAL_HC_1', 3, 0, 0, 1, 0, 0, 99, -1, 0, '', '1', '0');
+INSERT INTO `catalog_items` VALUES (10079, '45470', 491, 'diamond_painting2', 3, 0, 0, 1, 0, 0, 99, -1, 0, '', '1', '0');
+INSERT INTO `catalog_items` VALUES (10080, '45470', 491, 'diamond_painting2', 4, 0, 0, 1, 0, 0, 2, -1, 0, '', '1', '0');
+INSERT INTO `catalog_items` VALUES (10533, '244', 615, 'divider_poly3', 2, 150, 0, 1, 0, 0, 99, -1, 0, '', '1', '0');
+INSERT INTO `catalog_items` VALUES (10567, '202', 605, 'DEV door', 1, 225, 0, 1, 0, 0, 99, -1, 0, '', '1', '0');
+INSERT INTO `catalog_items` VALUES (10612, '3500', 413, 'fball_audbench', 6, 0, 0, 1, 0, 0, 99, -1, 0, '', '1', '0');
+INSERT INTO `catalog_items` VALUES (11066, '8', 26, 'room_ad_plus_badge', 0, 100, 0, 1, 0, 0, 1, -1, 0, '', '1', '0');
+
+-- catalog_featured_pages: CREATE TABLE and 4 of its rows
+CREATE TABLE `catalog_featured_pages`  (
+  `slot_id` int(0) NOT NULL,
+  `image` varchar(70) CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci NOT NULL DEFAULT '',
+  `caption` varchar(130) CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci NOT NULL DEFAULT '',
+  `type` enum('page_name','page_id','product_name') CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci NOT NULL DEFAULT 'page_name',
+  `expire_timestamp` int(0) NOT NULL DEFAULT -1,
+  `page_name` varchar(30) CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci NOT NULL DEFAULT '',
+  `page_id` int(0) NOT NULL DEFAULT 0,
+  `product_name` varchar(40) CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci NOT NULL DEFAULT '',
+  PRIMARY KEY (`slot_id`) USING BTREE
+) ENGINE = MyISAM AUTO_INCREMENT = 1 CHARACTER SET = utf8mb3 COLLATE = utf8mb3_general_ci ROW_FORMAT = Dynamic;
+INSERT INTO `catalog_featured_pages` VALUES (1, 'catalogue/feature_cata/feature_cata_hort_pets.png', 'The Habbo Pet Shop', 'page_name', -1, 'pet_animals', 277, '');
+INSERT INTO `catalog_featured_pages` VALUES (4, 'catalogue/feature_cata/feature_cata_vert_habbo20_roselinedball.png', 'Trimmed Rose Gold Balloon', 'page_name', -1, 'trimmed_rosegold20', 757, '');
+INSERT INTO `catalog_featured_pages` VALUES (3, 'catalogue/feature_cata/feature_cata_hort_habbo20_bun2.png', 'Chill Modern Bundle', 'page_name', -1, 'chill_modern_20', 1001, '');
+INSERT INTO `catalog_featured_pages` VALUES (2, 'catalogue/feature_cata/feature_cata_hort_clothes.png', 'Clothes Shop', 'page_name', -1, 'top_picks', 588, '');
+
+-- gift_wrappers: CREATE TABLE and 17 of its rows
+CREATE TABLE `gift_wrappers`  (
+  `id` int(0) NOT NULL AUTO_INCREMENT,
+  `sprite_id` int(0) NOT NULL,
+  `item_id` int(0) NOT NULL,
+  `type` enum('gift','wrapper') CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL DEFAULT 'wrapper',
+  PRIMARY KEY (`id`) USING BTREE
+) ENGINE = MyISAM AUTO_INCREMENT = 18 CHARACTER SET = latin1 COLLATE = latin1_swedish_ci ROW_FORMAT = Fixed;
+INSERT INTO `gift_wrappers` VALUES (1, 187, 187, 'gift');
+INSERT INTO `gift_wrappers` VALUES (2, 188, 188, 'gift');
+INSERT INTO `gift_wrappers` VALUES (3, 189, 189, 'gift');
+INSERT INTO `gift_wrappers` VALUES (4, 190, 190, 'gift');
+INSERT INTO `gift_wrappers` VALUES (5, 191, 191, 'gift');
+INSERT INTO `gift_wrappers` VALUES (6, 192, 192, 'gift');
+INSERT INTO `gift_wrappers` VALUES (7, 193, 193, 'gift');
+INSERT INTO `gift_wrappers` VALUES (8, 3372, 3372, 'wrapper');
+INSERT INTO `gift_wrappers` VALUES (9, 3373, 3373, 'wrapper');
+INSERT INTO `gift_wrappers` VALUES (10, 3374, 3374, 'wrapper');
+INSERT INTO `gift_wrappers` VALUES (11, 3375, 3375, 'wrapper');
+INSERT INTO `gift_wrappers` VALUES (12, 3376, 3376, 'wrapper');
+INSERT INTO `gift_wrappers` VALUES (13, 3377, 3377, 'wrapper');
+INSERT INTO `gift_wrappers` VALUES (14, 3378, 3378, 'wrapper');
+INSERT INTO `gift_wrappers` VALUES (15, 3379, 3379, 'wrapper');
+INSERT INTO `gift_wrappers` VALUES (16, 3380, 3380, 'wrapper');
+INSERT INTO `gift_wrappers` VALUES (17, 3381, 3381, 'wrapper');
+
+-- catalog_pages: CREATE TABLE and 39 of its rows
+CREATE TABLE `catalog_pages`  (
+  `id` int(0) NOT NULL AUTO_INCREMENT,
+  `parent_id` int(0) NOT NULL DEFAULT -1,
+  `caption_save` varchar(25) CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL DEFAULT '',
+  `caption` varchar(128) CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL,
+  `page_layout` enum('default_3x3','club_buy','club_gift','frontpage','spaces','recycler','recycler_info','recycler_prizes','trophies','plasto','marketplace','marketplace_own_items','spaces_new','soundmachine','guilds','guild_furni','info_duckets','info_rentables','info_pets','roomads','single_bundle','sold_ltd_items','badge_display','bots','pets','pets2','pets3','productpage1','room_bundle','recent_purchases','default_3x3_color_grouping','guild_forum','vip_buy','info_loyalty','loyalty_vip_buy','collectibles','petcustomization','frontpage_featured') CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL DEFAULT 'default_3x3',
+  `icon_color` int(0) NOT NULL DEFAULT 1,
+  `icon_image` int(0) NOT NULL DEFAULT 1,
+  `min_rank` int(0) NOT NULL DEFAULT 1,
+  `order_num` int(0) NOT NULL DEFAULT 1,
+  `visible` enum('0','1') CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL DEFAULT '1',
+  `enabled` enum('0','1') CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL DEFAULT '1',
+  `club_only` enum('0','1') CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL DEFAULT '0',
+  `vip_only` enum('1','0') CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL DEFAULT '0',
+  `page_headline` varchar(1024) CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL DEFAULT '',
+  `page_teaser` varchar(64) CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL DEFAULT '',
+  `page_special` varchar(2048) CHARACTER SET latin1 COLLATE latin1_swedish_ci NULL DEFAULT '' COMMENT 'Gold Bubble: catalog_special_txtbg1 // Speech Bubble: catalog_special_txtbg2 // Place normal text in page_text_teaser',
+  `page_text1` text CHARACTER SET latin1 COLLATE latin1_swedish_ci NULL,
+  `page_text2` text CHARACTER SET latin1 COLLATE latin1_swedish_ci NULL,
+  `page_text_details` text CHARACTER SET latin1 COLLATE latin1_swedish_ci NULL,
+  `page_text_teaser` text CHARACTER SET latin1 COLLATE latin1_swedish_ci NULL,
+  `room_id` int(0) NULL DEFAULT 0,
+  `includes` varchar(128) CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL DEFAULT '' COMMENT 'Example usage: 1;2;3\r\n This will include page 1, 2 and 3 in the current page.\r\n Note that permissions are only used for the current entry.',
+  PRIMARY KEY (`id`) USING BTREE,
+  INDEX `id`(`id`) USING BTREE
+) ENGINE = MyISAM AUTO_INCREMENT = 1111 CHARACTER SET = latin1 COLLATE = latin1_swedish_ci ROW_FORMAT = Dynamic;
+INSERT INTO `catalog_pages` VALUES (1, -1, 'front_page', 'Front Page', 'frontpage', 1, 213, 1, 1, '1', '1', '0', '0', 'catalog_frontpage_headline_shop_EN', '', '', '', 'Redeem a voucher code here:', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (373, 372, 'christmas', 'Christmas', 'default_3x3', 1, 168, 1, 1, '1', '0', '0', '0', 'catalog_header_xmas2013', 'catalog_xmas_teaser', '', '', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (9, 2, 'bots', 'Bots', 'bots', 1, 65, 1, 13, '1', '1', '0', '0', 'catalog_bots_headline1_en', 'catalog_bots_headline1_en', '', 'They walk, they talk, and they make the perfect addition to any room!', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (2, -1, 'furni', 'Furni', 'default_3x3', 1, 263, 1, 2, '1', '1', '0', '0', 'catalog_header_roombuilder', 'cr_infopic3', '', '', 'Furni Shop', NULL, '', 0, '');
+INSERT INTO `catalog_pages` VALUES (372, 5, 'seasonal_furni_lines', 'Seasonal Furni Lines', 'default_3x3', 1, 195, 1, 4, '1', '0', '0', '0', '', '', '', '', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (17, 568, 'mode', 'Mode', 'default_3x3', 1, 39, 1, 7, '1', '1', '0', '0', 'catalog_mode_headline1', 'catalog_mode_teaser1', '', 'Steely functionality combined with a sleek designer upholstery. The Habbo who chooses this furniture is a cool urban cat - streetwise, sassy and so slightly untouchable.', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (559, 603, 'carpets', 'Carpets', 'default_3x3', 1, 116, 1, 4, '1', '1', '0', '0', 'catalog_rugs_headline1', 'catalog_rugs_teaser1', '', 'Rugs for all occasions, all non-slip and washable.', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (22, 209, 'accessories', 'Accessories', 'default_3x3', 1, 11, 1, 2, '1', '1', '0', '0', 'catalog_extra_headline1', 'catalog_extra_teaser1', '', 'However you place your essential Furniture, it\'s the finishing touches that count!', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (26, 2, 'room_event', 'Room Event', 'roomads', 1, 55, 1, 3, '1', '1', '0', '0', 'events_header', '', '', '', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (27, 568, 'iced', 'Iced', 'default_3x3', 1, 72, 1, 4, '1', '1', '0', '0', 'catalog_iced_headline1', 'catalog_iced_teaser1', '', 'It\'s so chic, it says everything and nothing. It\'s a blank canvas, let your imagination run wild!', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (523, 219, 'football', 'Football', 'default_3x3', 1, 56, 1, 6, '1', '1', '0', '0', 'catalog_football_001', 'flags', '', 'Whether you call it soccer, football or futbol... you can enjoy the game right here in Habbo! Get a ball and kick it, bounce it, pass it, control it and steal it!', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (604, 2, 'indoor_furni', 'Indoor Furni', 'default_3x3', 1, 112, 1, 7, '1', '0', '0', '0', '', '', '', '', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (603, 2, 'room_building', 'Room Building', 'default_3x3', 1, 63, 1, 8, '1', '0', '0', '0', '', '', '', '', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (491, 125, 'diamond_paintings', 'Diamond Paintings', 'default_3x3', 1, 92, 6, 5, '1', '1', '0', '0', '', '', '', '', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (483, 373, '2013_santa\'s_workshop', '2013 - Santa\'s Workshop', 'default_3x3', 1, 168, 1, 9, '1', '1', '0', '0', 'catalog_header_xmas2013', 'catalog_teaser_xmas2013', '', 'Santa needs time to come up with all the gift ideas, and his little helpers copy his blueprints. Here you can create his workshop!', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (209, 2, 'furni_by_line', 'Furni By Line', 'pets3', 1, 197, 1, 10, '1', '0', '0', '0', '', 'furni_for_colection', '', '', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (4, -1, 'pets', 'Pets', 'default_3x3', 1, 8, 1, 4, '1', '1', '0', '0', 'catalog_frontpage_headline_shop_EN', '', '', '', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (5, -1, 'building', 'Building', 'default_3x3', 1, 263, 1, 5, '1', '1', '0', '0', 'catalog_header_roombuilder', '', '', '', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (219, 2, 'game_shop', 'Game Shop', 'pets3', 1, 202, 1, 14, '1', '0', '0', '0', 'game_shop_header', 'game_shop_teaser', '', 'Get your gamer gear on!', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (224, 604, 'teleports', 'Teleports', 'default_3x3', 1, 120, 1, 8, '1', '1', '0', '0', 'catalog_doors_headline1', 'catalog_door_a', '', 'Beam yourself from one room to another with our space-age teleports. Buy a pair, put one in each room and you\'ve got your own suite! IMPORTANT: teleports are always sold in pairs except for the Random Banzai Teleport.', '', NULL, 'Click on an item for details.', 0, '');
+INSERT INTO `catalog_pages` VALUES (429, 7, 'testing', 'Testing', 'default_3x3', 1, 10, 7, 12, '1', '1', '0', '0', '', '', '', 'This is the page Habbo uses for all their \"testing\" categorised furni.', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (234, 4, 'pet_equipment', 'Pet Equipment', 'default_3x3', 1, 226, 1, 3, '1', '0', '0', '0', '', '', '', '', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (242, 234, 'saddles', 'Saddles', 'petcustomization', 1, 135, 1, 4, '1', '1', '0', '0', 'catalog_saddles_header2_en', 'sadddles', '', 'To use a saddle, place it in a room where you have at least one Horse. Double click the saddle and select what horse you want to ride After placing the saddle you can ride your Horse by clicking on it and selecting \'Ride\'.', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (413, 219, 'ice_hockey', 'Ice Hockey', 'default_3x3', 1, 88, 1, 8, '1', '1', '0', '0', 'catalog_tag_general_1', 'catalog_teaser_xm10_skate', '', 'WHAT THE PUCK?! How Habbos play ice hocket? you can use your imagination and play and win the World Championship. Go for it!', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (420, 7, 'crackables', 'Crackables', 'pets2', 1, 10, 4, 5, '1', '1', '0', '0', '', '', '', NULL, '<b>Crackables</b>', 'Contains all bonus bags, campaign crackables and all the prizes. Use the items_crackable table to match the crackables to the exact prizes.', 'WARNING: Pages could be slow loading due to number of items. All rewards can be found in the `prizes` column in the `items_crackable` table.', 0, '');
+INSERT INTO `catalog_pages` VALUES (7, -1, 'staff', 'Staff', 'default_3x3', 1, 65, 4, 7, '1', '1', '0', '0', '', '', '', '', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (327, 557, 'v7_rares', 'V7 Rares', 'default_3x3', 1, 42, 6, 4, '1', '0', '0', '0', '', '', '', '', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (328, 327, 'dragon_lamps', 'Dragon Lamps', 'default_3x3', 1, 42, 1, 4, '1', '1', '0', '0', 'rares', 'Dragons', '', '', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (557, 7, 'rare_groups', 'Rare Groups', 'default_3x3', 1, 10, 4, 2, '1', '0', '0', '0', '', ' ', '', '', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (125, 7, 'extras', 'Extras', 'pets2', 1, 215, 5, 10, '1', '0', '0', '0', '', '', '', '', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (197, 125, 'null', 'Null', 'default_3x3', 1, 42, 7, 10, '1', '1', '0', '0', '', '', '', '', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (568, 5, 'classic_furni_lines', 'Classic Furni Lines', 'pets3', 1, 196, 1, 3, '1', '0', '0', '0', '', '', '', '', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (665, 420, 'seasonal_crackables', 'Seasonal Crackables', 'default_3x3', 1, 90, 4, 2, '1', '0', '0', '0', '', '', '', '', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (667, 665, 'easter_crackables', 'Easter Crackables', 'default_3x3', 1, 42, 1, 1, '1', '1', '0', '0', '', '', '', 'These must be placed in the main catalogue somewhere for your users to be able to get the prizes, and any linked crafting recipes.', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (187, 209, 'trax_machines', 'Trax Machines', 'default_3x3', 1, 4, 1, 75, '1', '1', '0', '0', 'music_header', 'catalog_djshop_teaser1', '', 'Let\'s get loud! Trax is an old, well-known feature of Habbo where you could mix your own tracks and get pumpin\'. It\'s not the same without it, but at least the machines are still available!', ' ', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (605, 604, 'top_picks', 'Top Picks', 'default_3x3', 1, 195, 1, 1, '1', '1', '0', '0', 'catalog_hot_header_en', 'catalog_teaser_new', '', 'Need some inspiration? Look no further.', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (615, 603, 'doors', 'Doors', 'default_3x3', 1, 55, 1, 5, '1', '1', '0', '0', 'catalogue_header_castles', 'Catalogue_Teaser_Castles', '', 'Give your room an entrance and an exit.', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (683, 125, 'other', 'Other', 'default_3x3', 1, 42, 7, 4, '1', '1', '0', '0', '', '', '', '', '', '', '', 0, '');
+INSERT INTO `catalog_pages` VALUES (712, 557, 'roombundle_rare', 'Roombundle Rare', 'default_3x3', 1, 42, 7, 12, '1', '1', '0', '0', '', '', '', 'For some reason, Habbo has some non-LTD versions of some LTDs. Here they are.', NULL, NULL, NULL, 0, '');

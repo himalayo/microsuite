@@ -150,6 +150,14 @@ PKT_REQUEST_INVENTORY_ITEMS = 3150
 PKT_INVENTORY_ITEMS = 994
 PKT_INVENTORY_REFRESH = 3151
 PKT_USER_POINTS = 2275
+PKT_REQUEST_CATALOG_MODE = 1195
+PKT_CATALOG_MODE = 3828
+PKT_CATALOG_PAGES_LIST = 1032
+PKT_REQUEST_CATALOG_PAGE = 412
+PKT_CATALOG_PAGE = 804
+PKT_CATALOG_BUY_ITEM = 3492
+PKT_PURCHASE_OK = 869
+PKT_ALERT_PURCHASE_FAILED = 1404
 PKT_REQUEST_CREDITS = 273
 PKT_REQUEST_FRIENDS_INIT = 2781
 PKT_MESSENGER_INIT = 1605
@@ -663,6 +671,68 @@ def request_inventory(h):
         total, seen = inv[0], seen + 1
         items += inv[2]
     return items
+
+
+def catalog_index(f):
+    """CatalogPagesList as {caption: (parent's caption, page id)}, and the mode it ends with; None when it does not read as Nitro
+    reads it. A disabled page's id is -1."""
+    b = body_with(f, PKT_CATALOG_PAGES_LIST)
+    if not b:
+        return None
+    pages = {}
+
+    def node(parent):
+        visible, icon, page_id, name, caption = b.boolean(), b.i32(), b.i32(), b.text(), b.text()
+        offers = [b.i32() for _ in range(max(b.i32(), 0))]
+        pages[caption] = (parent, page_id)
+        for _ in range(max(b.i32(), 0)):
+            if not b.ok:
+                return
+            node(caption)
+
+    node(None)
+    if not b.ok:
+        return None
+    pages.pop("", None)  # the root
+    has_more, mode = b.boolean(), b.text()
+    return (pages, mode) if b.done() else None
+
+
+def catalog_offer(b):
+    """An offer as Nitro's CatalogPageMessageOfferData reads it: (id, name, credits, points, [(type, sprite, amount)])"""
+    offer_id, name, _, credits, points, _, _ = b.i32(), b.text(), b.boolean(), b.i32(), b.i32(), b.i32(), b.boolean()
+    products = []
+    for _ in range(max(b.i32(), 0)):
+        kind = b.text()
+        if kind == "b":
+            products.append((kind, b.text(), 1))
+            continue
+        sprite, _, amount, limited = b.i32(), b.text(), b.i32(), b.boolean()
+        if limited:
+            b.i32(), b.i32()
+        products.append((kind, sprite, amount))
+    b.i32(), b.boolean(), b.boolean(), b.text()
+    return (offer_id, name, credits, points, products)
+
+
+def catalog_page(f):
+    """CatalogPage as (page id, layout, {offer id: offer}), or None"""
+    b = body_with(f, PKT_CATALOG_PAGE)
+    if not b:
+        return None
+    page_id, mode, layout = b.i32(), b.text(), b.text()
+    for _ in range(max(b.i32(), 0)):
+        b.text()
+    for _ in range(max(b.i32(), 0)):
+        b.text()
+    offers = {}
+    for _ in range(max(b.i32(), 0)):
+        if not b.ok:
+            return None
+        o = catalog_offer(b)
+        offers[o[0]] = o
+    b.i32(), b.boolean()
+    return (page_id, layout, offers) if b.ok else None
 
 
 def effects_list_add(effect, duration):
@@ -1219,6 +1289,45 @@ if len(sys.argv) > 2:  # RCON on the serial port, or over TCP
         r = rcon(s, "giveitem", {"username": USER, **data})
         check(f"rcon giveitem: {message}", r == {"status": 1, "message": message}, r)
     check("  and the client hears of none of them", nothing_arrives(h, 0.5))
+    # The catalog, as scripts/load_catalog.py loads it: catalog_pages 27 is Iced, under Classic Furni Lines (disabled: sent as -1)
+    # under Building, and its offer 22, A1 TUN, is one chair_norja (sprite 30) for 2 credits, in base_database.sql and in the e2e fixture. Members do
+    # not see Staff (7, min_rank 4).
+    h.frame(2, packet(PKT_REQUEST_CATALOG_MODE, pstr("NORMAL")))
+    mode, index = h.raw(), catalog_index(h.raw())
+    check("RequestCatalogMode: CatalogMode 0, then the pages", body_with(mode, PKT_CATALOG_MODE) is not None
+          and mode[1][6:] == struct.pack(">i", 0) and index is not None and index[1] == "NORMAL"
+          and index[0].get("Iced") == ("Classic Furni Lines", 27) and index[0].get("Classic Furni Lines", ("",))[0] == "Building"
+          and "Staff" not in index[0], (mode, index and len(index[0]), index and index[0].get("Iced")))
+    h.frame(2, packet(PKT_REQUEST_CATALOG_PAGE, struct.pack(">ii", 27, -1) + pstr("NORMAL")))
+    page = catalog_page(h.raw())
+    offer = page and page[2].get(22)
+    check("RequestCatalogPage 27: a default_3x3 page with A1 TUN, a chair for 2 credits", page is not None
+          and page[:2] == (27, "default_3x3") and offer == (22, "A1 TUN", 2, 0, [("s", 30, 1)]), (page and page[:2], offer))
+    h.frame(2, packet(PKT_REQUEST_CATALOG_PAGE, struct.pack(">ii", 7, -1) + pstr("NORMAL")))
+    check("  and nothing for Staff, above a member's rank", nothing_arrives(h, 0.5))
+    h.frame(2, packet(PKT_REQUEST_CREDITS))
+    f = h.raw()
+    h.raw()
+    balance = int(float(f[1][8:].decode())) if header_of(f) == PKT_USER_CREDITS else None
+    before = request_inventory(h) or []
+    h.frame(2, packet(PKT_CATALOG_BUY_ITEM, struct.pack(">ii", 27, 22) + pstr("") + struct.pack(">i", 1)))
+    frames = [h.raw() for _ in range(4)]
+    paid = frames[0] if header_of(frames[0]) == PKT_USER_CREDITS else None
+    new = add_habbo_item(frames[1])
+    ok = body_with(frames[2], PKT_PURCHASE_OK)
+    check("CatalogBuyItem: UserCredits 2 less, AddHabboItem, PurchaseOK with the offer, InventoryRefresh",
+          balance is not None and paid is not None and paid[1][8:].decode() == f"{balance - 2}.0" and new and new[0] == 1
+          and len(new[1]) == 1 and ok is not None and catalog_offer(ok)[:3] == (22, "A1 TUN", 2) and ok.done()
+          and header_of(frames[3]) == PKT_INVENTORY_REFRESH, ([header_of(x) for x in frames], balance, paid))
+    after = request_inventory(h) or []
+    chair = next((x for x in after if new and x[0] == new[1][0]), None)
+    check("  and the chair is in the inventory", chair is not None and chair[1:3] == ("S", 30) and len(after) == len(before) + 1,
+          (chair, len(after), len(before)))
+    time.sleep(1.1)  # past the purchase cooldown
+    h.frame(2, packet(PKT_CATALOG_BUY_ITEM, struct.pack(">ii", 27, 99999999) + pstr("") + struct.pack(">i", 1)))
+    f = h.raw()
+    check("CatalogBuyItem of an offer not on that page: AlertPurchaseFailed", body_with(f, PKT_ALERT_PURCHASE_FAILED) is not None
+          and f[1][6:] == struct.pack(">i", 0), f)
     inventory_count = len(request_inventory(h) or [])
     h2, lp = hotel_login(ht)
     effs = effects_list(lp and lp[PKT_USER_EFFECTS_LIST])

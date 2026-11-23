@@ -162,6 +162,13 @@ struct User {
     int32_t chat_counter = 0;
     int32_t muted_count = 0;
     int64_t mute_end_s = 0;
+    // The catalog (hotel/catalog/purchase.hpp): when the last purchase began, for Arcturus's cooldown; and whether one is waiting
+    // on Redis, so a second cannot spend the same credits (its isPurchasingFurniture).
+    int64_t last_purchase_s = 0;
+    bool purchasing = false;
+    // The offers bought in the last day, with when, for the daily limits on limited editions (Arcturus's ltdPurchaseLog, which
+    // counts every purchase): at most PURCHASE_LOG_MAX, the oldest forgotten first.
+    std::vector<std::pair<int32_t, int64_t>> purchase_log;
     // Rooms (hotel/rooms/entry.hpp). room is where the user is, with a unit in room->units; loading_room the room they asked to
     // enter and have not finished entering (Arcturus's loadingRoom), 0 when none.
     Room* room = nullptr;

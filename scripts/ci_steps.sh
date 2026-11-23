@@ -32,7 +32,7 @@ start_redis() {
         if redis-cli -p "$(secret REDIS_PORT)" ping 2>/dev/null | grep -q PONG; then break; fi
         sleep 0.1
     done
-    for loader in achievements clothing furniture navigator room_models; do
+    for loader in achievements catalog clothing furniture navigator room_models; do
         python3 "scripts/load_$loader.py" test/fixtures/catalog.sql
     done
     # What load_furniture.py wrote, as hotel/items/definitions.hpp reads it: a hash per row, and by_name the lower of two ids.
@@ -41,6 +41,13 @@ start_redis() {
     by_name=$(redis-cli -p "$(secret REDIS_PORT)" hget furni:by_name diamond_painting2)
     if [ "$furni" != "$(grep -c "^INSERT INTO \`items_base\`" test/fixtures/catalog.sql)" ] || [ "$by_name" != 45470 ]; then
         echo "load_furniture.py: $furni furni:<id> keys, furni:by_name diamond_painting2 is $by_name"
+        return 1
+    fi
+    # What load_catalog.py wrote, as hotel/catalog/catalog.hpp reads it: offer 22 on page 27, to buy, after the page's rank and layout.
+    local offer
+    offer=$(redis-cli -p "$(secret REDIS_PORT)" hget catalog:offer 27:22 | cut -f1-5 | tr '\t' ' ')
+    if [ "$offer" != "1 default_3x3 22 27 A1 TUN" ]; then
+        echo "load_catalog.py: catalog:offer 27:22 is '$offer'"
         return 1
     fi
     REDIS_ENV=(REDIS_HOST=127.0.0.1 REDIS_PORT="$(secret REDIS_PORT)" REDIS_PASSWORD="$REDISCLI_AUTH" HOTEL_RCON_PORT=$RCON_PORT)

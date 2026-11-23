@@ -47,6 +47,9 @@ struct Rank {
     Access chat_no_limit = Access::No;     // acc_chat_no_limit: talk heard across the whole room
     Access no_mute = Access::No;           // acc_nomute
     Access see_whispers = Access::No;      // acc_see_whispers: others' whispers, as "To name: ..."
+    Access catalog_ids = Access::No;       // acc_catalog_ids: the catalog's page ids after their captions
+    Access infinite_credits = Access::No;  // acc_infinite_credits: buys without paying credits
+    Access infinite_points = Access::No;   // acc_infinite_points: buys without paying activity points
 
     // Worked out from prefix, as Arcturus does, so the two can never disagree.
     constexpr bool has_prefix() const { return !prefix.empty(); }
@@ -62,7 +65,8 @@ inline constexpr Rank RANKS[] = {
     {.id = 6, .level = 6, .name = "Super Mod"},
     {.id = 7, .level = 7, .name = "Administrator", .badge = "ADM", .prefix = "ADM", .prefix_color = "#A1A1A1", .ambassador = Access::Yes,
      .infinite_friends = Access::Yes, .any_room_owner = Access::Yes, .enter_any_room = Access::Yes, .full_rooms = Access::Yes,
-     .chat_no_flood = Access::Yes, .chat_no_limit = Access::Yes, .no_mute = Access::Yes, .see_whispers = Access::Yes},
+     .chat_no_flood = Access::Yes, .chat_no_limit = Access::Yes, .no_mute = Access::Yes, .see_whispers = Access::Yes,
+     .catalog_ids = Access::Yes, .infinite_credits = Access::Yes, .infinite_points = Access::Yes},
 };
 
 inline constexpr const Rank& DEFAULT_RANK = RANKS[0];  // what a new user gets

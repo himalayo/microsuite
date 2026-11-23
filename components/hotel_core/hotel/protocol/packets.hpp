@@ -51,6 +51,12 @@ constexpr uint16_t SIGN = 1975;
 constexpr uint16_t SIT = 2235;      // Nitro's UNIT_POSTURE
 constexpr uint16_t LOOK_AT = 3301;  // Nitro's UNIT_LOOK
 constexpr uint16_t REQUEST_INVENTORY_ITEMS = 3150;  // Nitro's USER_FURNITURE
+constexpr uint16_t REQUEST_CATALOG_MODE = 1195;     // Nitro's GET_CATALOG_INDEX
+constexpr uint16_t REQUEST_CATALOG_INDEX = 2529;    // Arcturus ignores it, as here
+constexpr uint16_t REQUEST_CATALOG_PAGE = 412;
+constexpr uint16_t CATALOG_BUY_ITEM = 3492;         // Nitro's CATALOG_PURCHASE
+constexpr uint16_t REQUEST_DISCOUNT = 223;          // Nitro's GET_BUNDLE_DISCOUNT_RULESET
+constexpr uint16_t REQUEST_GIFT_CONFIGURATION = 418;
 }
 
 // server -> client
@@ -83,6 +89,16 @@ constexpr uint16_t ADD_USER_BADGE = 2493;
 constexpr uint16_t ADD_HABBO_ITEM = 2103;
 constexpr uint16_t INVENTORY_ITEMS = 994;     // Nitro's USER_FURNITURE
 constexpr uint16_t INVENTORY_REFRESH = 3151;  // Nitro's USER_FURNITURE_REFRESH
+constexpr uint16_t CATALOG_MODE = 3828;
+constexpr uint16_t CATALOG_PAGES_LIST = 1032;  // Nitro's CATALOG_PAGE_LIST
+constexpr uint16_t CATALOG_PAGE = 804;
+constexpr uint16_t PURCHASE_OK = 869;
+constexpr uint16_t ALERT_PURCHASE_FAILED = 1404;
+constexpr uint16_t ALERT_PURCHASE_UNAVAILABLE = 3770;
+constexpr uint16_t ALERT_LIMITED_SOLD_OUT = 377;
+constexpr uint16_t DISCOUNT = 2347;  // Nitro's BUNDLE_DISCOUNT_RULESET
+constexpr uint16_t GIFT_CONFIGURATION = 2234;
+constexpr uint16_t GENERIC_ALERT = 3801;
 constexpr uint16_t USER_POINTS = 2275;
 constexpr uint16_t NAVIGATOR_SAVED_SEARCHES = 3984;
 constexpr uint16_t USER_CREDITS = 3475;

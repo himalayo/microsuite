@@ -118,6 +118,66 @@ inline Reply furni_reply(const Command& c) {
     return array(std::move(items));
 }
 
+// ---- the catalog's shop ----
+
+// What scripts/load_catalog.py writes for a small catalog: a front page; Furni, with Chairs (offers of the catalog's furniture: one
+// to buy, a limited edition, a bundle, a teleport, a badge, a bot) under it; a staff page; and Hidden, which is not visible. The
+// answer to a catalog:* command, or nil for anything else. EVAL, which sells a limited edition, sells number 2.
+inline Reply shop_reply(const Command& c) {
+    static const std::map<std::string, std::string> PAGE = {
+        {"layout", "default_3x3"}, {"min_rank", "1"}, {"visible", "1"}, {"enabled", "1"}, {"club_only", "0"}, {"header", "h"},
+        {"teaser", "t"}, {"special", ""}, {"text1", "one"}, {"text2", ""}, {"details", ""}, {"text_teaser", ""}};
+    static const std::string CHAIR = "2\t1\ts\t10\tchair_norja\tdefault\t0\t0";
+    static const std::map<std::string, std::string> OFFERS = {
+        {"1", "10\t3\tchair\t2\t0\t0\t1\t0\t0\t1\t1\t-1\t\t" + CHAIR},
+        {"2", "11\t3\tltd\t5\t0\t0\t1\t3\t0\t0\t1\t-1\t\t" + CHAIR},
+        {"3", "12\t3\tbundle\t4\t1\t5\t1\t0\t0\t0\t0\t-1\t\t" + CHAIR + "\t1\t2\ti\t1\tpost.it\tpostit\t0\t0"},
+        {"4", "13\t3\tdoor\t1\t0\t0\t1\t0\t0\t0\t1\t9\t\t3\t1\ts\t3\tdoor\tteleport\t0\t0"},
+        {"5", "14\t3\tbadge\t0\t0\t0\t1\t0\t0\t0\t0\t-1\t\t7\t1\tb\t0\tFUZ\tdefault\t0\t0"},
+        {"6", "15\t3\tbot_generic\t25\t0\t0\t1\t0\t0\t0\t0\t-1\tfigure:hd-1\t4\t1\tr\t4\tbot_generic\tdefault\t0\t0"},
+    };
+    if (c.size() >= 2 && c[0] == "LRANGE" && c[1] == "catalog:index")
+        return array({bulk("0\t1\t1\t1\t1\t0\t1\tfront_page\tFront Page\t\n0\t2\t1\t1\t1\t0\t2\tfurni\tFurni\t\n"
+                           "1\t3\t1\t1\t1\t0\t3\tchairs\tChairs\t9\n"),
+                      bulk("0\t4\t1\t1\t7\t0\t4\tstaff\tStaff\t\n0\t5\t0\t1\t1\t0\t5\thidden\tHidden\t\n1\t6\t1\t1\t1\t0\t6\tx\tX\t\n")});
+    if (c.size() == 2 && c[0] == "LLEN") return integer(c[1] == "catalog:index" ? 2 : c[1] == "catalog:offers:3" ? 1 : 0);
+    if (c.size() == 2 && c[0] == "HGETALL" && c[1].starts_with("catalog:page:")) {
+        const std::string id = c[1].substr(13);
+        if (id != "1" && id != "3" && id != "4") return array({});
+        std::vector<Reply> items;
+        for (const auto& [k, v] : PAGE) {
+            items.push_back(bulk(k));
+            items.push_back(bulk(k == "layout" && id == "1" ? "frontpage" : k == "min_rank" && id == "4" ? "7" : v));
+        }
+        return array(std::move(items));
+    }
+    if (c.size() >= 2 && c[0] == "LRANGE" && c[1] == "catalog:offers:3") {
+        std::string lines;
+        for (const auto& [_, line] : OFFERS) lines += line + "\n";
+        return array({bulk(lines)});
+    }
+    if (c.size() >= 2 && c[0] == "LRANGE") return array({});
+    if (c.size() == 2 && c[0] == "GET" && c[1] == "catalog:featured") return bulk("1\tPets\tp.png\t0\tpets\t-1\n2\tPage\tq.png\t1\t3\t5\n");
+    if (c.size() >= 2 && c[0] == "HMGET" && c[1] == "catalog:sold") {
+        std::vector<Reply> items;
+        for (size_t i = 2; i < c.size(); i++) items.push_back(bulk("1"));
+        return array(std::move(items));
+    }
+    if (c.size() == 4 && c[0] == "HMGET" && c[1] == "catalog:gifts") return array({bulk("3372,3373"), bulk("187")});
+    if (c.size() == 3 && c[0] == "HGET" && c[1] == "catalog:offer") {
+        // "<page>:<offer>": page 3's offers by their place, "-1:13" the door by its offer id, "4:10" on the staff page.
+        const std::string& f = c[2];
+        for (const auto& [_, line] : OFFERS) {
+            const std::string id = line.substr(0, line.find('\t'));
+            if (f == "3:" + id || (f == "-1:13" && id == "13")) return bulk("1\tdefault_3x3\t" + line);
+            if (f == "4:" + id) return bulk("7\tdefault_3x3\t" + line);
+        }
+        return {};
+    }
+    if (!c.empty() && c[0] == "EVAL") return integer(2);
+    return {};
+}
+
 // Answers the oldest query: [mode], mode % 3 is 0 Redis down, 1 the target's catalog (catalog(command) for each command), 2 a
 // fuzzed_reply per command. done runs on the game thread, as the real client posts it.
 template <class Catalog>

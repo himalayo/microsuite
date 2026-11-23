@@ -5,6 +5,8 @@
 
 #include "core/clock.hpp"
 #include "core/sessions.hpp"
+#include "hotel/catalog/pages.hpp"
+#include "hotel/catalog/purchase.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/inventory/composers.hpp"
 #include "hotel/inventory/furniture.hpp"
@@ -196,6 +198,16 @@ bool handle_packet(Hotel& h, Connection& c, uint16_t header, Reader& r) {
         case packets::in::REQUEST_INVENTORY_ITEMS:
             if (c.authed) send_inventory_items(h, *c.user);  // after a Redis round trip
             return true;
+        case packets::in::REQUEST_CATALOG_MODE:
+            return on_catalog_mode(h, c, r);
+        case packets::in::REQUEST_CATALOG_PAGE:
+            return on_catalog_page(h, c, r);
+        case packets::in::CATALOG_BUY_ITEM:
+            return on_catalog_buy(h, c, r);
+        case packets::in::REQUEST_DISCOUNT:
+            return on_discount(c);
+        case packets::in::REQUEST_GIFT_CONFIGURATION:
+            return on_gift_configuration(h, c);
         default:
             return true;  // unknown packets, and anything sent before login, are ignored
     }

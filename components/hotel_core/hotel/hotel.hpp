@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "core/clients.hpp"
+#include "core/config.hpp"
 #include "core/redis.hpp"
 #include "hotel/events.hpp"
 #include "hotel/items/definitions.hpp"
@@ -29,9 +30,9 @@ namespace hotel {
 class Composer;
 
 constexpr size_t MAX_IN_PACKET = 512;  // clients only send small packets
-// Outgoing packets are allocated at their exact size, so this is only a ceiling. On the ESP32 the real limit is the largest free
-// block of heap (the /ws tick's largest_block), which a packet needs while it waits to be sent.
-constexpr size_t MAX_OUT_PACKET = 32 * 1024;
+// Outgoing packets are allocated at their exact size, so this is only a ceiling (HOTEL_MAX_OUT_PACKET). On the ESP32 the real limit
+// is the largest free block of heap (the /ws tick's largest_block), which a packet needs while it waits to be sent.
+constexpr size_t MAX_OUT_PACKET = core::MAX_OUT_PACKET;
 
 // The whole hotel: everything that lasts between events. Not copyable or movable: users, rooms and connections are pointed at where
 // they are.

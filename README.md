@@ -47,7 +47,7 @@ Text frames of JSON, 512 bytes at most. The first message must authenticate, wit
 ## Binary WebSocket: `ws://BOARD_IP/hotel`
 
 One packet per binary frame, big-endian: `[int32 length of the rest][int16 header][body]`. Packets from the client are at most
-512 bytes; packets to it at most 32 KB, allocated at their exact size. Strings are `[int16 length][UTF-8]`.
+512 bytes; packets to it at most 48 KB on the board and 1 MB on Linux (`HOTEL_MAX_OUT_PACKET`), allocated at their exact size. Strings are `[int16 length][UTF-8]`.
 The first packet must be `SECURE_LOGIN` (2419) with the token from `POST /api/login` as a string, within 5 seconds; the server answers
 `SECURE_LOGIN_OK`. A bad ticket, a malformed packet, or a text frame closes the connection without a message. Unknown packets are ignored.
 
@@ -86,7 +86,8 @@ A user exists once they have logged in on `/hotel`. There is no authentication: 
 ## Redis: data from outside the board
 
 Data the board does not own, so far the clothing definitions (`catalog_clothing`), the furniture definitions (`items_base`), the
-achievements (`achievements`), the room categories and the room models, comes from a Redis on this computer. Scripts load it there
+catalog (`catalog_pages`, `catalog_items` and the rest), the achievements (`achievements`), the room categories and the room models,
+comes from a Redis on this computer. Scripts load it there
 from a MySQL dump; the board only reads it.
 
     python3 scripts/setup_secrets.py --redis 192.168.1.10     # this computer's address on the board's network; port 6380, new password
@@ -94,6 +95,7 @@ from a MySQL dump; the board only reads it.
     python3 scripts/load_clothing.py path/to/base_database.sql
     python3 scripts/load_achievements.py path/to/base_database.sql
     python3 scripts/load_furniture.py path/to/base_database.sql
+    python3 scripts/load_catalog.py path/to/base_database.sql
     scripts/build.sh && scripts/flash.sh /dev/ttyUSB0          # the board needs the new secrets.h
 
 Each script replaces its keys in one transaction, so run it again whenever the database changes; the board needs no
@@ -105,7 +107,22 @@ rebuild for that. `scripts/redis.sh` starts an empty Redis, so load again after 
 | `clothing:by_name` | hash | name to id |
 | `furni:<id>` | hash | an `items_base` row, a field per column but `id`, as the database has it; read as Arcturus reads the row (`hotel/items/definitions.hpp`), and kept only while something holds it. Rows Arcturus could not load are left out |
 | `furni:by_name` | hash | `item_name` to id, the lower id where a name is used twice |
+| `catalog:index` | list | the page tree in the order the client is sent it, one page a tab-separated line, in chunks of at most 8000 bytes |
+| `catalog:page:<id>` | hash | a page's layout, rank, flags, images and texts |
+| `catalog:offers:<id>` | list | a page's offers (with those of the pages it includes), one a line, in Arcturus's order, with the furniture each gives |
+| `catalog:offer` | hash | `<page>:<offer>` to what buying it needs: the page's rank and layout, then the offer; `-1:<offer>` for those with an `offer_id` |
+| `catalog:featured`, `catalog:gifts` | string, hash | the front page's featured slots; the gift wrappers' and boxes' sprite ids |
+| `catalog:sold` | hash | limited editions sold, by offer id: counted by the hotel as it sells them, and kept when the catalog is loaded again |
 | `achievements` | hash | name to `id\|category\|level:progress_needed:reward_amount:reward_type:points,...`, levels in ascending order; sent whole as `InventoryAchievements` at login, and as `AchievementList`, with the user's progress, when the client asks |
+
+The catalog is too big for the board's RAM (Arcturus holds all of it: about 770 pages and 11,000 offers), so `load_catalog.py`
+works it into these shapes ahead of time, as Arcturus works its rows out when it loads them, and the hotel reads only what one
+request needs: the tree for the index, one page's offers to show that page, one offer to buy it. Opening the catalog is one Redis
+round trip, a page one more (two when it has limited editions), a purchase one (two for a limited edition, whose number Redis
+gives). A list is read up to what fits a packet (`HOTEL_MAX_OUT_PACKET`, 48 KB on the board, 1 MB on Linux): the base database's
+page 698 ("All In One (LAGGY)", 1,216 offers once its includes are merged) is shown cut on the board, and logged. Not sold yet,
+as the hotel has nothing to give for them: club and VIP, room bundles, bots, pets, music discs and group furniture (a
+SERVER_ERROR, logged), and gifts.
 
 The board talks to Redis from its own thread (`core/redis` in hotel_core), so a slow or missing Redis never stalls the server. Login sends
 `UserClothes` after one Redis round trip, unless the user owns no clothing; when Redis cannot be reached it is left out (logged).
@@ -139,6 +156,7 @@ as an ordinary Linux server on uWebSockets. Both serve the same endpoints and pa
 | `hotel/users/` | users and their changes, clothing, club, achievements, call-for-help topics |
 | `hotel/inventory/` | badges, effects, wardrobe, club periods, furniture (`items.*`, and the inventory's packets in `furniture.*`) |
 | `hotel/items/` | furniture definitions, from Redis (`definitions.*`) |
+| `hotel/catalog/` | the catalog, from Redis: reading what `load_catalog.py` writes and the layouts' and offers' serialization (`catalog.*`), the index and pages (`pages.*`), buying (`purchase.*`) |
 | `hotel/messenger/` | the friend graph and the friend list's packets |
 | `hotel/navigator/` | the navigator: its per-user state, searches, creating and deleting rooms |
 | `hotel/rooms/` | the room store, models, entering and leaving, pathfinding and walking, the 500 ms room tick (`cycle.*`), chat, expressions |
@@ -181,8 +199,8 @@ Needs Docker (image `espressif/idf:v5.5.1`) and `pip install esptool`.
 The fuzz targets in `test/fuzz/` feed hotel_core what strangers and a damaged Redis could: `/hotel` packets from two logged-in users
 in a room, with room ticks between them, and a fake Redis that answers each query when the input says, down, with the catalog or
 with fuzzed replies (`hotel_fuzz`); REST requests and `/ws` messages (`api_fuzz`); saved users, rooms and
-whole hotels for the loader (`persist_fuzz`); and furniture definitions, fetched while their holders come and go, and made up
-field by field (`items_fuzz`). They run with ASan and UBSan, start from the seeds `test/fuzz/make_seeds.py` writes,
+whole hotels for the loader (`persist_fuzz`); furniture definitions, fetched while their holders come and go, and made up
+field by field (`items_fuzz`); and the catalog's index, offer and page lines as Redis could hold them (`catalog_fuzz`). They run with ASan and UBSan, start from the seeds `test/fuzz/make_seeds.py` writes,
 and keep their corpus in `build-fuzz/`. A crash is saved in `test/fuzz/crashes/TARGET/`; commit it with the fix, and
 `scripts/host_test.sh` replays it, with the seeds, on every run. `FUZZ_JOBS=N` runs N fuzzers per target, each allowed
 `FUZZ_RSS_MB` (1024), and fewer if together they would take more than half the free memory.

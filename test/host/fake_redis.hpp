@@ -30,6 +30,9 @@ struct Query {
 };
 inline std::deque<Query> queries;
 inline std::map<std::string, Hash> hashes;  // key -> its hash
+inline std::map<std::string, std::vector<std::string>> lists;  // key -> its list, for LRANGE
+inline std::map<std::string, std::string> strings;              // key -> its string, for GET
+inline std::function<Reply(const Command&)> other;               // anything else (EVAL, ...), when set
 
 inline Reply bulk(const std::string& s) {
     Reply r;
@@ -55,8 +58,28 @@ inline Reply definition_reply(const Hash& row) {
     return hmget(row, fields);
 }
 
-// What hashes answers to one command: HMGET, HGET and HGETALL; nil for anything else.
+inline Reply integer(int64_t v) {
+    Reply r;
+    r.type = Reply::Type::Integer;
+    r.integer = v;
+    return r;
+}
+
+// What hashes, lists and strings answer to one command: HMGET, HGET, HGETALL, LRANGE (the whole list) and GET; other's answer, or
+// nil, for anything else.
 inline Reply reply_to(const Command& c) {
+    if (c[0] == "LRANGE" && c.size() >= 2) {
+        Reply r;
+        r.type = Reply::Type::Array;
+        if (const auto l = lists.find(c[1]); l != lists.end())
+            for (const std::string& v : l->second) r.items.push_back(bulk(v));
+        return r;
+    }
+    if (c[0] == "GET" && c.size() == 2) {
+        const auto v = strings.find(c[1]);
+        return v == strings.end() ? Reply{} : bulk(v->second);
+    }
+    if (c[0] != "HMGET" && c[0] != "HGET" && c[0] != "HGETALL") return other ? other(c) : Reply{};
     const auto it = c.size() >= 2 ? hashes.find(c[1]) : hashes.end();
     const Hash none;
     const Hash& h = it == hashes.end() ? none : it->second;
