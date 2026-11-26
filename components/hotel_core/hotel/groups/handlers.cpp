@@ -157,7 +157,7 @@ bool on_group_information(Hotel& h, Connection& c, Reader& r) {
 
 bool on_group_members(Hotel& h, Connection& c, Reader& r) {
     const int32_t id = r.i32();
-    const int32_t page = std::max(0, r.i32());
+    const int32_t page = std::max<int32_t>(0, r.i32());
     const std::string_view query = r.str();
     const int32_t level = r.i32();
     if (!r.ok()) return false;

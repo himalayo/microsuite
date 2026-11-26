@@ -28,7 +28,7 @@ bool rolls(const RoomItem& item) { return is(item, dice()) || is(item, WHEEL); }
 // RandomDiceNumber: a state from 1 to the item's states.
 void land(RoomItem& item) {
     item.ticks = 0;
-    item.extradata = std::to_string(random_below(std::max(1, item.definition->state_count())) + 1);
+    item.extradata = std::to_string(random_below(std::max<int32_t>(1, item.definition->state_count())) + 1);
 }
 
 void on_ticked(Hotel& h, const RoomTicked& e) {

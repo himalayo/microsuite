@@ -367,7 +367,7 @@ const RoomItem* top_item_at(const Room& room, int32_t x, int32_t y, const RoomIt
 double stack_height(const Room& room, int32_t x, int32_t y, const RoomItem* exclude) {
     if (x < 0 || y < 0 || !room.model_data) return 0;
     if (const RoomItem* helper = stack_helper_at(room, x, y, exclude)) return helper->z;
-    double height = on_map(room, x, y) ? std::max(0, height_at(*room.model_data, x, y)) : 0;
+    double height = on_map(room, x, y) ? std::max<int32_t>(0, height_at(*room.model_data, x, y)) : 0;
     bool can_stack = true;
     if (const RoomItem* top = top_item_at(room, x, y, exclude)) {
         can_stack = top->definition->allow_stack();

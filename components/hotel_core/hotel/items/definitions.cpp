@@ -30,7 +30,7 @@ consteval size_t field(std::string_view name) {
 
 bool parse_int(std::string_view s, int32_t& out, int32_t lo = std::numeric_limits<int32_t>::min(),
                int32_t hi = std::numeric_limits<int32_t>::max()) {
-    int32_t v;
+    int32_t v = 0;
     const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
     if (ec != std::errc{} || end != s.data() + s.size() || v < lo || v > hi) return false;
     out = v;
@@ -42,7 +42,7 @@ bool parse_short(std::string_view s, int32_t& out) {
 }
 
 bool parse_flag(std::string_view s, bool& out) {
-    int32_t v;
+    int32_t v = 0;
     if (!parse_int(s, v)) return false;
     out = v != 0;
     return true;
@@ -51,7 +51,7 @@ bool parse_flag(std::string_view s, bool& out) {
 // A finite decimal number, all of s, with a sign or not.
 bool parse_double(std::string_view s, double& out) {
     if (s.size() > 1 && s[0] == '+' && s[1] != '-') s.remove_prefix(1);
-    double v;
+    double v = 0;
     const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), v, std::chars_format::general);
     if (ec != std::errc{} || end != s.data() + s.size() || !std::isfinite(v)) return false;
     out = v;

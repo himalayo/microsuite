@@ -3,5 +3,7 @@ CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
 CONFIG_HTTPD_WS_SUPPORT=y
 CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+# Optimized for size (-Os), not ESP-IDF's debug default (-Og): the app partition is 1.5 MB.
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 # Blue LED on GPIO2, as on many ESP32 DevKit clones. Set to -1 for a board without one.
 CONFIG_ACTIVITY_LED_GPIO=2

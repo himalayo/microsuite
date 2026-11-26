@@ -51,7 +51,7 @@ void friend_list_size(Hotel& h, User& user) {
 void club_months(Hotel& h, User& user) {
     const int32_t months = user.inventory.club.months(core::now_us() / core::US_PER_S);
     progress_achievement_named(h, user, CLUB, [months](const Achievement& a, const User& u) -> std::optional<int32_t> {
-        const int32_t n = months - std::max(u.achievement_progress(a.id), 0);
+        const int32_t n = months - std::max<int32_t>(u.achievement_progress(a.id), 0);
         return n > 0 ? std::optional(n) : std::nullopt;
     });
 }

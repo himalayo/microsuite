@@ -33,7 +33,7 @@ inline bool add_clothing(const core::resp::Reply& reply, std::vector<int32_t>& s
     while (!rest.empty()) {
         const size_t comma = rest.find(',');
         const std::string_view part = rest.substr(0, comma);
-        int32_t id;
+        int32_t id = 0;
         const auto [end, ec] = std::from_chars(part.data(), part.data() + part.size(), id);
         if (ec == std::errc{} && end == part.data() + part.size()) set_ids.push_back(id);
         rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);

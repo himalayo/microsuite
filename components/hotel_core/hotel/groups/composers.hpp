@@ -146,7 +146,7 @@ struct BadgePart {
     int32_t part = 0, colour = 0, position = 0;
 };
 inline std::vector<BadgePart> badge_parts(std::string_view badge) {
-    auto number = [](std::string_view s) {
+    auto number = [](std::string_view s) -> int32_t {
         int32_t n = 0;
         for (char c : s) {
             if (c < '0' || c > '9') return 0;
