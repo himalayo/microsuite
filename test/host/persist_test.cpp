@@ -11,6 +11,8 @@
 
 #include "core/accounts.hpp"
 #include "helpers.hpp"
+#include "hotel/forums/forum.hpp"
+#include "hotel/groups/group.hpp"
 #include "hotel/navigator/navigator.hpp"
 #include "hotel/persist/persist.hpp"
 #include "platform/platform.hpp"
@@ -222,6 +224,51 @@ void saves_and_loads() {
     fake::run_posted();
 }
 
+// A group's forum: its threads, their posts (each its own record, loaded after its thread and in order), who looked at it, and the
+// ids after them; gone with the group.
+void forums_saved_and_loaded() {
+    begin();
+    FakeRedis db;
+    auto a = std::make_unique<Saved>(db);
+    hotel::User* ann = a->h.users.add("Ann");
+    hotel::Room* room = a->h.rooms.create(ann->id, "Ann", "Club", "", "model_a", 1, 10, 0);
+    hotel::Group& g = a->h.groups.create();
+    g.owner_id = ann->id;
+    g.room_id = room->id;
+    g.forum = true;
+    a->h.groups.changed(g);
+    const std::string message = "a message long enough to post";
+    hotel::ForumThread* t = a->h.forums.start(g.id, ann->id, "a fine subject", message, 100);
+    for (int i = 0; i < 3; i++) a->h.forums.reply(*t, ann->id, message + std::to_string(i), 200 + i);
+    t->pinned = true;
+    a->h.forums.changed(*t);
+    a->h.forums.viewed(g.id, ann->id, 300);
+    fake::run_posted();
+    CHECK(a->saver.idle() && db.hashes["hotel:forum_threads"].size() == 1 && db.hashes["hotel:forum_posts"].size() == 4);
+    CHECK(db.hashes["hotel:forum_views"].size() == 1);
+
+    Saved b(db);
+    CHECK(b.loaded);
+    const auto threads = b.h.forums.threads_of(g.id);
+    CHECK(threads.size() == 1);
+    if (threads.size() == 1) {
+        const hotel::ForumThread& t2 = *threads[0];
+        CHECK(t2.id == t->id && t2.subject == "a fine subject" && t2.pinned && t2.posts.size() == 4);
+        for (size_t i = 0; i < t2.posts.size() && i < t->posts.size(); i++)
+            CHECK(t2.posts[i].id == t->posts[i].id && t2.posts[i].index == int32_t(i) && t2.posts[i].message == t->posts[i].message);
+    }
+    CHECK(b.h.forums.last_view(g.id, ann->id) == 300);
+    CHECK(b.h.forums.next_thread_id() == t->id + 1 && b.h.forums.next_post_id() == t->posts.back().id + 1);
+    CHECK(b.saver.idle() && b.saver.transactions() == 0);
+
+    // The group gone: its forum with it, in Redis too.
+    b.h.groups.remove(g.id);
+    fake::run_posted();
+    CHECK(b.h.forums.threads_of(g.id).empty() && db.hashes["hotel:forum_threads"].empty() && db.hashes["hotel:forum_posts"].empty());
+    CHECK(db.hashes["hotel:forum_views"].empty());
+    fake::run_posted();
+}
+
 void removed_and_ids_not_reused() {
     begin();
     Saved a(g_db);
@@ -412,7 +459,7 @@ void times_saved_as_unix() {
 }  // namespace
 
 int main() {
-    return run_tests({{"saves_and_loads", saves_and_loads},
+    return run_tests({{"saves_and_loads", saves_and_loads}, {"forums_saved_and_loaded", forums_saved_and_loaded},
                       {"removed_and_ids_not_reused", removed_and_ids_not_reused},
                       {"one_transaction_at_a_time", one_transaction_at_a_time},
                       {"failed_transaction_tried_again", failed_transaction_tried_again},

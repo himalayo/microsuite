@@ -162,6 +162,7 @@ as an ordinary Linux server on uWebSockets. Both serve the same endpoints and pa
 | `hotel/messenger/` | the friend graph and the friend list's packets |
 | `hotel/navigator/` | the navigator: its per-user state, searches, creating and deleting rooms |
 | `hotel/groups/` | groups: the data rooms and users see (`group.hpp`), the store (`groups.*`), who is in one (`membership.*`), its saved record (`record.*`), the badge editor's parts from Redis (`parts.*`), the packets (`handlers.*`), and what groups do about rights, profiles, entering rooms and removed users and rooms (`listeners.cpp`) |
+| `hotel/forums/` | group forums: threads and posts with the views of each forum (`forum.*`, saved, each post its own record), the packets (`handlers.cpp`, `composers.hpp`), their saved records (`record.*`), and a removed group's forum going with it (`listeners.cpp`). Who may read, post and moderate is the group's own setting; reporting a thread or a post is moderation's |
 | `hotel/moderation/` | the mod tool and calls for help: the fixed data (`support.hpp`: presets, issue categories, the sanctions ladder), what is kept of a user (`user.hpp`), tickets (`tickets.*`, saved), room chat logs from `UserChatted` (`chatlog.*`, RAM only), sanctions and bans (`sanctions.cpp`), the mod tool's lookups and actions (`tool.cpp`), working through tickets (`issues.cpp`), reporting (`reports.cpp`), and what moderation does at login, on removals and on housekeeping (`listeners.cpp`) |
 | `hotel/rooms/` | the room store, models, entering and leaving, pathfinding and walking, the 500 ms room tick (`cycle.*`), chat, expressions; `listeners.*` what rooms do about users' logins, clothes, effects and badges |
 | `components/hotel_core/rcon/` | the RCON commands |
@@ -192,7 +193,7 @@ batched per event; logging in and out; entering a room; what a user changes that
 which each module lets go of in turn; and saving and loading, where each module writes and reads its own part of a user's or a
 room's record. A lower module that needs an answer from a higher one asks with an event that carries what to fill in: rooms
 publish `RightsFiguring` with the level they worked out, which groups change in a group's room, and the profile publishes
-`ProfileShowing` for the groups to list, so rooms and users never include groups' code. Moderation hears of chat (`UserChatted`), logins (`LoginChecking`, which a ban refuses, and `UserLoggedIn`) and the clock (`Housekeeping`) the same way. Each module keeps what it needs of a user in a struct of its own on `User` (`navigator`, `catalog`, `room_state`, `moderation`).
+`ProfileShowing` for the groups to list, so rooms and users never include groups' code. Moderation hears of chat (`UserChatted`), logins (`LoginChecking`, which a ban refuses, and `UserLoggedIn`) and the clock (`Housekeeping`) the same way. The forums hear of a group removed (`GroupChanged`) and take its forum with it. Each module keeps what it needs of a user in a struct of its own on `User` (`navigator`, `catalog`, `room_state`, `moderation`, `forums`).
 
 ## Build, flash, test
 

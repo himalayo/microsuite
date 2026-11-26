@@ -509,4 +509,19 @@ private:
     User& user_;
 };
 
+// [str key][int32 n]([str key][str value])*: Arcturus's BubbleAlertComposer: a notification the client words from its key; with a
+// message, that one value.
+class BubbleAlertComposer : public Composer {
+public:
+    BubbleAlertComposer(std::string_view key, std::string_view message) : Composer(packets::out::BUBBLE_ALERT), key_(key), message_(message) {}
+protected:
+    void body(Writer& w) const override {
+        w.str(key_).i32(message_.empty() ? 0 : 1);
+        if (!message_.empty()) w.str("message").str(message_);
+    }
+private:
+    std::string_view key_;
+    std::string_view message_;
+};
+
 }  // namespace hotel

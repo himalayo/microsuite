@@ -21,6 +21,7 @@
 #include "core/redis.hpp"
 #include "core/sessions.hpp"
 #include "hotel/events.hpp"
+#include "hotel/forums/forum.hpp"
 #include "hotel/groups/groups.hpp"
 #include "hotel/moderation/moderation.hpp"
 #include "hotel/items/definitions.hpp"
@@ -56,6 +57,7 @@ struct Hotel {
     RoomStore rooms;
     FriendGraph friends;
     GroupStore groups;
+    ForumStore forums;      // group forums' threads and posts (hotel/forums/forum.hpp)
     Moderation moderation;  // tickets and room chat logs (hotel/moderation/moderation.hpp)
     items::DefinitionStore item_definitions;  // furniture definitions, from Redis (hotel/items/definitions.hpp)
     AchievementStore achievements;            // the achievements the hotel progresses (hotel/users/achievement_rules.hpp)

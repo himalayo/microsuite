@@ -17,6 +17,7 @@
 #include "cJSON.h"
 #include "core/config.hpp"
 #include "hotel/events.hpp"
+#include "hotel/forums/record.hpp"
 #include "hotel/groups/record.hpp"
 #include "hotel/moderation/record.hpp"
 #include "hotel/persist/record.hpp"
@@ -155,6 +156,7 @@ namespace {
 //   restore(h, id, o)        a saved one made again in its store, from its record o, to fill in; nullptr to skip it (SKIPPED says why)
 //   read(h, o, x)            fills in one just restored
 //   listen(h, mark)          mark(id) whenever one changes, is made or is removed
+//   loaded(h)                (when it has one) once every kind is loaded
 // The Saver does the same with each (load, note what changed, write it), so a new kind is a Saved<T> and an entry in Kept.
 template <class T>
 struct Saved;
@@ -224,9 +226,53 @@ struct Saved<Ticket> {
     }
 };
 
+template <>
+struct Saved<ForumThread> {
+    static constexpr const char* KEY = "forum_threads";
+    static constexpr const char* SKIPPED = "unreadable, its id taken, or its group gone";
+    static ForumThread* find(Hotel& h, int32_t id) { return h.forums.find(id); }
+    static void write(Hotel&, const ForumThread& t, cJSON* o) { thread_to_record(t, o); }
+    static ForumThread* restore(Hotel& h, int32_t id, const cJSON* o) {
+        return h.groups.find(int32(o, "group", 0)) ? h.forums.restore_thread(id) : nullptr;
+    }
+    static void read(Hotel&, const cJSON* o, ForumThread& t) { thread_from_record(o, t); }
+    static void listen(Hotel& h, auto mark) {
+        h.events.listen<ForumThreadChanged>([mark](Hotel&, const ForumThreadChanged& e) { mark(e.thread_id); });
+    }
+};
+
+template <>
+struct Saved<ForumPost> {
+    static constexpr const char* KEY = "forum_posts";
+    static constexpr const char* SKIPPED = "unreadable, its id taken, or its thread gone";
+    static const ForumPost* find(Hotel& h, int32_t id) { return h.forums.find_post(id); }
+    static void write(Hotel&, const ForumPost& p, cJSON* o) { post_to_record(p, o); }
+    static ForumPost* restore(Hotel& h, int32_t id, const cJSON* o) { return h.forums.restore_post(id, int32(o, "thread", 0)); }
+    static void read(Hotel&, const cJSON* o, ForumPost& p) { post_from_record(o, p); }
+    static void listen(Hotel& h, auto mark) {
+        h.events.listen<ForumPostChanged>([mark](Hotel&, const ForumPostChanged& e) { mark(e.post_id); });
+    }
+    static void loaded(Hotel& h) { h.forums.loaded(); }  // posts in order, and counted toward the limits
+};
+
+template <>
+struct Saved<ForumViews> {
+    static constexpr const char* KEY = "forum_views";
+    static constexpr const char* SKIPPED = "unreadable, or its group gone";
+    static const ForumViews* find(Hotel& h, int32_t group_id) { return h.forums.views_of(group_id); }
+    static void write(Hotel&, const ForumViews& v, cJSON* o) { views_to_record(v, o); }
+    static ForumViews* restore(Hotel& h, int32_t group_id, const cJSON*) {
+        return h.groups.find(group_id) ? h.forums.restore_views(group_id) : nullptr;
+    }
+    static void read(Hotel&, const cJSON* o, ForumViews& v) { views_from_record(o, v); }
+    static void listen(Hotel& h, auto mark) {
+        h.events.listen<ForumViewsChanged>([mark](Hotel&, const ForumViewsChanged& e) { mark(e.group_id); });
+    }
+};
+
 // Every kind kept by id, in the order they are loaded: what a record links to is loaded before it (a group's room and members, a
-// ticket's moderator).
-using Kept = std::tuple<User, Room, Group, Ticket>;
+// ticket's moderator, a forum's group, a post's thread).
+using Kept = std::tuple<User, Room, Group, Ticket, ForumThread, ForumPost, ForumViews>;
 constexpr size_t KEPT = std::tuple_size_v<Kept>;
 
 // T's place in Kept.
@@ -267,6 +313,10 @@ constexpr Counter COUNTERS[] = {
     {"next_group", [](const Hotel& h) { return int64_t(h.groups.next_id()); }, [](Hotel& h, int32_t n) { h.groups.reserve_ids(n); }},
     {"next_ticket", [](const Hotel& h) { return int64_t(h.moderation.tickets.next_id()); },
      [](Hotel& h, int32_t n) { h.moderation.tickets.reserve_ids(n); }},
+    {"next_forum_thread", [](const Hotel& h) { return int64_t(h.forums.next_thread_id()); },
+     [](Hotel& h, int32_t n) { h.forums.reserve_thread_ids(n); }},
+    {"next_forum_post", [](const Hotel& h) { return int64_t(h.forums.next_post_id()); },
+     [](Hotel& h, int32_t n) { h.forums.reserve_post_ids(n); }},
     {"next_saved_search", [](const Hotel& h) { return int64_t(h.next_saved_search_id); },
      [](Hotel& h, int32_t n) { h.next_saved_search_id = std::max(h.next_saved_search_id, n); }},
     // Items and badges number themselves from the last id given.
@@ -391,6 +441,9 @@ void Saver::start(std::function<void(bool)> done) {
         each_kept([&]<class T, size_t I>() {
             const size_t n = load_kept<T>(h_, r.replies[FIXED_REPLIES + I].items, skipped);
             loaded += ", " + std::to_string(n) + " " + Saved<T>::KEY;
+        });
+        each_kept([&]<class T, size_t>() {
+            if constexpr (requires { Saved<T>::loaded(h_); }) Saved<T>::loaded(h_);
         });
 
         size_t n_friendships = 0;

@@ -168,6 +168,18 @@ constexpr uint16_t GROUP_BADGE_PARTS = 813;
 constexpr uint16_t GUILD_MEMBERSHIPS = 367;     // Nitro's CatalogGroups: the groups one is in
 constexpr uint16_t GROUP_FURNI_INFO = 2651;     // a group furniture's menu
 constexpr uint16_t GET_HABBO_GROUP_BADGES = 21;
+// Group forums (hotel/forums). Nitro names 873 and 436 the other way round: these are the handlers Arcturus gives them.
+constexpr uint16_t FORUM_LIST = 873;         // Nitro's GET_FORUM_THREADS
+constexpr uint16_t FORUM_THREADS = 436;      // Nitro's GET_FORUMS_LIST
+constexpr uint16_t FORUM_DATA = 3149;        // Nitro's GET_FORUM_STATS
+constexpr uint16_t FORUM_POST = 3529;        // a thread started, or a reply
+constexpr uint16_t FORUM_SETTINGS = 2214;
+constexpr uint16_t FORUM_POSTS = 232;        // Nitro's GET_FORUM_MESSAGES
+constexpr uint16_t FORUM_MODERATE_POST = 286;
+constexpr uint16_t FORUM_MODERATE_THREAD = 1397;
+constexpr uint16_t FORUM_UPDATE_THREAD = 3045;
+constexpr uint16_t CALL_FOR_HELP_FROM_FORUM_THREAD = 534;
+constexpr uint16_t CALL_FOR_HELP_FROM_FORUM_POST = 1412;
 // The mod tool, and calling for help (hotel/moderation)
 constexpr uint16_t MODTOOL_USER_INFO = 3295;
 constexpr uint16_t MODTOOL_ROOM_INFO = 707;
@@ -354,6 +366,16 @@ constexpr uint16_t GROUP_CONFIRM_MEMBER_REMOVE = 1876;
 constexpr uint16_t GROUP_DEACTIVATED = 3129;     // the room's group is gone
 constexpr uint16_t GUILD_EDIT_FAILED = 3988;
 constexpr uint16_t GUILD_MEMBER_MGMT_FAILED = 818;
+// Group forums (hotel/forums)
+constexpr uint16_t GROUP_FORUM_DATA = 3011;
+constexpr uint16_t GROUP_FORUM_LIST = 3001;
+constexpr uint16_t GROUP_FORUM_THREADS = 1073;
+constexpr uint16_t GROUP_FORUM_POST = 2049;           // a reply
+constexpr uint16_t GROUP_FORUM_POST_THREAD = 1862;    // a thread started, or moderated
+constexpr uint16_t GROUP_FORUM_THREAD_MESSAGES = 509;
+constexpr uint16_t GROUP_FORUM_UPDATE_MESSAGE = 324;
+constexpr uint16_t GROUP_FORUM_UPDATE_THREAD = 2528;
+constexpr uint16_t CONNECTION_ERROR = 1004;
 // The mod tool, and calling for help (hotel/moderation)
 constexpr uint16_t MODERATOR_INIT = 2696;            // Arcturus's ModToolComposer
 constexpr uint16_t ISSUE_INFO = 3609;

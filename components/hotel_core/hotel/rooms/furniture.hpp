@@ -199,20 +199,6 @@ private:
     int32_t id_;
 };
 
-// [str key][int32 n]([str key][str value])*: Arcturus's BubbleAlertComposer.
-class BubbleAlertComposer : public Composer {
-public:
-    BubbleAlertComposer(std::string_view key, std::string_view message) : Composer(packets::out::BUBBLE_ALERT), key_(key), message_(message) {}
-protected:
-    void body(Writer& w) const override {
-        w.str(key_).i32(message_.empty() ? 0 : 1);
-        if (!message_.empty()) w.str("message").str(message_);
-    }
-private:
-    std::string_view key_;
-    std::string_view message_;
-};
-
 // [str "id x y rotation"] for a floor item, [str "id :w=x,y l=x,y r"] for a wall one.
 bool on_place_item(Hotel& h, Connection& c, Reader& r);
 // [int32 id][int32 x][int32 y][int32 rotation]

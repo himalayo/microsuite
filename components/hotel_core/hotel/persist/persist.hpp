@@ -1,6 +1,6 @@
 // Saving the hotel, for a platform that keeps it (Linux; the board does not), in Redis: accounts, users (with their badges, which
 // come with their achievements, their furniture, their Habbo Club periods, their avatar effects, their clothing and saved outfits,
-// the users they ignore and their saved searches), friendships, friend requests, rooms, groups and call-for-help tickets. The hotel keeps
+// the users they ignore and their saved searches), friendships, friend requests, rooms, groups and their forums, and call-for-help tickets. The hotel keeps
 // running on what is in RAM and never waits for it: the Saver listens to the hotel's events (hotel/events.hpp) and the account
 // store, notes what changed, and once the event is done writes the current state of each of those records, all in one MULTI/EXEC.
 //
@@ -18,12 +18,16 @@
 //   rooms             hash  id -> the room's saved fields, as JSON
 //   groups            hash  id -> the group, its members and whose favourite it is, as JSON (hotel/groups/record.hpp)
 //   tickets           hash  id -> an open or picked call for help, as JSON (hotel/moderation/record.hpp)
+//   forum_threads     hash  id -> a group forum's thread, as JSON (hotel/forums/record.hpp)
+//   forum_posts       hash  id -> a post in one, as JSON
+//   forum_views       hash  group id -> who last looked at its forum when, as JSON
 //   friendships       hash  "a:b" (a < b) -> "a's relation:b's relation"
 //   friend_requests   zset  "from:to", scored by the order they were made in
-//   counters          hash  next_user, next_room, next_group, next_ticket, next_saved_search, next_item, next_badge: the ids the
+//   counters          hash  next_user, next_room, next_group, next_ticket, next_forum_thread, next_forum_post,
+//                           next_saved_search, next_item, next_badge: the ids the
 //                           next ones get, so an id is never given twice
 //
-// Users, rooms, groups and tickets are kept by id alike: persist.cpp's Saved<T> says, for each, its hash and how its record is
+// Users, rooms, groups, tickets and the forums' threads, posts and views are kept by id alike: persist.cpp's Saved<T> says, for each, its hash and how its record is
 // written and read, and the Saver loads, notes and writes each the same way.
 #pragma once
 

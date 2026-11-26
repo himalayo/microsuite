@@ -59,6 +59,15 @@ constexpr int SESSION_TTL_MIN_S = 5;  // shortest lifetime a client may request
 #ifndef HOTEL_MAX_TICKETS
 #define HOTEL_MAX_TICKETS 16  // calls for help open at once (hotel/moderation/tickets.hpp); more are not taken
 #endif
+#ifndef HOTEL_MAX_FORUM_THREADS
+#define HOTEL_MAX_FORUM_THREADS 16  // group forum threads kept, over every group (hotel/forums/forum.hpp); more are not started
+#endif
+#ifndef HOTEL_MAX_FORUM_POSTS
+#define HOTEL_MAX_FORUM_POSTS 64  // and posts, over every thread
+#endif
+#ifndef HOTEL_MAX_FORUM_TEXT
+#define HOTEL_MAX_FORUM_TEXT (24 * 1024)  // and bytes of their subjects and messages (a post is up to 4000 characters)
+#endif
 #ifndef HOTEL_MAX_SOCKETS
 #define HOTEL_MAX_SOCKETS 7  // the ESP32's httpd max_open_sockets, shared by every endpoint
 #endif
@@ -77,6 +86,9 @@ constexpr size_t MAX_ROOM_ITEMS = HOTEL_MAX_ROOM_ITEMS;
 constexpr size_t MAX_OUT_PACKET = HOTEL_MAX_OUT_PACKET;
 constexpr size_t CHATLOG_LINES = HOTEL_CHATLOG_LINES;
 constexpr size_t MAX_TICKETS = HOTEL_MAX_TICKETS;
+constexpr size_t MAX_FORUM_THREADS = HOTEL_MAX_FORUM_THREADS;
+constexpr size_t MAX_FORUM_POSTS = HOTEL_MAX_FORUM_POSTS;
+constexpr size_t MAX_FORUM_TEXT = HOTEL_MAX_FORUM_TEXT;
 constexpr size_t MAX_SOCKETS = HOTEL_MAX_SOCKETS;  // the most WebSockets open at once on each endpoint
 constexpr int64_t AUTH_TIMEOUT_US = 5 * US_PER_S;  // a new WebSocket must authenticate within this
 

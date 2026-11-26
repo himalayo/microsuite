@@ -11,6 +11,7 @@
 #include "hotel/moderation/handlers.hpp"
 #include "hotel/moderation/moderation.hpp"
 #include "hotel/moderation/support.hpp"
+#include "hotel/forums/forum.hpp"
 #include "hotel/rooms/chat.hpp"
 #include "hotel/rooms/rooms.hpp"
 #include "hotel/users/cfh.hpp"
@@ -129,6 +130,54 @@ bool on_call_for_help_from_im(Hotel& h, Connection& c, Reader& r) {
     ticket->chat = std::move(lines);
     h.moderation.tickets.changed(*ticket);
     tell_moderators(h, *ticket, now);
+    return true;
+}
+
+namespace {
+
+// A report on a forum thread (post_id -1) or one of its posts, about whoever started the thread, as Arcturus's ReportThreadEvent
+// and ReportCommentEvent: on a topic there is, of a thread there is. Taken whether or not the reporter has another open, and told
+// it was received with their own message.
+void report_forum(Hotel& h, Connection& c, int32_t group_id, int32_t thread_id, int32_t post_id, int32_t topic,
+                  std::string_view message) {
+    if (!cfh::find_topic(topic)) return;
+    const ForumThread* thread = h.forums.find(thread_id);
+    if (!thread) return;
+    const int64_t now = now_s();
+    Ticket* t = new_ticket(h, *c.user, TicketType::Discussion, topic, message, now);
+    if (!t) return;
+    t->reported_id = thread->opener_id;
+    if (const User* opener = h.users.find_by_id(thread->opener_id)) t->reported_name = opener->username();
+    t->group_id = group_id;
+    t->thread_id = thread_id;
+    t->post_id = post_id;
+    h.moderation.tickets.changed(*t);
+    send(c, CodeMessageComposer{packets::out::CALL_FOR_HELP_RESULT, CodeMessageComposer::REPORT_RECEIVED, std::string(message)});
+    tell_moderators(h, *t, now);
+}
+
+}  // namespace
+
+// [int32 group][int32 thread][int32 topic][str message]
+bool on_call_for_help_from_forum_thread(Hotel& h, Connection& c, Reader& r) {
+    const int32_t group_id = r.i32();
+    const int32_t thread_id = r.i32();
+    const int32_t topic = r.i32();
+    const std::string_view message = r.str();
+    if (!r.ok()) return false;
+    report_forum(h, c, group_id, thread_id, -1, topic, message);
+    return true;
+}
+
+// [int32 group][int32 thread][int32 post][int32 topic][str message]
+bool on_call_for_help_from_forum_post(Hotel& h, Connection& c, Reader& r) {
+    const int32_t group_id = r.i32();
+    const int32_t thread_id = r.i32();
+    const int32_t post_id = r.i32();
+    const int32_t topic = r.i32();
+    const std::string_view message = r.str();
+    if (!r.ok()) return false;
+    report_forum(h, c, group_id, thread_id, post_id, topic, message);
     return true;
 }
 

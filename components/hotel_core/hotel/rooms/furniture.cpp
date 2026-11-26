@@ -1,3 +1,4 @@
+#include "hotel/users/composers.hpp"
 #include "hotel/rooms/furniture.hpp"
 
 #include <algorithm>

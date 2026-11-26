@@ -28,6 +28,8 @@ void route_moderation(Router& router) {
     router.add(in::MODTOOL_CLOSE_TICKET_DEFAULT, on_close_ticket_default);
     router.add(in::CALL_FOR_HELP, on_call_for_help);
     router.add(in::CALL_FOR_HELP_FROM_IM, on_call_for_help_from_im);
+    router.add(in::CALL_FOR_HELP_FROM_FORUM_THREAD, on_call_for_help_from_forum_thread);
+    router.add(in::CALL_FOR_HELP_FROM_FORUM_POST, on_call_for_help_from_forum_post);
     router.add(in::PENDING_CALLS_FOR_HELP, on_pending_calls_for_help);
     router.add(in::GUIDE_REPORTING_STATUS, on_guide_reporting_status);
     router.add(in::SANCTION_STATUS, on_sanction_status);

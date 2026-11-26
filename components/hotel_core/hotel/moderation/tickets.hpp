@@ -17,7 +17,7 @@ namespace hotel {
 enum class TicketState : int32_t { Closed = 0, Open = 1, Picked = 2 };
 
 // Arcturus's ModToolTicketType: what was reported. Only these are made here.
-enum class TicketType : int32_t { Normal = 1, Automatic = 3, Im = 6, Room = 7, Photo = 14 };
+enum class TicketType : int32_t { Normal = 1, Automatic = 3, Im = 6, Room = 7, Discussion = 11, Photo = 14 };
 
 // A line of chat a report carried: from the messenger, as the reporter's client quoted it.
 struct TicketLine {
@@ -37,6 +37,8 @@ struct Ticket {
     int32_t reported_id = 0;
     std::string reported_name;
     int32_t room_id = 0;
+    // A forum report's (Discussion): the group, the thread and the post, -1 for none (a thread reported whole).
+    int32_t group_id = -1, thread_id = -1, post_id = -1;
     // The moderator who picked it: -1 until someone has, 0 once released (as Arcturus's modId), with their name.
     int32_t mod_id = -1;
     std::string mod_name;

@@ -28,6 +28,7 @@ TicketType ticket_type(int32_t v, TicketType fallback) {
         case TicketType::Automatic:
         case TicketType::Im:
         case TicketType::Room:
+        case TicketType::Discussion:
         case TicketType::Photo: return TicketType(v);
     }
     return fallback;
@@ -85,6 +86,9 @@ void ticket_to_record(const Ticket& t, cJSON* o) {
     add(o, "reported", t.reported_id);
     add(o, "reported_name", t.reported_name);
     add(o, "room", t.room_id);
+    add(o, "group", t.group_id);
+    add(o, "thread", t.thread_id);
+    add(o, "post", t.post_id);
     add(o, "mod", t.mod_id);
     add(o, "mod_name", t.mod_name);
     add(o, "message", t.message);
@@ -104,6 +108,9 @@ void ticket_from_record(const Hotel& h, const cJSON* o, Ticket& t) {
     t.reported_id = int32(o, "reported", 0);
     t.reported_name = string(o, "reported_name");
     t.room_id = int32(o, "room", 0);
+    t.group_id = int32(o, "group", -1);
+    t.thread_id = int32(o, "thread", -1);
+    t.post_id = int32(o, "post", -1);
     t.mod_id = int32(o, "mod", -1);
     t.mod_name = string(o, "mod_name");
     t.message = string(o, "message");

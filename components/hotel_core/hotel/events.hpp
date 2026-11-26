@@ -54,6 +54,18 @@ struct TicketChanged {
     int32_t ticket_id;
 };
 
+// A forum thread, a post or a group's forum views were made, changed or removed (hotel/forums/forum.hpp's ForumStore). Published at
+// once; it may be gone.
+struct ForumThreadChanged {
+    int32_t thread_id;
+};
+struct ForumPostChanged {
+    int32_t post_id;
+};
+struct ForumViewsChanged {
+    int32_t group_id;
+};
+
 // Once a second, from the platform's housekeeping (hotel::housekeeping), for what is done by the clock. now_s is
 // core::now_us()'s, in seconds.
 struct Housekeeping {
@@ -325,7 +337,7 @@ using Events = core::EventBus<Hotel, UserChanged, UserRemoving, FriendsChanged, 
                               UnitEntered, RoomEntered, EffectChosen, BadgesWorn, AchievementLevelledUp, ClubJoined, FriendshipMade,
                               FurniturePlaced, StickyPlaced, RoomPainted, VisitorLeft, UserKicked, UserMuted, RoomModerationSeen,
                               LookSaved, MottoSaved, RespectGiven, UserIgnored, UserRenamed, UserSaving, UserLoading, RoomSaving,
-                              RoomLoading, GroupChanged, RightsFiguring, ProfileShowing, TicketChanged, Housekeeping, LoginChecking,
+                              RoomLoading, GroupChanged, RightsFiguring, ProfileShowing, TicketChanged, ForumThreadChanged, ForumPostChanged, ForumViewsChanged, Housekeeping, LoginChecking,
                               UserChatted>;
 
 }  // namespace hotel

@@ -33,6 +33,8 @@ bool on_ticket_chatlog(Hotel& h, Connection& c, Reader& r);
 // reports.cpp: users calling for help, and what they are told of it.
 bool on_call_for_help(Hotel& h, Connection& c, Reader& r);
 bool on_call_for_help_from_im(Hotel& h, Connection& c, Reader& r);
+bool on_call_for_help_from_forum_thread(Hotel& h, Connection& c, Reader& r);
+bool on_call_for_help_from_forum_post(Hotel& h, Connection& c, Reader& r);
 bool on_pending_calls_for_help(Hotel& h, Connection& c, Reader& r);
 bool on_guide_reporting_status(Hotel& h, Connection& c, Reader& r);
 bool on_sanction_status(Hotel& h, Connection& c, Reader& r);

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "core/clock.hpp"
+#include "hotel/forums/forum.hpp"
 #include "hotel/groups/group.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/moderation/handlers.hpp"
@@ -155,6 +156,20 @@ bool on_ticket_chatlog(Hotel& h, Connection& c, Reader& r) {
         if (const User* u = h.users.find_by_id(l->user_id)) out.push_back({l->at_s, u->id, u->username(), l->message, false});
     };
     std::vector<ShownLine> lines;
+    if (t->type == TicketType::Discussion) {
+        // The thread's posts, the reported one marked: Arcturus's FORUM_THREAD (3) or FORUM_COMMENT (4) record.
+        const ForumThread* thread = h.forums.find(t->thread_id);
+        if (!thread) return true;
+        for (const ForumPost& p : thread->posts)
+            if (const User* u = h.users.find_by_id(p.user_id)) lines.push_back({p.created_s, u->id, u->username(), p.message, p.id == t->post_id});
+        if (lines.empty()) return true;
+        std::stable_sort(lines.begin(), lines.end(), [](const ShownLine& a, const ShownLine& b) { return a.at_s > b.at_s; });
+        std::vector<ChatContext> context{{.key = "groupId", .number = t->group_id, .text = {}, .is_text = false},
+                                         {.key = "threadId", .number = t->thread_id, .text = {}, .is_text = false}};
+        if (t->post_id >= 0) context.push_back({.key = "messageId", .number = t->post_id, .text = {}, .is_text = false});
+        send(c, CfhChatlogComposer{*t, int8_t(t->post_id >= 0 ? 4 : 3), std::move(context), std::move(lines)});
+        return true;
+    }
     if (t->type == TicketType::Im) {
         for (const TicketLine& l : t->chat) lines.push_back({0, l.user_id, l.username, l.message, false});
         if (lines.empty()) return true;
