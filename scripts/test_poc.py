@@ -1438,8 +1438,9 @@ if len(sys.argv) > 2:  # RCON on the serial port, or over TCP
     check("  and the permanent one", (effs or {}).get(8) == (0, INT32_MAX, 0, 0, True), effs)
     r = rcon(s, "modifysubscription", {"username": USER, "type": "HABBO_CLUB", "action": "add", "duration": 3 * 86400})
     club, perms = user_club(h2.raw()), user_permissions(h2.raw())
-    check("rcon modifysubscription add sends UserClub with 3 days left, and UserPermissions with club level 2",
-          r == {"status": 0, "message": ""} and club is not None and club[:2] == (3, 0) and club[3] and club[5] == 3 * 1440
+    # 7 days or fewer left: Arcturus offers the discount, response type 3 (DISCOUNT_AVAILABLE) for the normal 0
+    check("rcon modifysubscription add sends UserClub with 3 days left and the discount offered, and UserPermissions with club level 2",
+          r == {"status": 0, "message": ""} and club is not None and club[:2] == (3, 3) and club[3] and club[5] == 3 * 1440
           and perms == (2, 1, False), (r, club, perms))
     r = rcon(s, "modifysubscription", {"username": USER, "type": "HABBO_CLUB", "action": "+", "duration": 86400})
     club, perms = user_club(h2.raw()), user_permissions(h2.raw())
