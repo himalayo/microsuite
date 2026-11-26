@@ -7,9 +7,12 @@
 #include <ctime>
 #include <memory>
 #include <ranges>
+#include <set>
 #include <span>
 #include <string_view>
 #include <tuple>
+#include <type_traits>
+#include <utility>
 
 #include "cJSON.h"
 #include "core/config.hpp"
@@ -128,36 +131,11 @@ std::string account_to_json(const core::Account& a) {
 
 }  // namespace
 
-std::string user_to_json(Hotel& h, const User& u) {
-    cJSON* o = cJSON_CreateObject();
-    add(o, "username", u.username());  // the user's own: UserStore::restore takes it with the id
-    h.events.publish(h, UserSaving{u, o});
-    return print(o);
-}
-
 bool user_from_json(Hotel& h, std::string_view json, User& u) {
     const Parsed p(json);
     if (!p.object()) return false;
     h.events.publish(h, UserLoading{u, p.root});
     return true;
-}
-
-std::string group_to_json(const Hotel& h, const Group& g) {
-    cJSON* o = cJSON_CreateObject();
-    group_to_record(h, g, o);
-    return print(o);
-}
-
-std::string ticket_to_json(const Ticket& t) {
-    cJSON* o = cJSON_CreateObject();
-    ticket_to_record(t, o);
-    return print(o);
-}
-
-std::string room_to_json(Hotel& h, const Room& r) {
-    cJSON* o = cJSON_CreateObject();
-    h.events.publish(h, RoomSaving{r, o});
-    return print(o);
 }
 
 bool room_from_json(Hotel& h, std::string_view json, Room& r) {
@@ -167,18 +145,197 @@ bool room_from_json(Hotel& h, std::string_view json, Room& r) {
     return true;
 }
 
-// ---- Saver ----
+namespace {
 
-void Saver::Dirty::merge(Dirty&& other) {
-    users.merge(other.users);
-    rooms.merge(other.rooms);
-    groups.merge(other.groups);
-    tickets.merge(other.tickets);
-    pairs.merge(other.pairs);
-    accounts.merge(other.accounts);
+// ---- what is kept by id ----
+
+// A kind of record the hotel keeps by id, each in a hash of its own (KEY: id -> the record as JSON), as Saved<T> describes it:
+//   find(h, id)              the record to write, or nullptr when it is gone (its field is deleted then)
+//   write(h, x, o)           its fields into the object o
+//   restore(h, id, o)        a saved one made again in its store, from its record o, to fill in; nullptr to skip it (SKIPPED says why)
+//   read(h, o, x)            fills in one just restored
+//   listen(h, mark)          mark(id) whenever one changes, is made or is removed
+// The Saver does the same with each (load, note what changed, write it), so a new kind is a Saved<T> and an entry in Kept.
+template <class T>
+struct Saved;
+
+template <>
+struct Saved<User> {
+    static constexpr const char* KEY = "users";
+    static constexpr const char* SKIPPED = "unreadable, or its id or name taken";
+    static User* find(Hotel& h, int32_t id) { return h.users.find_by_id(id); }
+    static void write(Hotel& h, const User& u, cJSON* o) {
+        add(o, "username", u.username());  // the user's own: UserStore::restore takes it with the id
+        h.events.publish(h, UserSaving{u, o});
+    }
+    static User* restore(Hotel& h, int32_t id, const cJSON* o) { return h.users.restore(id, string(o, "username")); }
+    static void read(Hotel& h, const cJSON* o, User& u) {
+        h.events.publish(h, UserLoading{u, o});
+        u.take_changes();  // loaded, not changed
+    }
+    static void listen(Hotel& h, auto mark) {
+        h.events.listen<UserChanged>([mark](Hotel&, const UserChanged& e) {
+            if (e.what & changed::PERSISTED) mark(e.user.id);
+        });
+        // The friendships and requests the user had go as FriendsChanged, from the friends listener before this one.
+        h.events.listen<UserRemoving>([mark](Hotel&, const UserRemoving& e) { mark(e.user.id); });
+    }
+};
+
+template <>
+struct Saved<Room> {
+    static constexpr const char* KEY = "rooms";
+    static constexpr const char* SKIPPED = "unreadable, its id taken, or the room table full";
+    static Room* find(Hotel& h, int32_t id) { return h.rooms.find(id); }
+    static void write(Hotel& h, const Room& r, cJSON* o) { h.events.publish(h, RoomSaving{r, o}); }
+    static Room* restore(Hotel& h, int32_t id, const cJSON*) { return h.rooms.restore(id); }
+    static void read(Hotel& h, const cJSON* o, Room& r) { h.events.publish(h, RoomLoading{r, o}); }
+    static void listen(Hotel& h, auto mark) {
+        h.events.listen<RoomChanged>([mark](Hotel&, const RoomChanged& e) { mark(e.room_id); });
+    }
+};
+
+template <>
+struct Saved<Group> {
+    static constexpr const char* KEY = "groups";
+    static constexpr const char* SKIPPED = "unreadable, its id taken, or its room or owner gone";
+    static Group* find(Hotel& h, int32_t id) { return h.groups.find(id); }
+    static void write(Hotel& h, const Group& g, cJSON* o) { group_to_record(h, g, o); }
+    // A group whose room or owner is gone (removed while it was not saved) is left out, as one whose id is taken.
+    static Group* restore(Hotel& h, int32_t id, const cJSON* o) {
+        return h.rooms.find(int32(o, "room", 0)) && h.users.find_by_id(int32(o, "owner", 0)) ? h.groups.restore(id) : nullptr;
+    }
+    static void read(Hotel& h, const cJSON* o, Group& g) { group_from_record(h, o, g); }
+    static void listen(Hotel& h, auto mark) {
+        h.events.listen<GroupChanged>([mark](Hotel&, const GroupChanged& e) { mark(e.group_id); });
+    }
+};
+
+template <>
+struct Saved<Ticket> {
+    static constexpr const char* KEY = "tickets";
+    static constexpr const char* SKIPPED = "unreadable, or its id taken";
+    static Ticket* find(Hotel& h, int32_t id) { return h.moderation.tickets.find(id); }
+    static void write(Hotel&, const Ticket& t, cJSON* o) { ticket_to_record(t, o); }
+    static Ticket* restore(Hotel& h, int32_t id, const cJSON*) { return h.moderation.tickets.restore(id); }
+    static void read(Hotel& h, const cJSON* o, Ticket& t) { ticket_from_record(h, o, t); }
+    static void listen(Hotel& h, auto mark) {
+        h.events.listen<TicketChanged>([mark](Hotel&, const TicketChanged& e) { mark(e.ticket_id); });
+    }
+};
+
+// Every kind kept by id, in the order they are loaded: what a record links to is loaded before it (a group's room and members, a
+// ticket's moderator).
+using Kept = std::tuple<User, Room, Group, Ticket>;
+constexpr size_t KEPT = std::tuple_size_v<Kept>;
+
+// T's place in Kept.
+template <class T, size_t I = 0>
+constexpr size_t kept_index() {
+    static_assert(I < KEPT, "not a kind kept by id: add it to Kept");
+    if constexpr (std::is_same_v<std::tuple_element_t<I, Kept>, T>) return I;
+    else return kept_index<T, I + 1>();
 }
 
-Saver::Saver(Hotel& h, Config config) : h_(h), accounts_(h.accounts), config_(std::move(config)) {}
+// fn.template operator()<T, I>() for each kind T of Kept, I its place, in order.
+template <class Fn>
+void each_kept(Fn&& fn) {
+    [&]<size_t... I>(std::index_sequence<I...>) { (fn.template operator()<std::tuple_element_t<I, Kept>, I>(), ...); }(
+        std::make_index_sequence<KEPT>{});
+}
+
+template <class T>
+std::string to_json(Hotel& h, const T& x) {
+    cJSON* o = cJSON_CreateObject();
+    Saved<T>::write(h, x, o);
+    return print(o);
+}
+
+// ---- counters ----
+
+// The id each sequence gives next, kept so an id is never given twice (a removed user's, room's, ... included). A saved value out of
+// 1..INT32_MAX is ignored.
+struct Counter {
+    const char* name;
+    int64_t (*next)(const Hotel&);
+    void (*reserve)(Hotel&, int32_t next);  // the store gives next or later from now on
+};
+
+constexpr Counter COUNTERS[] = {
+    {"next_user", [](const Hotel& h) { return int64_t(h.users.next_id()); }, [](Hotel& h, int32_t n) { h.users.reserve_ids(uint32_t(n)); }},
+    {"next_room", [](const Hotel& h) { return int64_t(h.rooms.next_id()); }, [](Hotel& h, int32_t n) { h.rooms.reserve_ids(n); }},
+    {"next_group", [](const Hotel& h) { return int64_t(h.groups.next_id()); }, [](Hotel& h, int32_t n) { h.groups.reserve_ids(n); }},
+    {"next_ticket", [](const Hotel& h) { return int64_t(h.moderation.tickets.next_id()); },
+     [](Hotel& h, int32_t n) { h.moderation.tickets.reserve_ids(n); }},
+    {"next_saved_search", [](const Hotel& h) { return int64_t(h.next_saved_search_id); },
+     [](Hotel& h, int32_t n) { h.next_saved_search_id = std::max(h.next_saved_search_id, n); }},
+    // Items and badges number themselves from the last id given.
+    {"next_item", [](const Hotel&) { return int64_t(inventory::ItemsComponent::next_id()); },
+     [](Hotel&, int32_t n) { inventory::ItemsComponent::reserve_id(n - 1); }},
+    {"next_badge", [](const Hotel&) { return int64_t(inventory::BadgesComponent::next_id()); },
+     [](Hotel&, int32_t n) { inventory::BadgesComponent::reserve_id(n - 1); }},
+};
+
+// fn(field, value) for each pair of a flat reply (flat_pairs).
+template <class Fn>
+void each_pair(const std::vector<Reply>& items, Fn fn) {
+    for (size_t i = 0; i + 1 < items.size(); i += 2) fn(std::string_view{items[i].str}, std::string_view{items[i + 1].str});
+}
+
+// The kind's saved records loaded into the hotel; how many.
+template <class T>
+size_t load_kept(Hotel& h, const std::vector<Reply>& items, size_t& skipped) {
+    size_t loaded = 0;
+    each_pair(items, [&](std::string_view field, std::string_view json) {
+        int32_t id = 0;
+        const Parsed p(json);
+        T* x = parse_int(field, id) && p.object() ? Saved<T>::restore(h, id, p.root) : nullptr;
+        if (!x) {
+            LOGE(TAG, "%s %.*s: %s: skipped", Saved<T>::KEY, int(field.size()), field.data(), Saved<T>::SKIPPED);
+            skipped++;
+            return;
+        }
+        Saved<T>::read(h, p.root, *x);
+        loaded++;
+    });
+    return loaded;
+}
+
+}  // namespace
+
+std::string user_to_json(Hotel& h, const User& u) { return to_json(h, u); }
+std::string room_to_json(Hotel& h, const Room& r) { return to_json(h, r); }
+
+namespace {
+
+// The replies start with these, then one HGETALL per kind of Kept.
+enum : size_t { ACCOUNTS_REPLY, COUNTERS_REPLY, FRIENDSHIPS_REPLY, REQUESTS_REPLY, FIXED_REPLIES };
+
+}  // namespace
+
+// ---- Saver ----
+
+struct Saver::Dirty {
+    std::array<std::set<int32_t>, KEPT> kept;     // by Kept's order: the ids to write
+    std::set<std::pair<int32_t, int32_t>> pairs;  // (a, b), a < b: their friendship and requests
+    std::set<std::string> accounts;               // usernames
+
+    bool empty() const {
+        return pairs.empty() && accounts.empty() && std::ranges::all_of(kept, [](const auto& ids) { return ids.empty(); });
+    }
+    void merge(Dirty&& other) {
+        for (size_t i = 0; i < KEPT; i++) kept[i].merge(other.kept[i]);
+        pairs.merge(other.pairs);
+        accounts.merge(other.accounts);
+    }
+};
+
+Saver::Saver(Hotel& h, Config config)
+    : h_(h), accounts_(h.accounts), config_(std::move(config)), dirty_(std::make_unique<Dirty>()) {}
+
+Saver::~Saver() = default;
+
+bool Saver::idle() const { return !in_flight_ && dirty_->empty(); }
 
 void Saver::start(std::function<void(bool)> done) {
     if (loading_ || saving_) return;
@@ -188,135 +345,73 @@ void Saver::start(std::function<void(bool)> done) {
     }
     loading_ = true;
     std::vector<Command> commands = {
-        {"HGETALL", key("accounts")},    {"HGETALL", key("users")},
-        {"HGETALL", key("rooms")},       {"HGETALL", key("friendships")},
-        {"ZRANGE", key("friend_requests"), "0", "-1", "WITHSCORES"}, {"HGETALL", key("counters")},
-        {"HGETALL", key("groups")},      {"HGETALL", key("tickets")},
+        {"HGETALL", key("accounts")},
+        {"HGETALL", key("counters")},
+        {"HGETALL", key("friendships")},
+        {"ZRANGE", key("friend_requests"), "0", "-1", "WITHSCORES"},
     };
+    each_kept([&]<class T, size_t>() { commands.push_back({"HGETALL", key(Saved<T>::KEY)}); });
     const bool queued = config_.query(std::move(commands), [this, done](Result& r) {
         loading_ = false;
-        bool ok = r.ok && r.replies.size() == 8;
+        bool ok = r.ok && r.replies.size() == FIXED_REPLIES + KEPT;
         for (size_t i = 0; ok && i < r.replies.size(); i++) ok = flat_pairs(r.replies[i]);
         if (!ok) {
             LOGW(TAG, "could not read the saved hotel%s", r.ok ? ": an unexpected reply" : "");
             return done(false);
         }
-        const auto& [accounts, users, rooms, friendships, requests, counters, groups, tickets] =
-            std::tie(r.replies[0].items, r.replies[1].items, r.replies[2].items, r.replies[3].items, r.replies[4].items,
-                     r.replies[5].items, r.replies[6].items, r.replies[7].items);
         size_t skipped = 0;
 
         size_t n_accounts = 0;
-        for (size_t i = 0; i < accounts.size(); i += 2) {
-            const Parsed p(accounts[i + 1].str);
+        each_pair(r.replies[ACCOUNTS_REPLY].items, [&](std::string_view name, std::string_view json) {
+            const Parsed p(json);
             std::array<uint8_t, 16> salt{};
             core::Digest hash{};
             if (!p.object() || number(p.root, "iterations", 0) != core::PASSWORD_ITERATIONS ||
                 !unhex(string(p.root, "salt"), salt) || !unhex(string(p.root, "hash"), hash)) {
-                LOGE(TAG, "account %s: unreadable, or hashed another way: skipped", accounts[i].str.c_str());
+                LOGE(TAG, "account %.*s: unreadable, or hashed another way: skipped", int(name.size()), name.data());
                 skipped++;
-                continue;
+                return;
             }
-            const auto added = accounts_.restore(accounts[i].str, salt, hash);
+            const auto added = accounts_.restore(std::string(name), salt, hash);
             if (added == core::AccountStore::Added::ok) n_accounts++;
             else if (added != core::AccountStore::Added::taken) {  // taken: the configured account's name, set from the configuration
-                LOGE(TAG, "account %s: could not be added (the account table is full?)", accounts[i].str.c_str());
+                LOGE(TAG, "account %.*s: could not be added (the account table is full?)", int(name.size()), name.data());
                 skipped++;
             }
-        }
+        });
 
-        for (size_t i = 0; i < counters.size(); i += 2) {
-            uint32_t next = 0;
-            if (!parse_int(counters[i + 1].str, next)) continue;
-            if (counters[i].str == "next_user") h_.users.reserve_ids(next);
-            if (counters[i].str == "next_room") h_.rooms.reserve_ids(int32_t(next));
-            if (counters[i].str == "next_group" && next <= uint32_t(INT32_MAX)) h_.groups.reserve_ids(int32_t(next));
-            if (counters[i].str == "next_ticket" && next <= uint32_t(INT32_MAX)) h_.moderation.tickets.reserve_ids(int32_t(next));
-            if (counters[i].str == "next_saved_search" && next <= uint32_t(INT32_MAX)) h_.next_saved_search_id = int32_t(next);
-            if (counters[i].str == "next_item" && next > 1 && next <= uint32_t(INT32_MAX))
-                inventory::ItemsComponent::reserve_id(int32_t(next) - 1);
-            if (counters[i].str == "next_badge" && next > 1 && next <= uint32_t(INT32_MAX))
-                inventory::BadgesComponent::reserve_id(int32_t(next) - 1);
-        }
+        each_pair(r.replies[COUNTERS_REPLY].items, [&](std::string_view name, std::string_view value) {
+            int32_t next = 0;
+            if (!parse_int(value, next) || next < 1) return;
+            for (const Counter& c : COUNTERS)
+                if (name == c.name) c.reserve(h_, next);
+        });
 
-        for (size_t i = 0; i < users.size(); i += 2) {
-            int32_t id = 0;
-            const Parsed p(users[i + 1].str);
-            User* u = parse_int(users[i].str, id) && p.object() ? h_.users.restore(id, string(p.root, "username")) : nullptr;
-            if (!u) {
-                LOGE(TAG, "user %s: unreadable, or its id or name taken: skipped", users[i].str.c_str());
-                skipped++;
-                continue;
-            }
-            h_.events.publish(h_, UserLoading{*u, p.root});
-            u->take_changes();  // loaded, not changed
-        }
-
-        for (size_t i = 0; i < rooms.size(); i += 2) {
-            int32_t id = 0;
-            const Parsed p(rooms[i + 1].str);
-            Room* room = parse_int(rooms[i].str, id) && p.object() ? h_.rooms.restore(id) : nullptr;
-            if (!room) {
-                LOGE(TAG, "room %s: unreadable, its id taken, or the room table full: skipped", rooms[i].str.c_str());
-                skipped++;
-                continue;
-            }
-            h_.events.publish(h_, RoomLoading{*room, p.root});
-        }
-
-        // After users and rooms: a group links to its room and members.
-        for (size_t i = 0; i < groups.size(); i += 2) {
-            int32_t id = 0;
-            const Parsed p(groups[i + 1].str);
-            const bool readable = parse_int(groups[i].str, id) && p.object();
-            // A group whose room or owner is gone (removed while it was not saved) is left out, as one whose id is taken.
-            Group* g = readable && h_.rooms.find(int32(p.root, "room", 0)) && h_.users.find_by_id(int32(p.root, "owner", 0))
-                           ? h_.groups.restore(id)
-                           : nullptr;
-            if (!g) {
-                LOGE(TAG, "group %s: unreadable, its id taken, or its room or owner gone: skipped", groups[i].str.c_str());
-                skipped++;
-                continue;
-            }
-            group_from_record(h_, p.root, *g);
-        }
-
-        // After users: a ticket picked by someone no longer a user is open again.
-        for (size_t i = 0; i < tickets.size(); i += 2) {
-            int32_t id = 0;
-            const Parsed p(tickets[i + 1].str);
-            Ticket* t = parse_int(tickets[i].str, id) && p.object() ? h_.moderation.tickets.restore(id) : nullptr;
-            if (!t) {
-                LOGE(TAG, "ticket %s: unreadable, or its id taken: skipped", tickets[i].str.c_str());
-                skipped++;
-                continue;
-            }
-            ticket_from_record(h_, p.root, *t);
-        }
+        std::string loaded;
+        each_kept([&]<class T, size_t I>() {
+            const size_t n = load_kept<T>(h_, r.replies[FIXED_REPLIES + I].items, skipped);
+            loaded += ", " + std::to_string(n) + " " + Saved<T>::KEY;
+        });
 
         size_t n_friendships = 0;
-        for (size_t i = 0; i < friendships.size(); i += 2) {
+        each_pair(r.replies[FRIENDSHIPS_REPLY].items, [&](std::string_view pair, std::string_view relations) {
             int32_t a = 0, b = 0, ra = 0, rb = 0;
-            if (parse_pair(friendships[i].str, a, b) && parse_pair(friendships[i + 1].str, ra, rb) && valid_relation(ra) &&
-                valid_relation(rb) && h_.friends.restore_friendship(a, b, Relation(ra), Relation(rb)))
+            if (parse_pair(pair, a, b) && parse_pair(relations, ra, rb) && valid_relation(ra) && valid_relation(rb) &&
+                h_.friends.restore_friendship(a, b, Relation(ra), Relation(rb)))
                 n_friendships++;
             else
                 skipped++;  // one of them may have been removed
-        }
+        });
 
         size_t n_requests = 0;
-        for (size_t i = 0; i < requests.size(); i += 2) {
+        each_pair(r.replies[REQUESTS_REPLY].items, [&](std::string_view pair, std::string_view score) {
             int32_t from = 0, to = 0;
             int64_t order = 0;
-            if (parse_pair(requests[i].str, from, to) && parse_int(requests[i + 1].str, order) &&
-                h_.friends.restore_request(from, to, order))
-                n_requests++;
-            else
-                skipped++;
-        }
+            if (parse_pair(pair, from, to) && parse_int(score, order) && h_.friends.restore_request(from, to, order)) n_requests++;
+            else skipped++;
+        });
 
-        LOGI(TAG, "loaded %u accounts, %u users, %u rooms, %u groups, %u friendships, %u friend requests%s", unsigned(n_accounts),
-             unsigned(h_.users.size()), unsigned(std::ranges::distance(h_.rooms.all())), unsigned(h_.groups.size()),
+        LOGI(TAG, "loaded %u accounts%s, %u friendships, %u friend requests%s", unsigned(n_accounts), loaded.c_str(),
              unsigned(n_friendships), unsigned(n_requests), skipped ? " (some skipped: see above)" : "");
         listen();
         saving_ = true;
@@ -330,40 +425,24 @@ void Saver::start(std::function<void(bool)> done) {
 }
 
 void Saver::listen() {
-    h_.events.listen<UserChanged>([this](Hotel&, const UserChanged& e) {
-        if (!(e.what & changed::PERSISTED)) return;
-        dirty_.users.insert(e.user.id);
-        schedule();
-    });
-    // The friendships and requests the user had go as FriendsChanged, from the friends listener before this one.
-    h_.events.listen<UserRemoving>([this](Hotel&, const UserRemoving& e) {
-        dirty_.users.insert(e.user.id);
-        schedule();
+    each_kept([this]<class T, size_t I>() {
+        Saved<T>::listen(h_, [this](int32_t id) {
+            dirty_->kept[I].insert(id);
+            schedule();
+        });
     });
     h_.events.listen<FriendsChanged>([this](Hotel&, const FriendsChanged& e) {
-        dirty_.pairs.insert(std::minmax(e.a, e.b));
-        schedule();
-    });
-    h_.events.listen<RoomChanged>([this](Hotel&, const RoomChanged& e) {
-        dirty_.rooms.insert(e.room_id);
-        schedule();
-    });
-    h_.events.listen<GroupChanged>([this](Hotel&, const GroupChanged& e) {
-        dirty_.groups.insert(e.group_id);
-        schedule();
-    });
-    h_.events.listen<TicketChanged>([this](Hotel&, const TicketChanged& e) {
-        dirty_.tickets.insert(e.ticket_id);
+        dirty_->pairs.insert(std::minmax(e.a, e.b));
         schedule();
     });
     // The account moved with the user (login_follows_rename, before this): its record goes from the old name to the new one.
     h_.events.listen<UserRenamed>([this](Hotel&, const UserRenamed& e) {
-        dirty_.accounts.insert(e.old_name);
-        dirty_.accounts.insert(e.user.username());
+        dirty_->accounts.insert(e.old_name);
+        dirty_->accounts.insert(e.user.username());
         schedule();
     });
     accounts_.on_added([this](const core::Account& a) {
-        dirty_.accounts.insert(a.username);
+        dirty_->accounts.insert(a.username);
         schedule();
     });
 }
@@ -381,62 +460,47 @@ void Saver::schedule() {
 void Saver::commit() {
     if (!saving_ || in_flight_) return;
     flush_user_changes(h_);  // the user changes of the events before, which may not have been published yet: into this transaction
-    if (dirty_.empty()) return;
-    auto written = std::make_shared<Dirty>(std::exchange(dirty_, {}));
+    if (dirty_->empty()) return;
+    auto written = std::exchange(dirty_, std::make_unique<Dirty>());
     std::vector<Command> commands = transaction(*written);
     in_flight_ = true;
-    if (!config_.query(std::move(commands), [this, written](Result& r) { committed(exec_ok(r), std::move(*written)); }))
-        committed(false, std::move(*written));
+    auto shared = std::make_shared<std::unique_ptr<Dirty>>(std::move(written));
+    if (!config_.query(std::move(commands), [this, shared](Result& r) { committed(exec_ok(r), std::move(*shared)); }))
+        committed(false, std::move(*shared));
 }
 
-void Saver::committed(bool ok, Dirty written) {
+void Saver::committed(bool ok, std::unique_ptr<Dirty> written) {
     in_flight_ = false;
     if (!ok) {
         // Everything in it is written again with the next one, as it is then: so nothing is saved half.
         if (!failing_) LOGW(TAG, "could not save the hotel: trying again every second");
         failing_ = true;
         failures_++;
-        written.merge(std::move(dirty_));
+        written->merge(std::move(*dirty_));
         dirty_ = std::move(written);
         return;
     }
     transactions_++;
     if (failing_) LOGI(TAG, "saving again");
     failing_ = false;
-    if (!dirty_.empty()) schedule();
+    if (!dirty_->empty()) schedule();
 }
 
 void Saver::housekeeping() {
-    if (saving_ && !in_flight_ && !dirty_.empty()) commit();
+    if (saving_ && !in_flight_ && !dirty_->empty()) commit();
 }
 
 std::vector<Command> Saver::transaction(const Dirty& d) const {
     std::vector<Command> c;
     c.push_back({"MULTI"});
-    for (int32_t id : d.users) {
-        if (const User* u = h_.users.find_by_id(id))
-            c.push_back({"HSET", key("users"), std::to_string(id), user_to_json(h_, *u)});
-        else
-            c.push_back({"HDEL", key("users"), std::to_string(id)});
-    }
-    for (int32_t id : d.rooms) {
-        if (const Room* r = h_.rooms.find(id))
-            c.push_back({"HSET", key("rooms"), std::to_string(id), room_to_json(h_, *r)});
-        else
-            c.push_back({"HDEL", key("rooms"), std::to_string(id)});
-    }
-    for (int32_t id : d.groups) {
-        if (const Group* g = h_.groups.find(id))
-            c.push_back({"HSET", key("groups"), std::to_string(id), group_to_json(h_, *g)});
-        else
-            c.push_back({"HDEL", key("groups"), std::to_string(id)});
-    }
-    for (int32_t id : d.tickets) {
-        if (Ticket* t = h_.moderation.tickets.find(id))
-            c.push_back({"HSET", key("tickets"), std::to_string(id), ticket_to_json(*t)});
-        else
-            c.push_back({"HDEL", key("tickets"), std::to_string(id)});
-    }
+    each_kept([&]<class T, size_t I>() {
+        for (const int32_t id : d.kept[I]) {
+            if (const T* x = Saved<T>::find(h_, id))
+                c.push_back({"HSET", key(Saved<T>::KEY), std::to_string(id), to_json(h_, *x)});
+            else
+                c.push_back({"HDEL", key(Saved<T>::KEY), std::to_string(id)});
+        }
+    });
     for (const auto& [a, b] : d.pairs) {
         if (h_.friends.are_friends(a, b))
             c.push_back({"HSET", key("friendships"), pair_key(a, b),
@@ -460,10 +524,12 @@ std::vector<Command> Saver::transaction(const Dirty& d) const {
             c.push_back({"HDEL", key("accounts"), name});
         }
     }
-    c.push_back({"HSET", key("counters"), "next_user", std::to_string(h_.users.next_id()), "next_room",
-                 std::to_string(h_.rooms.next_id()), "next_group", std::to_string(h_.groups.next_id()), "next_ticket", std::to_string(h_.moderation.tickets.next_id()), "next_saved_search", std::to_string(h_.next_saved_search_id), "next_item",
-                 std::to_string(inventory::ItemsComponent::next_id()), "next_badge",
-                 std::to_string(inventory::BadgesComponent::next_id())});
+    Command counters{"HSET", key("counters")};
+    for (const Counter& k : COUNTERS) {
+        counters.push_back(k.name);
+        counters.push_back(std::to_string(k.next(h_)));
+    }
+    c.push_back(std::move(counters));
     c.push_back({"EXEC"});
     return c;
 }

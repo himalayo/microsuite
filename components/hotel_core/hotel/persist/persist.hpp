@@ -1,6 +1,6 @@
 // Saving the hotel, for a platform that keeps it (Linux; the board does not), in Redis: accounts, users (with their badges, which
 // come with their achievements, their furniture, their Habbo Club periods, their avatar effects, their clothing and saved outfits,
-// the users they ignore and their saved searches), friendships, friend requests, rooms and groups. The hotel keeps
+// the users they ignore and their saved searches), friendships, friend requests, rooms, groups and call-for-help tickets. The hotel keeps
 // running on what is in RAM and never waits for it: the Saver listens to the hotel's events (hotel/events.hpp) and the account
 // store, notes what changed, and once the event is done writes the current state of each of those records, all in one MULTI/EXEC.
 //
@@ -17,16 +17,20 @@
 //   users             hash  id -> the user, as JSON (user_to_json)
 //   rooms             hash  id -> the room's saved fields, as JSON
 //   groups            hash  id -> the group, its members and whose favourite it is, as JSON (hotel/groups/record.hpp)
+//   tickets           hash  id -> an open or picked call for help, as JSON (hotel/moderation/record.hpp)
 //   friendships       hash  "a:b" (a < b) -> "a's relation:b's relation"
 //   friend_requests   zset  "from:to", scored by the order they were made in
-//   counters          hash  next_user, next_room, next_group, next_saved_search, next_item, next_badge: the ids the next ones
-//                           get, so a removed user's, room's, group's, saved search's, item's or badge's id is never reused
+//   counters          hash  next_user, next_room, next_group, next_ticket, next_saved_search, next_item, next_badge: the ids the
+//                           next ones get, so an id is never given twice
+//
+// Users, rooms, groups and tickets are kept by id alike: persist.cpp's Saved<T> says, for each, its hash and how its record is
+// written and read, and the Saver loads, notes and writes each the same way.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <set>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -38,7 +42,6 @@ namespace hotel {
 struct Hotel;
 struct User;
 struct Room;
-struct Group;
 }  // namespace hotel
 
 namespace hotel::persist {
@@ -56,6 +59,7 @@ class Saver {
 public:
     // Saves h and its accounts (Hotel::accounts).
     Saver(Hotel& h, Config config);
+    ~Saver();
     Saver(const Saver&) = delete;
     Saver& operator=(const Saver&) = delete;
 
@@ -67,23 +71,17 @@ public:
     void housekeeping();
 
     bool saving() const { return saving_; }
-    bool idle() const { return !in_flight_ && dirty_.empty(); }  // everything that changed is written
+    bool idle() const;  // everything that changed is written
     size_t transactions() const { return transactions_; }        // written, since start
     size_t failures() const { return failures_; }                // that failed, since start
 
 private:
-    struct Dirty {
-        std::set<int32_t> users, rooms, groups, tickets;
-        std::set<std::pair<int32_t, int32_t>> pairs;  // (a, b), a < b: their friendship and requests
-        std::set<std::string> accounts;               // usernames
-        bool empty() const { return users.empty() && rooms.empty() && groups.empty() && tickets.empty() && pairs.empty() && accounts.empty(); }
-        void merge(Dirty&& other);
-    };
+    struct Dirty;  // what changed and is to be written (persist.cpp)
 
     void listen();
     void schedule();
     void commit();
-    void committed(bool ok, Dirty written);
+    void committed(bool ok, std::unique_ptr<Dirty> written);
     std::vector<core::redis::Command> transaction(const Dirty& d) const;
     std::string key(const char* name) const { return config_.prefix + name; }
 
@@ -95,7 +93,7 @@ private:
     bool commit_posted_ = false;
     bool in_flight_ = false;
     bool failing_ = false;  // the last transaction failed
-    Dirty dirty_;  // changed since the transaction in flight was made
+    std::unique_ptr<Dirty> dirty_;  // changed since the transaction in flight was made
     size_t transactions_ = 0, failures_ = 0;
 };
 
@@ -106,6 +104,5 @@ std::string user_to_json(Hotel& h, const User& u);
 bool user_from_json(Hotel& h, std::string_view json, User& u);
 std::string room_to_json(Hotel& h, const Room& r);
 bool room_from_json(Hotel& h, std::string_view json, Room& r);
-std::string group_to_json(const Hotel& h, const Group& g);  // hotel/groups/record.hpp's record
 
 }  // namespace hotel::persist
