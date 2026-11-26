@@ -22,6 +22,7 @@
 #include "core/sessions.hpp"
 #include "hotel/events.hpp"
 #include "hotel/groups/groups.hpp"
+#include "hotel/moderation/moderation.hpp"
 #include "hotel/items/definitions.hpp"
 #include "hotel/messenger/friend_graph.hpp"
 #include "hotel/protocol/connection.hpp"
@@ -55,6 +56,7 @@ struct Hotel {
     RoomStore rooms;
     FriendGraph friends;
     GroupStore groups;
+    Moderation moderation;  // tickets and room chat logs (hotel/moderation/moderation.hpp)
     items::DefinitionStore item_definitions;  // furniture definitions, from Redis (hotel/items/definitions.hpp)
     AchievementStore achievements;            // the achievements the hotel progresses (hotel/users/achievement_rules.hpp)
     // The /hotel connections. Their slots never move, so a queued send can hold its Connection (see send).

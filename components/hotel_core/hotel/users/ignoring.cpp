@@ -29,13 +29,17 @@ bool on_ignore_user(Hotel& h, Connection& c, Reader& r) {
     User& u = *c.user;
     User* target = in_same_room(h, u, name);
     if (!target || target == &u) return true;
-    if (!u.ignores(*target)) {
-        u.ignored.push_back(target->id);
+    ignore_user(h, u, *target);
+    return true;
+}
+
+void ignore_user(Hotel& h, User& u, User& target) {
+    if (!u.ignores(target)) {
+        u.ignored.push_back(target.id);
         u.mark_saved();
     }
-    send(c, IgnoreResultComposer{IgnoreResultComposer::IGNORED, target->username()});
-    h.events.publish(h, UserIgnored{u, *target});
-    return true;
+    send_to(u, IgnoreResultComposer{IgnoreResultComposer::IGNORED, target.username()});
+    h.events.publish(h, UserIgnored{u, target});
 }
 
 bool on_unignore_user(Hotel& h, Connection& c, Reader& r) {

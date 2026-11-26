@@ -29,6 +29,10 @@ int32_t send_rights(Hotel& h, User& u, Room& room);
 // an empty AddHabboItem). It only tells them so far: their furniture stays where it is.
 void eject_user_furni(Hotel& h, int32_t user_id);
 
+// Arcturus's Room.kickHabbo: told (when told) that they are kicked, then walked to the door, which takes them out; at once when
+// there is no way there or they stand next to it.
+void kick_from_room(Hotel& h, Room& room, User& target, bool told);
+
 // Arcturus's Room.removeAllRights: each one's furniture back to them, the rights gone, and the level of everyone in the room sent
 // again.
 void remove_all_rights(Hotel& h, Room& room);

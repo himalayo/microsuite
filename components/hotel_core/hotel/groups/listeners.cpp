@@ -6,6 +6,7 @@
 #include "hotel/groups/composers.hpp"
 #include "hotel/groups/handlers.hpp"
 #include "hotel/groups/membership.hpp"
+#include "hotel/groups/parts.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/rooms/rooms.hpp"
 #include "hotel/users/users.hpp"
@@ -58,6 +59,10 @@ void room_changed(Hotel& h, const RoomChanged& e) {
 }  // namespace
 
 void listen_groups(Hotel& h) {
+    // Once there is a group; again while Redis could not be read.
+    h.events.listen<Housekeeping>([](Hotel& h, const Housekeeping&) {
+        if (h.groups.size() > 0) load_group_colours(h);
+    });
     h.events.listen<RightsFiguring>(group_rights);
     h.events.listen<ProfileShowing>(profile_groups);
     h.events.listen<RoomEntered>(badges_worn);

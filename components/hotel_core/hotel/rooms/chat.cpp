@@ -8,6 +8,7 @@
 
 #include "core/clock.hpp"
 #include "hotel/common/text.hpp"
+#include "hotel/hotel.hpp"
 #include "hotel/rooms/composers.hpp"
 #include "hotel/rooms/entry.hpp"
 #include "hotel/rooms/expressions.hpp"
@@ -27,7 +28,6 @@ constexpr std::string_view CHAT_COLORS[] = {"@red@", "@cyan@", "@blue@", "@green
 
 int64_t now_s() { return core::now_us() / core::US_PER_S; }
 
-int32_t mute_left(const User& u) { return int32_t(std::max<int64_t>(0, u.room_state.mute_end_s - now_s())); }
 
 // Arcturus's RoomChatMessage.checkEmotion: the first kind of face found, in this order.
 int32_t emotion_of(std::string_view m) {
@@ -45,16 +45,12 @@ void remove_all(std::string& s, std::string_view what) {
     for (size_t i; (i = s.find(what)) != std::string::npos;) s.erase(i, what.size());
 }
 
-// Arcturus's floodMuteHabbo and Habbo.mute: longer each time, and told how long in two packets.
+// Arcturus's floodMuteHabbo: longer each time.
 void flood_mute(User& u) {
     u.room_state.muted_count++;
     const int32_t seconds = FLOOD_MUTE_S + FLOOD_MUTE_S * u.room_state.muted_count * u.room_state.muted_count;
     u.room_state.chat_counter = 0;
-    if (u.rank().no_mute == Access::Yes) return;
-    if (mute_left(u) == 0) u.room_state.mute_end_s = now_s();
-    u.room_state.mute_end_s += seconds;
-    send_to(u, SecondsComposer{packets::out::FLOOD_COUNTER, mute_left(u)});
-    send_to(u, SecondsComposer{packets::out::MUTED_WHISPER, mute_left(u)});
+    mute_user(u, seconds);
 }
 
 // Arcturus's check in Room.talk: past 3 messages, the room's chat protection (0, 1 or 2) decides; the owner is never muted.
@@ -126,7 +122,7 @@ void talk(Room& room, RoomUnit& unit, std::string message, int32_t emotion, int3
 }
 
 // Talk, Shout and Whisper, as Arcturus's events and RoomChatMessage.
-bool on_chat(Connection& c, Reader& r, ChatType type) {
+bool on_chat(Hotel& h, Connection& c, Reader& r, ChatType type) {
     std::string_view text = r.str();
     // The bubble may be missing: Arcturus then uses the normal one.
     int32_t bubble = r.ok() && r.remaining() >= 4 ? r.i32() : BUBBLE_NORMAL;
@@ -153,18 +149,30 @@ bool on_chat(Connection& c, Reader& r, ChatType type) {
     if (text::chars(message) > CHAT_MAX_LENGTH) return true;  // Arcturus reports a scripter, and drops it
     if (type == ChatType::Whisper && !target) return true;
     talk(*room, *unit, std::move(message), emotion, bubble, type, target);
+    // As Arcturus logs it: the text as the user wrote it, heard or not.
+    h.events.publish(h, UserChatted{*room, u, text, target ? target->id : 0});
     return true;
 }
 
 }  // namespace
 
+int32_t mute_left(const User& u) { return int32_t(std::max<int64_t>(0, u.room_state.mute_end_s - now_s())); }
+
+void mute_user(User& u, int32_t seconds) {
+    if (seconds <= 0 || u.rank().no_mute == Access::Yes) return;
+    if (mute_left(u) == 0) u.room_state.mute_end_s = now_s();
+    u.room_state.mute_end_s += seconds;
+    send_to(u, SecondsComposer{packets::out::FLOOD_COUNTER, mute_left(u)});
+    send_to(u, SecondsComposer{packets::out::MUTED_WHISPER, mute_left(u)});
+}
+
 void forget_chat(User& user) {
     if (user.room_state.chat_counter > 0) user.room_state.chat_counter--;
 }
 
-bool on_talk(Hotel&, Connection& c, Reader& r) { return on_chat(c, r, ChatType::Talk); }
-bool on_shout(Hotel&, Connection& c, Reader& r) { return on_chat(c, r, ChatType::Shout); }
-bool on_whisper(Hotel&, Connection& c, Reader& r) { return on_chat(c, r, ChatType::Whisper); }
+bool on_talk(Hotel& h, Connection& c, Reader& r) { return on_chat(h, c, r, ChatType::Talk); }
+bool on_shout(Hotel& h, Connection& c, Reader& r) { return on_chat(h, c, r, ChatType::Shout); }
+bool on_whisper(Hotel& h, Connection& c, Reader& r) { return on_chat(h, c, r, ChatType::Whisper); }
 
 namespace {
 bool show_typing(Connection& c, bool typing) {

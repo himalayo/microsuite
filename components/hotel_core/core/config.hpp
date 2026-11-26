@@ -52,6 +52,13 @@ constexpr int SESSION_TTL_MIN_S = 5;  // shortest lifetime a client may request
 #define HOTEL_MAX_OUT_PACKET (48 * 1024)  // the longest packet sent (hotel::send): the catalog's index for staff, with every page, is
                                           // about 38 KB of the base database's
 #endif
+#ifndef HOTEL_CHATLOG_LINES
+#define HOTEL_CHATLOG_LINES 20  // room chat the mod tool keeps of each room and of each user (hotel/moderation/chatlog.hpp); Arcturus
+                                // shows 150 of its database's
+#endif
+#ifndef HOTEL_MAX_TICKETS
+#define HOTEL_MAX_TICKETS 16  // calls for help open at once (hotel/moderation/tickets.hpp); more are not taken
+#endif
 #ifndef HOTEL_MAX_SOCKETS
 #define HOTEL_MAX_SOCKETS 7  // the ESP32's httpd max_open_sockets, shared by every endpoint
 #endif
@@ -68,6 +75,8 @@ constexpr size_t PACKET_CHUNKS_KEPT = HOTEL_PACKET_CHUNKS_KEPT;
 constexpr size_t MAX_INVENTORY_ITEMS = HOTEL_MAX_INVENTORY_ITEMS;
 constexpr size_t MAX_ROOM_ITEMS = HOTEL_MAX_ROOM_ITEMS;
 constexpr size_t MAX_OUT_PACKET = HOTEL_MAX_OUT_PACKET;
+constexpr size_t CHATLOG_LINES = HOTEL_CHATLOG_LINES;
+constexpr size_t MAX_TICKETS = HOTEL_MAX_TICKETS;
 constexpr size_t MAX_SOCKETS = HOTEL_MAX_SOCKETS;  // the most WebSockets open at once on each endpoint
 constexpr int64_t AUTH_TIMEOUT_US = 5 * US_PER_S;  // a new WebSocket must authenticate within this
 

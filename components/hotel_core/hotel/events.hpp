@@ -48,6 +48,18 @@ struct RoomChanged {
     int32_t room_id;
 };
 
+// A ticket was made, changed or closed (hotel/moderation/tickets.hpp's TicketStore::changed). Published at once; the ticket may be
+// gone.
+struct TicketChanged {
+    int32_t ticket_id;
+};
+
+// Once a second, from the platform's housekeeping (hotel::housekeeping), for what is done by the clock. now_s is
+// core::now_us()'s, in seconds.
+struct Housekeeping {
+    int64_t now_s;
+};
+
 // A group was created or removed, or something saved of it changed (GroupStore::changed): who is in it, its look, its settings, whose
 // favourite it is. Published at once; the group may be gone.
 struct GroupChanged {
@@ -123,6 +135,13 @@ struct UnitWalkedOn {
 };
 
 // ---- logging in and out (hotel/login.hpp) ----
+
+// A login for the user is about to take over (hotel/login.cpp): a listener may refuse it, as moderation does a banned user's. When
+// refused, the login goes no further and the connection is closed; nothing else of the user changes.
+struct LoginChecking {
+    User& user;
+    bool& refused;
+};
 
 // A login for the user is taking over, before it is linked to them: any older connection of theirs is closing, so nothing sent to
 // the user now reaches a client. What the user was doing in the hotel ends here (out of their room); what they own wakes up.
@@ -233,6 +252,15 @@ struct UserMuted {
     int32_t minutes;
 };
 
+// The user said something in the room (Talk, Shout or Whisper; to: who a whisper was to, otherwise 0), as they wrote it, whether
+// anyone heard it or not: what moderation logs (Arcturus's chatlogs_room). Published after the room has handled it.
+struct UserChatted {
+    Room& room;
+    User& user;
+    std::string_view message;
+    int32_t to = 0;
+};
+
 // The user opened the room settings' moderation tab (it asks for a room's ban list).
 struct RoomModerationSeen {
     User& user;
@@ -297,6 +325,7 @@ using Events = core::EventBus<Hotel, UserChanged, UserRemoving, FriendsChanged, 
                               UnitEntered, RoomEntered, EffectChosen, BadgesWorn, AchievementLevelledUp, ClubJoined, FriendshipMade,
                               FurniturePlaced, StickyPlaced, RoomPainted, VisitorLeft, UserKicked, UserMuted, RoomModerationSeen,
                               LookSaved, MottoSaved, RespectGiven, UserIgnored, UserRenamed, UserSaving, UserLoading, RoomSaving,
-                              RoomLoading, GroupChanged, RightsFiguring, ProfileShowing>;
+                              RoomLoading, GroupChanged, RightsFiguring, ProfileShowing, TicketChanged, Housekeeping, LoginChecking,
+                              UserChatted>;
 
 }  // namespace hotel

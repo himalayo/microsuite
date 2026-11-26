@@ -9,7 +9,7 @@
 #include "hotel/catalog/club_gifts.hpp"
 #include "hotel/catalog/routes.hpp"
 #include "hotel/groups/handlers.hpp"
-#include "hotel/groups/parts.hpp"
+#include "hotel/moderation/record.hpp"
 #include "hotel/inventory/record.hpp"
 #include "hotel/items/interactions/interactions.hpp"
 #include "hotel/login.hpp"
@@ -58,7 +58,8 @@ Hotel::Hotel(core::AccountStore& accounts, core::SessionStore& sessions)
       users([this] { schedule_user_changes(*this); }, login_naming(*this)),
       rooms([this](int32_t id) { events.publish(*this, RoomChanged{id}); }),
       friends(users, [this](int32_t a, int32_t b) { events.publish(*this, FriendsChanged{a, b}); }),
-      groups([this](int32_t id) { events.publish(*this, GroupChanged{id}); }) {
+      groups([this](int32_t id) { events.publish(*this, GroupChanged{id}); }),
+      moderation([this](int32_t id) { events.publish(*this, TicketChanged{id}); }) {
     // The hotel's own listeners, in the order they are told: what a listener sends goes out in this order.
     listen_rooms(events);             // rooms follow the users in them (hotel/rooms/listeners.hpp)
     listen_messenger(events);         // friends told of a user's changes; a removed user's friendships gone
@@ -69,12 +70,14 @@ Hotel::Hotel(core::AccountStore& accounts, core::SessionStore& sessions)
     listen_club_gifts(events);        // the monthly club gift's notice
     listen_badges(events);            // the staff badges a user may keep
     listen_tour(events);              // the new-user tour, from its first step at every login
+    listen_moderation(*this);         // the mod tool for staff and a sanction's status at login; chat logged; bans kept out
     listen_navigator(events);         // the default saved searches, last of the login packets
     // What each module saves of a user or a room (hotel/persist/record.hpp), in the order it is written.
     listen_user_record(events);
     inventory::listen_record(events);
     listen_navigator_record(events);
     listen_rooms_record(events);
+    listen_user_moderation_records(*this);
 
     // Each module's packets.
     route_login(router);
@@ -85,6 +88,7 @@ Hotel::Hotel(core::AccountStore& accounts, core::SessionStore& sessions)
     items::route(router);
     route_catalog(router);
     route_groups(router);
+    route_moderation(router);
 }
 
 void start(Hotel& h) { listen_ended_sessions(h); }
@@ -118,7 +122,7 @@ void housekeeping(Hotel& h, int64_t now_us) {
         if (!c.outbox.empty() && !c.flush_posted) flush(c, c.serial);  // its flush could not be posted
     }
     expire_club(h.users, now_us / core::US_PER_S);
-    if (h.groups.size() > 0) load_group_colours(h);  // once there is a group; again when Redis could not be read
+    h.events.publish(h, Housekeeping{now_us / core::US_PER_S});
     flush_user_changes(h);  // in case posting the flush failed
 }
 

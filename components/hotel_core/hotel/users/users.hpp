@@ -17,6 +17,7 @@
 #include "hotel/inventory/inventory.hpp"
 #include "hotel/catalog/state.hpp"
 #include "hotel/groups/group.hpp"
+#include "hotel/moderation/user.hpp"
 #include "hotel/navigator/state.hpp"
 #include "hotel/rooms/state.hpp"
 
@@ -168,6 +169,7 @@ struct User {
     std::vector<RoomVisit> room_visits;
     static constexpr size_t MAX_ROOM_VISITS = 25;
     UserNavigator navigator;  // hotel/navigator/state.hpp
+    UserModeration moderation;  // sanctions, a ban, calls for help (hotel/moderation/user.hpp)
     bool nux = false;  // the new-user tour has begun (Arcturus's users_settings.nux): its first help bubble, in one's own room
     // The tour's next step this session (hotel/users/tour.hpp), from 1; and whether it had begun when the user logged in, for its
     // lobby offer (Arcturus's nuxStep and nuxReward, which it loads at every login). Not saved.

@@ -44,6 +44,9 @@ bool on_secure_login(Hotel& h, Connection& c, Reader& r) {
     const core::Session* s = h.sessions.find_by_token(ticket);
     if (!s) return false;
     User& u = *h.users.add(s->user);  // finds the existing user first
+    bool refused = false;
+    h.events.publish(h, LoginChecking{u, refused});
+    if (refused) return false;  // closes this connection; an older one of the user's is left as it was
     // One connection per user: a new login replaces the old one. The old socket closes later; the user stays online through this one.
     if (Connection* old = connection_of(u)) disconnect(*old);
     h.events.publish(h, UserLoggingIn{u});  // the new client starts at the hotel view
@@ -75,7 +78,7 @@ bool on_secure_login(Hotel& h, Connection& c, Reader& r) {
     send(c, GameCenterAccountInfoComposer{3, 100});
     send(c, GameCenterAccountInfoComposer{0, 100});
     send_user_club(c, u, UserClubComposer::RESPONSE_LOGIN, now_s);
-    // Arcturus also sends ModTool here to staff with acc_supporttool. There is no mod tool yet, and no rank has that permission.
+    // Arcturus sends ModTool here to staff with acc_supporttool: moderation does, first on UserLoggedIn.
     h.events.publish(h, UserLoggedIn{u});
     return true;
 }

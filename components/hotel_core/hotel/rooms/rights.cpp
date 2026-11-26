@@ -71,10 +71,10 @@ void unban(Hotel& h, Room& room, int32_t user_id) {
     send_room(room, RoomUserIdComposer{packets::out::ROOM_UNBANNED, room.id, user_id});
 }
 
-// Arcturus's Room.kickHabbo(habbo, true): told, then walked to the door, which takes them out; at once when there is no way there
-// or they stand next to it.
-void kick(Hotel& h, Room& room, User& target) {
-    send_to(target, GenericErrorComposer{GenericErrorComposer::KICKED});
+}  // namespace
+
+void kick_from_room(Hotel& h, Room& room, User& target, bool told) {
+    if (told) send_to(target, GenericErrorComposer{GenericErrorComposer::KICKED});
     RoomUnit* unit = room.unit_of(target);
     if (!unit || !room.model_data) return;
     const RoomModel& m = *room.model_data;
@@ -86,8 +86,6 @@ void kick(Hotel& h, Room& room, User& target) {
         leave_room(h, target, true);
     }
 }
-
-}  // namespace
 
 int32_t send_rights(Hotel& h, User& u, Room& room) {
     int32_t level = RIGHTS_NONE;
@@ -220,7 +218,7 @@ bool on_kick(Hotel& h, Connection& c, Reader& r) {
     }
     if (is_room_owner(room, *target)) return true;
     if (has_rights(room, u) || u.rank().any_room_owner == Access::Yes || u.rank().ambassador == Access::Yes) {
-        kick(h, room, *target);
+        kick_from_room(h, room, *target, true);
         h.events.publish(h, UserKicked{room, u, *target});
     }
     return true;

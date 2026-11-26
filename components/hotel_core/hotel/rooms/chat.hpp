@@ -26,6 +26,14 @@ bool on_whisper(Hotel& h, Connection& c, Reader& r);
 bool on_start_typing(Hotel& h, Connection& c, Reader& r);
 bool on_stop_typing(Hotel& h, Connection& c, Reader& r);
 
+// Arcturus's Habbo.mute: the user says nothing anywhere for seconds more (from now, when not muted), and is told how long, twice
+// (FloodCounter, RemainingMute). Not for staff with acc_nomute. (Arcturus also sends the user's room IgnoreResult 2, which Nitro
+// takes for "ignored": not here.)
+void mute_user(User& u, int32_t seconds);
+
+// The seconds of the user's mute left, 0 when they may talk (Arcturus's HabboStats.remainingMuteTime).
+int32_t mute_left(const User& u);
+
 // Every other room tick: one message of the user's flood count forgotten.
 void forget_chat(User& user);
 

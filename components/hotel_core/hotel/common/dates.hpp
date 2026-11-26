@@ -35,6 +35,25 @@ inline std::string calendar_date(int64_t clock_s) {
     return buf;
 }
 
+// "HH:mm", for chat logs (SimpleDateFormat's, in Arcturus's time zone: UTC here).
+inline std::string hour_minute(int64_t clock_s) {
+    const std::tm tm = utc(clock_s);
+    char buf[24];
+    std::snprintf(buf, sizeof buf, "%02d:%02d", tm.tm_hour, tm.tm_min);
+    return buf;
+}
+
+// Java's Date.toString, "EEE MMM dd HH:mm:ss zzz yyyy", in UTC.
+inline std::string java_date(int64_t clock_s) {
+    static constexpr const char* DAYS[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+    static constexpr const char* MONTHS[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    const std::tm tm = utc(clock_s);
+    char buf[64];
+    std::snprintf(buf, sizeof buf, "%s %s %02d %02d:%02d:%02d UTC %04d", DAYS[tm.tm_wday % 7], MONTHS[tm.tm_mon % 12], tm.tm_mday,
+                  tm.tm_hour, tm.tm_min, tm.tm_sec, tm.tm_year + 1900);
+    return buf;
+}
+
 // Unix seconds, as Arcturus keeps times.
 inline int64_t unix_s(int64_t clock_s) { return clock_s + (int64_t(std::time(nullptr)) - core::now_us() / core::US_PER_S); }
 

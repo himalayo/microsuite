@@ -8,6 +8,7 @@
 #include <limits>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 #include <string_view>
 
@@ -136,6 +137,18 @@ protected:
 
 private:
     std::string_view name_;
+};
+
+// A message box: Arcturus's habbo.alert.
+class GenericAlertComposer : public Composer {
+public:
+    explicit GenericAlertComposer(std::string message) : Composer(packets::out::GENERIC_ALERT), message_(std::move(message)) {}
+
+protected:
+    void body(Writer& w) const override { w.str(message_); }
+
+private:
+    std::string message_;
 };
 
 // [int32 result][str username]: Arcturus's RoomUserIgnoredComposer. Nitro adds the user to its ignore list on IGNORED and takes

@@ -11,6 +11,7 @@
 #include "hotel/items/interactions/common.hpp"
 #include "hotel/items/interactions/interactions.hpp"
 #include "hotel/rooms/composers.hpp"
+#include "hotel/users/composers.hpp"
 #include "hotel/users/users.hpp"
 
 namespace hotel::items::interactions {

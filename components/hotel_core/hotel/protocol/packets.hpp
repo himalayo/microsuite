@@ -168,6 +168,31 @@ constexpr uint16_t GROUP_BADGE_PARTS = 813;
 constexpr uint16_t GUILD_MEMBERSHIPS = 367;     // Nitro's CatalogGroups: the groups one is in
 constexpr uint16_t GROUP_FURNI_INFO = 2651;     // a group furniture's menu
 constexpr uint16_t GET_HABBO_GROUP_BADGES = 21;
+// The mod tool, and calling for help (hotel/moderation)
+constexpr uint16_t MODTOOL_USER_INFO = 3295;
+constexpr uint16_t MODTOOL_ROOM_INFO = 707;
+constexpr uint16_t MODTOOL_ROOM_CHATLOG = 2587;
+constexpr uint16_t MODTOOL_USER_CHATLOG = 1391;
+constexpr uint16_t MODTOOL_ROOM_VISITS = 3526;
+constexpr uint16_t MODTOOL_TICKET_CHATLOG = 211;   // Nitro's GET_CFH_CHATLOG
+constexpr uint16_t MODTOOL_MESSAGE = 1840;         // Arcturus's ModToolAlertEvent
+constexpr uint16_t MODTOOL_KICK = 2582;
+constexpr uint16_t MODTOOL_ROOM_ALERT = 3842;
+constexpr uint16_t MODTOOL_MODERATE_ROOM = 3260;   // Arcturus's ModToolChangeRoomSettingsEvent
+constexpr uint16_t MODTOOL_SANCTION_ALERT = 229;
+constexpr uint16_t MODTOOL_SANCTION_MUTE = 1945;
+constexpr uint16_t MODTOOL_SANCTION_BAN = 2766;
+constexpr uint16_t MODTOOL_SANCTION_TRADE_LOCK = 3742;
+constexpr uint16_t MODTOOL_PICK_TICKETS = 15;
+constexpr uint16_t MODTOOL_RELEASE_TICKETS = 1572;
+constexpr uint16_t MODTOOL_CLOSE_TICKETS = 2067;
+constexpr uint16_t MODTOOL_TICKET_TOPIC = 1392;    // Nitro's MODTOOL_SANCTION, Arcturus's ModToolIssueChangeTopicEvent
+constexpr uint16_t MODTOOL_CLOSE_TICKET_DEFAULT = 2717;
+constexpr uint16_t CALL_FOR_HELP = 1691;
+constexpr uint16_t CALL_FOR_HELP_FROM_IM = 2950;
+constexpr uint16_t PENDING_CALLS_FOR_HELP = 3267;  // Arcturus's RequestReportRoomEvent
+constexpr uint16_t GUIDE_REPORTING_STATUS = 3786;  // Arcturus's RequestReportUserBullyingEvent
+constexpr uint16_t SANCTION_STATUS = 2746;         // Nitro's GET_CFH_STATUS, Arcturus's MySanctionStatusEvent
 }
 
 // server -> client
@@ -329,6 +354,21 @@ constexpr uint16_t GROUP_CONFIRM_MEMBER_REMOVE = 1876;
 constexpr uint16_t GROUP_DEACTIVATED = 3129;     // the room's group is gone
 constexpr uint16_t GUILD_EDIT_FAILED = 3988;
 constexpr uint16_t GUILD_MEMBER_MGMT_FAILED = 818;
+// The mod tool, and calling for help (hotel/moderation)
+constexpr uint16_t MODERATOR_INIT = 2696;            // Arcturus's ModToolComposer
+constexpr uint16_t ISSUE_INFO = 3609;
+constexpr uint16_t MODERATOR_USER_INFO = 2866;
+constexpr uint16_t MODERATOR_ROOM_INFO = 1333;
+constexpr uint16_t ROOM_CHATLOG = 3434;
+constexpr uint16_t USER_CHATLOG = 3377;
+constexpr uint16_t ROOM_VISITS = 1752;
+constexpr uint16_t CFH_CHATLOG = 607;
+constexpr uint16_t ISSUE_CLOSE_NOTIFICATION = 934;   // Arcturus's ModToolIssueHandledComposer
+constexpr uint16_t CALL_FOR_HELP_RESULT = 3635;      // Arcturus's ModToolReportReceivedAlertComposer
+constexpr uint16_t PENDING_CALLS_FOR_HELP = 1121;    // Arcturus's ReportRoomFormComposer
+constexpr uint16_t GUIDE_REPORTING_STATUS = 3463;    // Arcturus's BullyReportRequestComposer
+constexpr uint16_t SANCTION_STATUS = 2221;           // Arcturus's ModToolSanctionInfoComposer
+constexpr uint16_t CALL_FOR_HELP_DISABLED = 1651;    // Arcturus's HelperRequestDisabledComposer
 }  // namespace out
 
 }  // namespace hotel::packets

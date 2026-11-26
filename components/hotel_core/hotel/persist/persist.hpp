@@ -73,10 +73,10 @@ public:
 
 private:
     struct Dirty {
-        std::set<int32_t> users, rooms, groups;
+        std::set<int32_t> users, rooms, groups, tickets;
         std::set<std::pair<int32_t, int32_t>> pairs;  // (a, b), a < b: their friendship and requests
         std::set<std::string> accounts;               // usernames
-        bool empty() const { return users.empty() && rooms.empty() && groups.empty() && pairs.empty() && accounts.empty(); }
+        bool empty() const { return users.empty() && rooms.empty() && groups.empty() && tickets.empty() && pairs.empty() && accounts.empty(); }
         void merge(Dirty&& other);
     };
 

@@ -161,18 +161,6 @@ public:
     AlertLimitedSoldOutComposer() : Composer(packets::out::ALERT_LIMITED_SOLD_OUT) {}
 };
 
-// A message box: Arcturus's habbo.alert.
-class GenericAlertComposer : public Composer {
-public:
-    explicit GenericAlertComposer(std::string message) : Composer(packets::out::GENERIC_ALERT), message_(std::move(message)) {}
-
-protected:
-    void body(Writer& w) const override { w.str(message_); }
-
-private:
-    std::string message_;
-};
-
 // The discount for buying many of an offer at once, as purchases are priced (hotel/catalog/purchase.hpp).
 struct Discount {
     static constexpr int32_t MAXIMUM_ALLOWED_ITEMS = 100;

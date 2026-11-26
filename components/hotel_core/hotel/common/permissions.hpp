@@ -63,18 +63,34 @@ struct Rank {
     Access ads_background = Access::No;             // acc_ads_background: sets an ad background's image
     Access any_chat_color = Access::No;             // acc_anychatcolor: chooses the staff chat bubbles too
     Access guild_admin = Access::No;                // acc_guild_admin: runs any group as its owner
+    // The mod tool (hotel/moderation): using it at all, and what its parts show (ModeratorInit's flags).
+    Access support_tool = Access::No;     // acc_supporttool: the mod tool, its lookups, sanctions and tickets
+    Access modtool_ticket_q = Access::No;  // acc_modtool_ticket_q: the open tickets in ModeratorInit
+    Access modtool_user_logs = Access::No;  // acc_modtool_user_logs
+    Access modtool_user_alert = Access::No;  // acc_modtool_user_alert
+    Access modtool_user_kick = Access::No;   // acc_modtool_user_kick
+    Access modtool_user_ban = Access::No;    // acc_modtool_user_ban
+    Access modtool_room_info = Access::No;   // acc_modtool_room_info
+    Access modtool_room_logs = Access::No;   // acc_modtool_room_logs
 
     // Worked out from prefix, as Arcturus does, so the two can never disagree.
     constexpr bool has_prefix() const { return !prefix.empty(); }
 };
 
+// The whole mod tool, as ranks 3, 4, 5 and 7 have it.
+#define MOD_TOOL                                                                                                                   \
+    .support_tool = Access::Yes, .modtool_ticket_q = Access::Yes, .modtool_user_logs = Access::Yes,                                \
+    .modtool_user_alert = Access::Yes, .modtool_user_kick = Access::Yes, .modtool_user_ban = Access::Yes,                          \
+    .modtool_room_info = Access::Yes, .modtool_room_logs = Access::Yes
+
 // Ordered by id, starting at 1.
 inline constexpr Rank RANKS[] = {
     {.id = 1, .level = 1, .name = "Member"},
-    {.id = 2, .level = 2, .name = "VIP"},
-    {.id = 3, .level = 3, .name = "X"},
-    {.id = 4, .level = 4, .name = "Support"},
-    {.id = 5, .level = 5, .name = "Moderator"},
+    // The data gives VIP the mod tool, with none of its parts; and Super Mod none of it.
+    {.id = 2, .level = 2, .name = "VIP", .support_tool = Access::Yes},
+    {.id = 3, .level = 3, .name = "X", MOD_TOOL},
+    {.id = 4, .level = 4, .name = "Support", MOD_TOOL},
+    {.id = 5, .level = 5, .name = "Moderator", MOD_TOOL},
     {.id = 6, .level = 6, .name = "Super Mod"},
     {.id = 7, .level = 7, .name = "Administrator", .badge = "ADM", .prefix = "ADM", .prefix_color = "#A1A1A1", .ambassador = Access::Yes,
      .infinite_friends = Access::Yes, .any_room_owner = Access::Yes, .enter_any_room = Access::Yes, .full_rooms = Access::Yes,
@@ -83,8 +99,9 @@ inline constexpr Rank RANKS[] = {
      .helper_give_guide_tours = Access::Yes, .helper_judge_chat_reviews = Access::Yes, .floorplan_editor = Access::Yes,
      .camera = Access::Yes, .unkickable = Access::Yes, .mute_anyone = Access::Yes,
      .move_rotate = Access::Yes, .place_furni = Access::Yes, .ads_background = Access::Yes, .any_chat_color = Access::Yes,
-     .guild_admin = Access::Yes},
+     .guild_admin = Access::Yes, MOD_TOOL},
 };
+#undef MOD_TOOL
 
 inline constexpr const Rank& DEFAULT_RANK = RANKS[0];  // what a new user gets
 
