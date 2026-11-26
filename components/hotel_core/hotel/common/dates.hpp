@@ -12,8 +12,7 @@
 namespace hotel::dates {
 
 inline std::tm utc(int64_t clock_s) {
-    const int64_t now_s = core::now_us() / core::US_PER_S;
-    const std::time_t at = std::time_t(clock_s + (int64_t(std::time(nullptr)) - now_s));
+    const std::time_t at = std::time_t(clock_s + core::unix_offset_s());
     std::tm tm{};
     gmtime_r(&at, &tm);
     return tm;
@@ -55,6 +54,6 @@ inline std::string java_date(int64_t clock_s) {
 }
 
 // Unix seconds, as Arcturus keeps times.
-inline int64_t unix_s(int64_t clock_s) { return clock_s + (int64_t(std::time(nullptr)) - core::now_us() / core::US_PER_S); }
+inline int64_t unix_s(int64_t clock_s) { return clock_s + core::unix_offset_s(); }
 
 }  // namespace hotel::dates

@@ -415,6 +415,21 @@ void renamed_account_moves() {
 
 // Times are Unix seconds when saved, and on core::now_us()'s clock in RAM: club periods, effects' activations, bans' ends and room
 // visits.
+// The offset to Unix time stays put as the clock goes through a second: taken as two whole seconds apart, it went one up or down as
+// their fractions fell, and a time written twice could be written two ways (persist_fuzz found a user whose record did not settle).
+void unix_offset_steady() {
+    const int64_t base = fake::now_us;
+    const int64_t first = core::unix_offset_s();
+    for (const int64_t us : {1, 250000, 499999, 500001, 999999, 1000001}) {
+        fake::now_us = base + us;
+        CHECK(core::unix_offset_s() == first);
+    }
+    fake::now_us = base + 3600 * core::US_PER_S;  // the clock an hour on, the wall clock not: a step, taken again
+    CHECK(core::unix_offset_s() == first - 3600);
+    fake::now_us = base;
+    CHECK(core::unix_offset_s() == first);
+}
+
 void times_saved_as_unix() {
     const int64_t unix_now = int64_t(std::time(nullptr));
     const int64_t now_s = core::now_us() / core::US_PER_S;
@@ -466,5 +481,5 @@ int main() {
                       {"not_loaded_without_redis", not_loaded_without_redis},
                       {"records_round_trip", records_round_trip},
                       {"renamed_account_moves", renamed_account_moves},
-                      {"times_saved_as_unix", times_saved_as_unix}});
+                      {"unix_offset_steady", unix_offset_steady}, {"times_saved_as_unix", times_saved_as_unix}});
 }

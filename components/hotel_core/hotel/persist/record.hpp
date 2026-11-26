@@ -18,7 +18,7 @@ namespace hotel::record {
 
 // What to add to a time on core::now_us()'s clock, in seconds, to make it Unix time (and to take off a saved time to bring it
 // back): times are saved as Unix seconds, since the clock starts again with the process.
-inline int64_t unix_offset_s() { return int64_t(std::time(nullptr)) - core::now_us() / core::US_PER_S; }
+inline int64_t unix_offset_s() { return core::unix_offset_s(); }
 
 inline const cJSON* item(const cJSON* o, const char* name) { return cJSON_GetObjectItemCaseSensitive(o, name); }
 
