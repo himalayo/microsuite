@@ -59,6 +59,12 @@ public:
     // The account whose name matches username, ignoring case, or nullptr. Checks no password.
     const Account* find(std::string_view username) const;
 
+    enum class Renamed { ok, no_account, invalid_username, taken };
+    // Moves the ready, not configured account called from (ignoring case) to to, keeping its password: no_account otherwise. to
+    // must be a valid username not taken by another account; only its case may differ from from. Saved where accounts are, as any
+    // change: the saver watches the hotel's renames (hotel/persist). Game thread.
+    Renamed rename(std::string_view from, std::string_view to);
+
     size_t count() const;
     void clear();  // for tests
 

@@ -7,6 +7,9 @@ set -euo pipefail
 WHAT=$1
 : "${HOTEL_SECRETS_FILE:?} ${LINUX_BUILD:?} ${FUZZ_SECONDS:?}"
 run() { [ "$WHAT" = all ] || [ "$WHAT" = "$1" ]; }
+. scripts/jobs.sh
+export CMAKE_BUILD_PARALLEL_LEVEL
+CMAKE_BUILD_PARALLEL_LEVEL=$(build_jobs)  # cmake --build's ninja -j: the container's memory, not its CPUs
 secret() { python3 -c "import sys; sys.path.insert(0, 'scripts'); import hotel_secrets; print(hotel_secrets.read()['$1'])"; }
 
 PORT=18080

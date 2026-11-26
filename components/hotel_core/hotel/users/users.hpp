@@ -15,7 +15,9 @@
 #include "core/crypto.hpp"
 #include "hotel/common/permissions.hpp"
 #include "hotel/inventory/inventory.hpp"
+#include "hotel/catalog/state.hpp"
 #include "hotel/navigator/state.hpp"
+#include "hotel/rooms/state.hpp"
 
 namespace hotel {
 
@@ -38,9 +40,10 @@ constexpr uint32_t LOOK = 1u << 2;
 constexpr uint32_t MOTTO = 1u << 3;
 constexpr uint32_t GENDER = 1u << 4;
 constexpr uint32_t SAVED = 1u << 5;    // something only saving cares about: credits, currencies, achievements, rank, ...
-constexpr uint32_t CREATED = 1u << 6;  // new in the store (UserStore::add)
+constexpr uint32_t CREATED = 1u << 6;   // new in the store (UserStore::add)
+constexpr uint32_t USERNAME = 1u << 7;  // renamed (UserStore::rename)
 // What a saved user record holds (hotel/persist): a change to any of these is to be written.
-constexpr uint32_t PERSISTED = LOOK | MOTTO | GENDER | SAVED | CREATED;
+constexpr uint32_t PERSISTED = LOOK | MOTTO | GENDER | SAVED | CREATED | USERNAME;
 }  // namespace changed
 
 // A user, by id, to hold across an async step (a Redis query, a posted task) instead of a User& that could be removed meanwhile:
@@ -62,11 +65,16 @@ struct User {
 
     int32_t id = -1;
     UserRef ref() const { return {id}; }
-    const std::string& username() const { return username_; }  // set once, by UserStore::add
+    const std::string& username() const { return username_; }  // set by UserStore: add, restore and rename
 
     // ---- watched: each setter records what changed, when it did ----
     bool online() const { return online_; }  // true while the user has a /hotel connection
-    void set_online(bool v) { set(online_, v, changed::ONLINE); }
+    // Logging in or out is also when the user was last online (Arcturus's last_online), which is saved.
+    void set_online(bool v) {
+        last_online_s = core::now_us() / core::US_PER_S;
+        set(online_, v, changed::ONLINE);
+        mark_saved();
+    }
     bool in_room() const { return in_room_; }
     void set_in_room(bool v) { set(in_room_, v, changed::IN_ROOM); }
     const std::string& look() const { return look_; }
@@ -150,33 +158,45 @@ struct User {
     }
 
     core::Digest username_hash{};
-    std::vector<int32_t> favorite_rooms;  // room ids
-    std::vector<SavedSearch> saved_searches;
-    NavigatorWindow navigator_window;
-    std::vector<NavigatorListDisplay> navigator_lists;
-    bool got_default_saved_searches = false;  // DEFAULT_SAVED_SEARCHES have been added and sent, on the first login since boot
+    struct RoomVisit {
+        int32_t room_id = 0;
+        int64_t at_s = 0;
+    };
+    // The rooms the user entered last, each once, newest last, at most MAX_ROOM_VISITS (Arcturus's room_enter_log, which
+    // hotel.room.enter.logs keeps: the navigator's visited rooms are read from it).
+    std::vector<RoomVisit> room_visits;
+    static constexpr size_t MAX_ROOM_VISITS = 25;
+    UserNavigator navigator;  // hotel/navigator/state.hpp
+    bool nux = false;  // the new-user tour has begun (Arcturus's users_settings.nux): its first help bubble, in one's own room
+    // The tour's next step this session (hotel/users/tour.hpp), from 1; and whether it had begun when the user logged in, for its
+    // lobby offer (Arcturus's nuxStep and nuxReward, which it loads at every login). Not saved.
+    int32_t nux_step = 1;
+    bool nux_reward = false;
+    // What the client keeps for the user (hotel/users/settings.hpp), as Arcturus's users_settings columns of the same names.
+    struct ClientSettings {
+        int32_t volume_system = 100, volume_furni = 100, volume_trax = 100;
+        bool old_chat = false, block_room_invites = false, block_camera_follow = false;
+        int32_t ui_flags = 1;
+        int32_t chat_color = 0;  // the chat bubble chosen
+    } settings;
+    // When the account was made and when the user last logged in or out, in seconds on core::now_us()'s clock (negative before this
+    // run): Arcturus's account_created and last_online, for profiles.
+    int64_t created_s = 0;
+    int64_t last_online_s = 0;
+    std::string name_checked;  // the last name found free for the user to change to (Arcturus's changeNameChecked); not saved
+    // The users this one ignores, by id, in the order ignored (Arcturus's users_ignored): their room chat is not sent to this user.
+    std::vector<int32_t> ignored;
+    bool ignores(const User& other) const { return std::ranges::find(ignored, other.id) != ignored.end(); }
     int64_t club_message_last_modified_s = 0;  // when UserClub was last sent, for its "minutes since last modified"
     int64_t last_private_message_us = 0;       // FriendPrivateMessage's flood limit, as Arcturus's lastChat
-    // Room chat's flood control (hotel/rooms/chat.hpp): messages lately, one forgotten every second; times flood muted since
-    // boot; when the mute ends.
-    int32_t chat_counter = 0;
-    int32_t muted_count = 0;
-    int64_t mute_end_s = 0;
-    // The catalog (hotel/catalog/purchase.hpp): when the last purchase began, for Arcturus's cooldown; and whether one is waiting
-    // on Redis, so a second cannot spend the same credits (its isPurchasingFurniture).
-    int64_t last_purchase_s = 0;
-    bool purchasing = false;
-    // The offers bought in the last day, with when, for the daily limits on limited editions (Arcturus's ltdPurchaseLog, which
-    // counts every purchase): at most PURCHASE_LOG_MAX, the oldest forgotten first.
-    std::vector<std::pair<int32_t, int64_t>> purchase_log;
-    // Rooms (hotel/rooms/entry.hpp). room is where the user is, with a unit in room->units; loading_room the room they asked to
-    // enter and have not finished entering (Arcturus's loadingRoom), 0 when none.
+    UserCatalog catalog;       // hotel/catalog/state.hpp
+    // Where the user is (hotel/rooms/entry.hpp), with a unit in room->units; nullptr when in no room. What else rooms keep of the
+    // user is room_state.
     Room* room = nullptr;
-    int32_t loading_room = 0;
+    UserRoomState room_state;  // hotel/rooms/state.hpp
     // The open /hotel connection the user is logged in on (hotel/hotel.hpp), nullptr when offline. Set and cleared with its
     // Connection::user, by hotel.cpp.
     Connection* connection = nullptr;
-    std::vector<int32_t> visited_rooms;  // for RoomEntry: rooms of others entered since boot
     inventory::UserInventory inventory;
 
 private:
@@ -222,10 +242,21 @@ private:
 // back at its store.
 class UserStore {
 public:
+    // What the store asks the hotel about names, and tells it. Each may be left empty.
+    struct Naming {
+        // Whether a name is taken outside the store (by a login account), so no user may take it.
+        std::function<bool(std::string_view name)> reserved;
+        // Whether the user may be renamed at all (their login can follow them to the new name).
+        std::function<bool(const User& user)> may_rename;
+        // Called once a user is renamed, with the name they had: the Hotel publishes UserRenamed.
+        std::function<void(User& user, std::string_view old_name)> renamed;
+    };
+
     // on_change is called on a user's first change since its changes were last taken (User::take_changes), so the listeners can be
     // told once the event is done: the Hotel schedules its flush there (hotel/users/user_events.hpp). A store without one tells
     // nobody.
-    explicit UserStore(std::function<void()> on_change = {}) : on_change_(std::move(on_change)) {}
+    explicit UserStore(std::function<void()> on_change = {}, Naming naming = {})
+        : on_change_(std::move(on_change)), naming_(std::move(naming)) {}
     UserStore(const UserStore&) = delete;
     UserStore& operator=(const UserStore&) = delete;
 
@@ -248,6 +279,18 @@ public:
         if (id <= 0 || find_by_id(id) || find_by_username(username)) return nullptr;
         return place(id, username);
     }
+    // Whether name may be taken by a user: a valid username (core::valid_username), no user's ignoring case (but except's), and not
+    // reserved.
+    bool name_available(std::string_view name, const User* except = nullptr) const;
+
+    // Whether the user may be renamed at all (Naming::may_rename).
+    bool may_rename(const User& user) const { return !naming_.may_rename || naming_.may_rename(user); }
+
+    enum class Renamed { ok, not_allowed, invalid, taken };
+    // The user is called name from now on, marked changed::USERNAME, and Naming::renamed told. not_allowed when may_rename says no; only the case of their own name may change without it being available. Names are owned here: nothing else renames
+    // a user.
+    Renamed rename(User& user, std::string_view name);
+
     // The id the next new user gets; ids below it are used or were. Saved with the users, so a removed user's id is not reused
     // after a restart.
     uint32_t next_id() const { return count_; }
@@ -274,11 +317,13 @@ private:
         usr->username_hash = core::sha256(username);
         usr->username_ = std::string(username.data(), username.size());
         usr->club_message_last_modified_s = core::now_us() / core::US_PER_S;  // as Arcturus starts it, when the user is loaded
+        usr->created_s = usr->last_online_s = core::now_us() / core::US_PER_S;  // a saved user's are restored after
         return usr;
     }
 
     uint32_t count_ = 1;
     std::function<void()> on_change_;
+    Naming naming_;
     // A list adds and removes users without moving the others, so every other User& stays valid, and User needs no move.
     std::list<User> slots_;
 };

@@ -5,11 +5,23 @@
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
+#include <string>
 #include <string_view>
 
 namespace hotel::text {
 
 inline char lower(char ch) { return char(std::tolower(static_cast<unsigned char>(ch))); }
+
+inline char upper(char ch) { return char(std::toupper(static_cast<unsigned char>(ch))); }
+// s in ASCII lower or upper case.
+inline std::string lowered(std::string s) {
+    for (char& ch : s) ch = lower(ch);
+    return s;
+}
+inline std::string uppered(std::string s) {
+    for (char& ch : s) ch = upper(ch);
+    return s;
+}
 
 inline bool iequals(std::string_view a, std::string_view b) {
     return std::ranges::equal(a, b, [](char x, char y) { return lower(x) == lower(y); });

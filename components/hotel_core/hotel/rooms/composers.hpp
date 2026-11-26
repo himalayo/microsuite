@@ -1,22 +1,25 @@
 // Outgoing packets for being in a room, as Arcturus's composers write them.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 
+#include "hotel/common/java.hpp"
 #include "hotel/common/text.hpp"
 #include "hotel/protocol/composer.hpp"
 #include "hotel/protocol/packets.hpp"
+#include "hotel/rooms/entry.hpp"
 #include "hotel/rooms/rooms.hpp"
 #include "hotel/users/users.hpp"
 
 namespace hotel {
 
 // A height as Arcturus sends it: Java's toString of a double, so 0 is "0.0".
-inline std::string height_string(int32_t z) { return std::to_string(z) + ".0"; }
+inline std::string height_string(double z) { return java::double_string(z); }
 
 // Answer to GetGuestRoom, and part of entering (Arcturus's RoomDataComposer). No room here is public, in a group, promoted or staff
 // picked, so their fields are never written; nobody but the owner has rights.
@@ -32,9 +35,9 @@ protected:
         w.i32(int32_t(room_.tags.size()));
         for (const std::string& t : room_.tags) w.str(t);
         w.i32(8 | (room_.allow_pets ? 16 : 0));  // a guest room
-        w.boolean(forward_).boolean(false).boolean(false).boolean(false);  // staff picked, group member, muted
+        w.boolean(forward_).boolean(false).boolean(false).boolean(room_.muted);  // staff picked, group member, muted
         w.i32(room_.mute_option).i32(room_.kick_option).i32(room_.ban_option);
-        w.boolean(room_.owner_id == viewer_.id);  // has rights: the mute-all button
+        w.boolean(has_rights(room_, viewer_));  // the mute-all button
         w.i32(room_.chat_mode).i32(room_.chat_weight).i32(room_.chat_speed).i32(room_.chat_distance).i32(room_.chat_protection);
     }
 private:
@@ -73,14 +76,104 @@ private:
     int32_t level_;
 };
 
-// The users with rights in the room: none here (rights are not given yet).
+// [int32 room][int32 n]([int32 user][str name])*: the users with rights in the room (Arcturus's RoomRightsListComposer), those the
+// hotel still knows.
 class RoomRightsListComposer : public Composer {
 public:
-    explicit RoomRightsListComposer(int32_t room_id) : Composer(packets::out::ROOM_RIGHTS_LIST), id_(room_id) {}
+    RoomRightsListComposer(const Room& room, const UserStore& users) : Composer(packets::out::ROOM_RIGHTS_LIST), room_(room), users_(users) {}
 protected:
-    void body(Writer& w) const override { w.i32(id_).i32(0); }
+    void body(Writer& w) const override {
+        const auto known = [&](int32_t id) { return users_.find_by_id(id) != nullptr; };
+        w.i32(room_.id).i32(int32_t(std::ranges::count_if(room_.rights, known)));
+        for (const int32_t id : room_.rights)
+            if (const User* u = users_.find_by_id(id)) w.i32(id).str(u->username());
+    }
 private:
-    int32_t id_;
+    const Room& room_;
+    const UserStore& users_;
+};
+
+// [int32 room][int32 user][str name] Arcturus's RoomAddRightsListComposer, to the room: someone was given rights.
+class RoomRightsAddedComposer : public Composer {
+public:
+    RoomRightsAddedComposer(int32_t room_id, int32_t user_id, std::string_view name)
+        : Composer(packets::out::ROOM_RIGHTS_LIST_ADD), room_(room_id), user_(user_id), name_(name) {}
+protected:
+    void body(Writer& w) const override { w.i32(room_).i32(user_).str(name_); }
+private:
+    int32_t room_, user_;
+    std::string_view name_;
+};
+
+// [int32 room]
+class RoomIdComposer : public Composer {
+public:
+    RoomIdComposer(uint16_t header, int32_t room_id) : Composer(header), room_(room_id) {}
+protected:
+    void body(Writer& w) const override { w.i32(room_); }
+private:
+    int32_t room_;
+};
+
+// [int32 room][int32 user]: Arcturus's RoomRemoveRightsListComposer (someone's rights taken) and RoomUserUnbannedComposer.
+class RoomUserIdComposer : public Composer {
+public:
+    RoomUserIdComposer(uint16_t header, int32_t room_id, int32_t user_id) : Composer(header), room_(room_id), user_(user_id) {}
+protected:
+    void body(Writer& w) const override { w.i32(room_).i32(user_); }
+private:
+    int32_t room_, user_;
+};
+
+// [int32 room][int32 n]([int32 user][str name])*: the bans still running (Arcturus's RoomBannedUsersComposer, not sent with none).
+class RoomBanListComposer : public Composer {
+public:
+    RoomBanListComposer(const Room& room, int64_t now_s) : Composer(packets::out::ROOM_BAN_LIST), room_(room), now_s_(now_s) {}
+protected:
+    void body(Writer& w) const override {
+        const auto running = [&](const Room::Ban& b) { return b.end_s > now_s_; };
+        w.i32(room_.id).i32(int32_t(std::ranges::count_if(room_.bans, running)));
+        for (const Room::Ban& b : room_.bans)
+            if (running(b)) w.i32(b.user_id).str(b.username);
+    }
+private:
+    const Room& room_;
+    int64_t now_s_;
+};
+
+// [str name]: Arcturus's DoorbellAddUserComposer. To those with rights in the room, the name of someone at the door; to the one
+// ringing, "" (waiting for an answer).
+class DoorbellComposer : public Composer {
+public:
+    explicit DoorbellComposer(std::string_view name) : Composer(packets::out::DOORBELL), name_(name) {}
+protected:
+    void body(Writer& w) const override { w.str(name_); }
+private:
+    std::string_view name_;
+};
+
+// [int32 unit][str look][str gender][str motto][int32 achievement score] Arcturus's RoomUserDataComposer: a user's looks or score
+// changed, to the room.
+class RoomUserDataComposer : public Composer {
+public:
+    RoomUserDataComposer(int32_t unit_id, const User& u) : Composer(packets::out::ROOM_USER_DATA), unit_(unit_id), user_(u) {}
+protected:
+    void body(Writer& w) const override {
+        w.i32(unit_).str(user_.look()).str(user_.gender()).str(user_.motto()).i32(user_.achievement_score());
+    }
+private:
+    int32_t unit_;
+    const User& user_;
+};
+
+// [bool] Arcturus's RoomMutedComposer: whether the room is muted.
+class RoomMutedComposer : public Composer {
+public:
+    explicit RoomMutedComposer(bool muted) : Composer(packets::out::ROOM_MUTED), muted_(muted) {}
+protected:
+    void body(Writer& w) const override { w.boolean(muted_); }
+private:
+    bool muted_;
 };
 
 class RoomScoreComposer : public Composer {
@@ -101,17 +194,31 @@ protected:
     void body(Writer& w) const override { w.i32(-1).i32(-1).str("").i32(0).i32(0).str("").str("").i32(0).i32(0).i32(0); }
 };
 
-// Doorbell answered, or nobody needed it (Arcturus's HideDoorbellComposer, with "").
+// [str name] Arcturus's HideDoorbellComposer: to the one let in, with "" (the doorbell answered, or nobody needed it), and to those in
+// the room with the name of one no longer waiting at it.
 class HideDoorbellComposer : public Composer {
 public:
-    HideDoorbellComposer() : Composer(packets::out::HIDE_DOORBELL) {}
+    explicit HideDoorbellComposer(std::string_view name = "") : Composer(packets::out::HIDE_DOORBELL), name_(name) {}
 protected:
-    void body(Writer& w) const override { w.str(""); }
+    void body(Writer& w) const override { w.str(name_); }
+private:
+    std::string_view name_;
+};
+
+// [str link] Arcturus's NuxAlertComposer (Nitro's InClientLink): a link the client follows, such as a help bubble.
+class InClientLinkComposer : public Composer {
+public:
+    explicit InClientLinkComposer(std::string_view link) : Composer(packets::out::IN_CLIENT_LINK), link_(link) {}
+protected:
+    void body(Writer& w) const override { w.str(link_); }
+private:
+    std::string_view link_;
 };
 
 class RoomEnterErrorComposer : public Composer {
 public:
-    static constexpr int32_t FULL = 1;  // Arcturus's ROOM_ERROR_GUESTROOM_FULL
+    static constexpr int32_t FULL = 1;    // Arcturus's ROOM_ERROR_GUESTROOM_FULL
+    static constexpr int32_t BANNED = 4;  // ROOM_ERROR_BANNED
     explicit RoomEnterErrorComposer(int32_t code) : Composer(packets::out::ROOM_ENTER_ERROR), code_(code) {}
 protected:
     void body(Writer& w) const override { w.i32(code_).str(""); }
@@ -129,29 +236,12 @@ protected:
 class GenericErrorComposer : public Composer {
 public:
     static constexpr int32_t WRONG_PASSWORD = -100002;  // Arcturus's WRONG_PASSWORD_USED
+    static constexpr int32_t KICKED = 4008;             // KICKED_OUT_OF_THE_ROOM
     explicit GenericErrorComposer(int32_t code) : Composer(packets::out::GENERIC_ERROR), code_(code) {}
 protected:
     void body(Writer& w) const override { w.i32(code_); }
 private:
     int32_t code_;
-};
-
-// One short per tile, row by row (Arcturus's RoomRelativeMapComposer): 32767 where there is no tile, 64 * 256 on the door (nothing
-// stacks there), the tile's height * 256 elsewhere.
-class RoomRelativeMapComposer : public Composer {
-public:
-    explicit RoomRelativeMapComposer(const RoomModel& m) : Composer(packets::out::ROOM_RELATIVE_MAP), m_(m) {}
-protected:
-    void body(Writer& w) const override {
-        w.i32(m_.width()).i32(m_.width() * m_.height());
-        for (int32_t y = 0; y < m_.height(); y++)
-            for (int32_t x = 0; x < m_.width(); x++) {
-                const int32_t h = m_.tile_height(x, y);
-                w.i16(m_.is_door(x, y) ? int16_t(64 * 256) : h < 0 ? int16_t(32767) : int16_t(h * 256));
-            }
-    }
-private:
-    const RoomModel& m_;
 };
 
 // The heightmap itself (Arcturus's RoomHeightMapComposer, Nitro's FloorHeightMap).
@@ -178,7 +268,9 @@ inline void write_room_user(Writer& w, const RoomUnit& u) {
 inline void write_unit_status(Writer& w, const RoomUnit& u) {
     w.i32(u.id).i32(u.prev_x).i32(u.prev_y).str(height_string(u.prev_z)).i32(u.head_rotation).i32(u.body_rotation);
     std::string status = "/flatctrl " + std::to_string(u.rights_level) + "/";
-    if (u.sitting) status += "sit 0.5/";
+    if (u.furni_sit) status += "sit " + height_string(*u.furni_sit) + "/";
+    else if (u.sitting) status += "sit 0.5/";
+    if (u.furni_lay) status += "lay " + height_string(*u.furni_lay) + "/";
     if (u.moving) status += "mv " + std::to_string(u.x) + "," + std::to_string(u.y) + "," + height_string(u.z) + "/";
     if (u.sign) status += "sign " + std::to_string(*u.sign) + "/";
     w.str(status);
@@ -197,6 +289,14 @@ protected:
 private:
     std::span<const RoomUnit> units_;
 };
+
+// After a unit's status has been sent: the next one starts from where it is now (Arcturus's RoomUserStatusComposer sets the
+// previous location as it composes, wherever it is sent from).
+inline void status_sent(RoomUnit& u) {
+    u.prev_x = u.x;
+    u.prev_y = u.y;
+    u.prev_z = u.z;
+}
 
 class RoomUserStatusComposer : public Composer {
 public:
@@ -263,20 +363,6 @@ protected:
     void body(Writer& w) const override { w.boolean(r_.hide_wall).i32(r_.wall_thickness).i32(r_.floor_thickness); }
 private:
     const Room& r_;
-};
-
-// The room's wall and floor items, with their owners' names: none yet, there is no furniture.
-class RoomWallItemsComposer : public Composer {
-public:
-    RoomWallItemsComposer() : Composer(packets::out::ROOM_WALL_ITEMS) {}
-protected:
-    void body(Writer& w) const override { w.i32(0).i32(0); }
-};
-class RoomFloorItemsComposer : public Composer {
-public:
-    RoomFloorItemsComposer() : Composer(packets::out::ROOM_FLOOR_ITEMS) {}
-protected:
-    void body(Writer& w) const override { w.i32(0).i32(0); }
 };
 
 // Talk, shout or whisper, by the header (Arcturus's RoomChatMessage.serialize): no links in it.

@@ -33,6 +33,9 @@ public:
     Session* find_by_token(std::string_view token);
     Session* find_by_id(uint32_t id);
 
+    // Every live session of the user called from is now the user called to, so their tokens keep logging in as that user.
+    void rename_user(std::string_view from, std::string_view to);
+
     // Tells every listener, then removes the session. reason is "logout" or "expired".
     void end(uint32_t id, const char* reason);
     void end_expired();

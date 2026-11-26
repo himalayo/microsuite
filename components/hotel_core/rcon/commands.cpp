@@ -8,8 +8,9 @@
 #include "cJSON.h"
 #include "core/clock.hpp"
 #include "core/redis.hpp"
+#include "hotel/users/effects.hpp"
 #include "hotel/hotel.hpp"
-#include "hotel/inventory/furniture.hpp"
+#include "hotel/users/furniture.hpp"
 #include "hotel/users/achievements.hpp"
 #include "hotel/users/clothing.hpp"
 #include "hotel/users/club.hpp"
@@ -60,7 +61,7 @@ void give_effect(hotel::Hotel& h, const cJSON* data) {
     if (!cJSON_IsNumber(effect)) return reply(ERROR, "effect_id required");
     const cJSON* duration = cJSON_GetObjectItemCaseSensitive(data, "duration");
     if (duration && !cJSON_IsNumber(duration)) return reply(ERROR, "duration must be a number");
-    usr->inventory.effects.create_effect(effect->valueint, duration ? duration->valueint : 86400);
+    hotel::add_effect(*usr, effect->valueint, duration ? duration->valueint : 86400);
     reply(OK, usr->online() ? "" : "user offline; effect stored");
 }
 
@@ -119,17 +120,16 @@ void modify_subscription(hotel::Hotel& h, const cJSON* data) {
     if (duration_json && !cJSON_IsNumber(duration_json)) return reply(ERROR, "duration must be a number");
     const int64_t duration = duration_json ? int64_t(duration_json->valuedouble) : -1;
     const int64_t now_s = core::now_us() / core::US_PER_S;
-    auto& club = usr->inventory.club;
     if (a == "add" || a == "+" || a == "a") {
         if (duration < 1) return reply(ERROR, "duration must be > 0");
-        club.add(duration, now_s);
+        hotel::add_club(h, *usr, duration, now_s);
     } else if (a == "remove" || a == "-" || a == "r") {
         if (duration != -1 && duration < 1) return reply(ERROR, "duration must be > 0 or -1 to remove all time");
-        if (!club.remove(duration, now_s)) return reply(ERROR, "user has no HABBO_CLUB subscription");
+        if (!usr->inventory.club.remove(duration, now_s)) return reply(ERROR, "user has no HABBO_CLUB subscription");
+        hotel::club_changed(*usr, now_s);
     } else {
         return reply(ERROR, "action must be add, +, remove or -");
     }
-    hotel::club_changed(*usr, now_s);
     reply(OK, usr->online() ? "" : "user offline; subscription stored");
 }
 
@@ -157,7 +157,7 @@ void progress_achievement(hotel::Hotel& h, const cJSON* data) {
         hotel::User* usr = h.users.find(ref);
         if (!usr) return done(reply_json(USER_NOT_FOUND, "user not found"));
         if (!usr->online()) return done(reply_json(USER_NOT_FOUND, "user offline"));
-        switch (hotel::progress_achievement(*usr, *it, progress)) {
+        switch (hotel::progress_achievement(h, *usr, *it, progress)) {
             case hotel::Progressed::Progress: return done(reply_json(OK, ""));
             case hotel::Progressed::LevelUp: return done(reply_json(OK, "level up"));
             case hotel::Progressed::AlreadyDone: return done(reply_json(OK, "already at the last level"));

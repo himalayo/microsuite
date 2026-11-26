@@ -31,6 +31,11 @@ Session* SessionStore::create(const char* user, int ttl_s, char token[65]) {
     return nullptr;
 }
 
+void SessionStore::rename_user(std::string_view from, std::string_view to) {
+    for (Session& s : slots_)
+        if (s.used && std::string_view(s.user) == from) snprintf(s.user, sizeof s.user, "%.*s", int(to.size()), to.data());
+}
+
 Session* SessionStore::find_by_token(std::string_view token) {
     const Digest h = sha256(token);
     const int64_t now = now_us();

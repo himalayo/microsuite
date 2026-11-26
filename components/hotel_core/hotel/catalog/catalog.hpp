@@ -148,7 +148,9 @@ struct Offer {
 };
 
 // CatalogItem.serialize: what the client is sent of an offer, on its page and once bought. sold: limited editions sold so far.
-void write_offer(Writer& w, const Offer& offer, int32_t sold);
+// on_page false leaves out the [bool][str image] Arcturus ends it with: PurchaseOK's parser (Nitro's PurchaseOKMessageOfferData)
+// stops before them, so they would only be bytes it never reads.
+void write_offer(Writer& w, const Offer& offer, int32_t sold, bool on_page = true);
 
 // catalog:offer's value: the page an offer is bought from (its rank and layout), then the offer.
 struct PurchaseEntry {
@@ -181,6 +183,7 @@ constexpr const char* OFFER_KEY = "catalog:offer";  // field "<page>:<offer>"
 constexpr const char* FEATURED_KEY = "catalog:featured";
 constexpr const char* GIFTS_KEY = "catalog:gifts";
 constexpr const char* SOLD_KEY = "catalog:sold";  // offer id -> limited editions sold
+constexpr const char* CLUB_GIFTS_KEY = "catalog:club_gifts";  // the club_gift page's offers
 // The most bytes in a chunk of catalog:index or catalog:offers:<id>: load_catalog.py's CHUNK.
 constexpr size_t CHUNK = 8000;
 // The chunks of a list read at most: about what one packet can hold, as a packet takes about as many bytes as the lines it is

@@ -19,6 +19,7 @@ Room* RoomStore::create(int32_t owner_id, std::string_view owner_name, std::stri
     r.category = category;
     r.users_max = users_max;
     r.trade_mode = trade_mode;
+    r.active = true;  // Arcturus loads the room it made
     changed(r);
     return &r;
 }

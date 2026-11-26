@@ -306,7 +306,7 @@ std::string_view extra_param(const Offer& o, const Product& p) {
 
 }  // namespace
 
-void write_offer(Writer& w, const Offer& o, int32_t sold) {
+void write_offer(Writer& w, const Offer& o, int32_t sold, bool on_page) {
     w.i32(o.id).str(o.name).boolean(false).i32(o.credits).i32(o.points).i32(o.points_type).boolean(o.allow_gift);
     w.i32(int32_t(o.products.size()));
     for (const Product& p : o.products) {
@@ -319,7 +319,9 @@ void write_offer(Writer& w, const Offer& o, int32_t sold) {
         w.i32(p.sprite_id).str(extra_param(o, p)).i32(p.amount).boolean(o.limited());
         if (o.limited()) w.i32(o.limited_stack).i32(int32_t(std::clamp<int64_t>(int64_t(o.limited_stack) - sold, INT32_MIN, INT32_MAX)));
     }
-    w.i32(o.club_only ? 1 : 0).boolean(o.bulk).boolean(false);
+    w.i32(o.club_only ? 1 : 0).boolean(o.bulk);
+    if (!on_page) return;
+    w.boolean(false);
     std::string image(o.name);
     image += ".png";
     w.str(image);

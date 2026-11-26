@@ -1,5 +1,8 @@
 // host_test: link hotel_core
 // Connections and login: the login packets, closing on bad input, time-outs, replaced logins, ranks and permissions.
+#include <iterator>
+#include <utility>
+
 #include "helpers.hpp"
 
 namespace {
@@ -189,10 +192,11 @@ void user_data_request_sends_user_data() {
     fake::sent.clear();
     CHECK(hotel::on_message(g_hotel, 25, request_packet(hotel::packets::in::USER_DATA_REQUEST)));
     fake::run_posted();
-    CHECK(headers_sent_to(25) == std::vector<uint16_t>{hotel::packets::out::USER_DATA});
+    // As Arcturus's RequestUserDataEvent: the user, their perks and their me-menu settings.
+    CHECK((headers_sent_to(25) == std::vector<uint16_t>{out::USER_DATA, out::USER_PERKS, out::ME_MENU_SETTINGS}));
     const hotel::User* alice = g_hotel.users.find_by_username("alice");
     CHECK(alice != nullptr);
-    if (fake::sent.size() != 1 || !alice) return end({25});
+    if (fake::sent.size() != 3 || !alice) return end({25});
 
     // Field order from Nitro's UserInfoDataParser.
     const std::vector<uint8_t>& b = fake::sent[0].bytes;
@@ -214,11 +218,34 @@ void user_data_request_sends_user_data() {
     CHECK(r.boolean() == false);                   // safety locked
     CHECK(r.at_end());
 
+    // Arcturus's perks, in its order: a member has none of the ones a permission gives.
+    BodyReader perks{fake::sent[1].bytes};
+    const std::pair<const char*, bool> expected[] = {
+        {"USE_GUIDE_TOOL", false},      {"GIVE_GUIDE_TOURS", false},         {"JUDGE_CHAT_REVIEWS", false},
+        {"VOTE_IN_COMPETITIONS", true}, {"CALL_ON_HELPERS", true},           {"CITIZEN", true},
+        {"TRADE", true},                {"HEIGHTMAP_EDITOR_BETA", false},    {"BUILDER_AT_WORK", true},
+        {"CALL_ON_HELPERS", true},      {"CAMERA", false},                   {"NAVIGATOR_PHASE_TWO_2014", true},
+        {"MOUSE_ZOOM", true},           {"NAVIGATOR_ROOM_THUMBNAIL_CAMERA", true}, {"HABBO_CLUB_OFFER_BETA", true},
+    };
+    CHECK(perks.i32() == int32_t(std::size(expected)));
+    for (const auto& [code, allowed] : expected) {
+        CHECK(perks.str() == code);
+        perks.str();  // the requirement
+        CHECK(perks.boolean() == allowed);
+    }
+    CHECK(perks.at_end());
+
+    // users_settings' defaults: volumes, old chat, room invites, camera follow, UI flags, chat colour.
+    BodyReader settings{fake::sent[2].bytes};
+    CHECK(settings.i32() == 100 && settings.i32() == 100 && settings.i32() == 100);
+    CHECK(!settings.boolean() && !settings.boolean() && !settings.boolean());
+    CHECK(settings.i32() == 1 && settings.i32() == 0 && settings.at_end());
+
     // Asked again, the same user with the same id.
     fake::sent.clear();
     CHECK(hotel::on_message(g_hotel, 25, request_packet(hotel::packets::in::USER_DATA_REQUEST)));
     fake::run_posted();
-    CHECK(fake::sent.size() == 1 && BodyReader{fake::sent[0].bytes}.i32() == alice->id);
+    CHECK(fake::sent.size() == 3 && BodyReader{fake::sent[0].bytes}.i32() == alice->id);
     end({25});
 }
 
@@ -267,7 +294,7 @@ void rest_of_login_bodies() {
             case out::USER_ACHIEVEMENT_SCORE: CHECK(r.i32() == 0 && r.at_end()); break;
             case out::MYSTERY_BOX_KEYS: CHECK(r.str().empty() && r.str().empty() && r.at_end()); break;
             case out::BUILDERS_CLUB_EXPIRED:
-                CHECK(r.i32() == INT32_MAX && r.i32() == 0 && r.i32() == 100 && r.i32() == INT32_MAX && r.i32() == 0 && r.at_end());
+                CHECK(r.i32() == INT32_MAX && r.i32() == 0 && r.i32() == 100 && r.i32() == INT32_MAX && r.at_end());
                 break;
             case out::CFH_TOPICS: {
                 const int32_t categories = r.i32();
@@ -322,8 +349,10 @@ void default_searches_on_first_login_only() {
     hotel::User* alice = g_hotel.users.find_by_username("alice");
     CHECK(alice != nullptr);
     if (!alice) return;
-    alice->got_default_saved_searches = false;
-    alice->saved_searches.clear();
+    alice->navigator.got_default_saved_searches = false;
+    alice->navigator.saved_searches.clear();
+    // The ids are the hotel's, as Arcturus's users_saved_searches: they go on from where it is.
+    g_hotel.next_saved_search_id = 40;
     CHECK(login(32, token_for("alice")));
     fake::run_posted();
     CHECK(headers_sent_to(32) == login_packets(true));
@@ -331,11 +360,12 @@ void default_searches_on_first_login_only() {
         if (header_of(sent) != out::NAVIGATOR_SAVED_SEARCHES) continue;
         BodyReader r{sent.bytes};
         CHECK(r.i32() == 3);
-        for (auto [id, code] : {std::pair{1, "official-root"}, std::pair{2, "my"}, std::pair{3, "favorites"}})
+        for (auto [id, code] : {std::pair{40, "official-root"}, std::pair{41, "my"}, std::pair{42, "favorites"}})
             CHECK(r.i32() == id && r.str() == code && r.str().empty() && r.str().empty());
         CHECK(r.at_end());
     }
-    CHECK(alice->saved_searches.size() == 3 && alice->saved_searches[1].id == 2 && alice->saved_searches[1].code == "my");
+    CHECK(alice->navigator.saved_searches.size() == 3 && alice->navigator.saved_searches[1].id == 41 && alice->navigator.saved_searches[1].code == "my");
+    CHECK(g_hotel.next_saved_search_id == 43);
     end({32});
     fake::sent.clear();
     CHECK(login(33, token_for("alice")));
@@ -384,6 +414,76 @@ void access_values() {
     CHECK(!hotel::allowed(Access::OwnRoom, false) && hotel::allowed(Access::OwnRoom, true));
 }
 
+// ---- the router (hotel/protocol/router.hpp) ----
+
+int g_handled = 0;
+bool counts(hotel::Hotel&, hotel::Connection&, hotel::Reader&) { return ++g_handled, true; }
+bool refuses(hotel::Hotel&, hotel::Connection&, hotel::Reader&) { return ++g_handled, false; }
+
+void router_dispatches_by_header() {
+    hotel::Router router;
+    CHECK(router.add(500, counts) && router.add(10, refuses, hotel::Router::Needs::nothing) && router.add(700, counts));
+    CHECK(!router.add(500, refuses) && router.refused() == 1);  // one handler a packet: the first kept
+    CHECK(router.size() == 3 && router.handles(10) && router.handles(500) && router.handles(700) && !router.handles(11));
+
+    hotel::Connection c;
+    const std::vector<uint8_t> body;
+    const auto dispatch = [&](uint16_t header) {
+        hotel::Reader r{body};
+        return router.dispatch(g_hotel, c, header, r);
+    };
+    g_handled = 0;
+    CHECK(dispatch(11) && g_handled == 0);   // nobody's: ignored
+    CHECK(dispatch(500) && g_handled == 0);  // needs a login: ignored before it
+    CHECK(!dispatch(10) && g_handled == 1);  // needs nothing: handled, and its answer is the router's
+    hotel::User u;
+    c.authed = true;
+    c.user = &u;
+    CHECK(dispatch(500) && dispatch(700) && g_handled == 3);
+    CHECK(!dispatch(10) && g_handled == 4);
+}
+
+void every_packet_has_one_handler() {
+    // The modules' route tables, from the Hotel constructor: no packet claimed twice.
+    namespace in = hotel::packets::in;
+    CHECK(g_hotel.router.refused() == 0);
+    CHECK(g_hotel.router.handles(in::SECURE_LOGIN) && g_hotel.router.handles(in::ROOM_ENTER) &&
+          g_hotel.router.handles(in::CATALOG_BUY_ITEM) && g_hotel.router.handles(in::NAVIGATOR_SEARCH));
+}
+
+// ---- logging in and out, as events ----
+
+int g_logging_in = 0, g_logged_in = 0, g_logged_out = 0;
+
+void login_and_logout_are_events() {
+    static bool listening = false;
+    if (!listening) {
+        listening = true;
+        g_hotel.events.listen<hotel::UserLoggingIn>([](hotel::Hotel&, const hotel::UserLoggingIn& e) {
+            g_logging_in++;
+            CHECK(!e.user.connection || e.user.connection->closing);  // not linked to the new login yet
+        });
+        g_hotel.events.listen<hotel::UserLoggedIn>([](hotel::Hotel&, const hotel::UserLoggedIn& e) {
+            g_logged_in++;
+            CHECK(e.user.online() && hotel::connection_of(e.user));
+        });
+        g_hotel.events.listen<hotel::UserLoggedOut>([](hotel::Hotel&, const hotel::UserLoggedOut& e) {
+            g_logged_out++;
+            CHECK(!e.user.online() && !e.user.connection);
+        });
+    }
+    begin();
+    g_logging_in = g_logged_in = g_logged_out = 0;
+    const std::string token = token_for("lou");
+    CHECK(login(30, token) && g_logging_in == 1 && g_logged_in == 1);
+    CHECK(login(31, token) && g_logging_in == 2 && g_logged_in == 2);  // replaces the first
+    hotel::on_closed(g_hotel, 30);
+    CHECK(g_logged_out == 0);  // replaced: still online through the second
+    hotel::on_closed(g_hotel, 31);
+    CHECK(g_logged_out == 1);
+    end({});
+}
+
 }  // namespace
 
 int main() {
@@ -411,5 +511,8 @@ int main() {
         {"permissions_follow_the_rank", permissions_follow_the_rank},
         {"rank_table", rank_table},
         {"access_values", access_values},
+        {"router_dispatches_by_header", router_dispatches_by_header},
+        {"every_packet_has_one_handler", every_packet_has_one_handler},
+        {"login_and_logout_are_events", login_and_logout_are_events},
     });
 }

@@ -1,5 +1,6 @@
-// What a user shows in a room, as Arcturus's room user events: Dance (0 to 5); Action (wave and the like; 5 goes idle); Sign
-// (shown on the next room tick); Sit (until the next step); LookAt (turns the head, and the body when standing).
+// What a user shows in a room, as Arcturus's room user events: Dance (0 to 5); Action (wave and the like; 5 goes idle); Respect
+// (a thumbs up, for someone else in the room); Sign (shown on the next room tick); Sit (until the next step); LookAt (turns the
+// head, and the body when standing).
 // Idle: a user who does nothing for 300 room ticks (150 s) is idle; for 900, and not the owner, put out of the room.
 #pragma once
 
@@ -15,14 +16,24 @@ constexpr int32_t IDLE_TICKS = 300;       // hotel.roomuser.idle.cycles
 constexpr int32_t IDLE_KICK_TICKS = 900;  // hotel.roomuser.idle.cycles.kick
 
 // [int32 dance]
-bool on_dance(Connection& c, Reader& r);
+bool on_dance(Hotel& h, Connection& c, Reader& r);
 // [int32 action]
-bool on_action(Connection& c, Reader& r);
+bool on_action(Hotel& h, Connection& c, Reader& r);
+// [int32 user id]: as Arcturus's Habbo.respect, one of the user's respects to give goes to that user, when in the same room:
+// RoomUserRespect with their respects received and a thumbs up to the room, RespectGiven, then the giver stops idling and dancing.
+bool on_respect(Hotel& h, Connection& c, Reader& r);
 // [int32 sign]
-bool on_sign(Connection& c, Reader& r);
-bool on_sit(Connection& c);
+bool on_sign(Hotel& h, Connection& c, Reader& r);
+bool on_sit(Hotel& h, Connection& c, Reader& r);
 // [int32 x][int32 y]
-bool on_look_at(Connection& c, Reader& r);
+bool on_look_at(Hotel& h, Connection& c, Reader& r);
+
+constexpr int64_t EFFECT_FOR_EVER = INT64_MAX;
+
+// Arcturus's Room.giveEffect: the unit wears the effect (0 for none) for that many seconds, and the room is told.
+void give_effect(Room& room, RoomUnit& unit, int32_t effect, int64_t seconds, int64_t now_s);
+// The room tick's part: an effect whose time is up comes off (Arcturus's cycle).
+void tick_effect(Room& room, RoomUnit& unit, int64_t now_s);
 
 // Arcturus's unIdle: the idle count starts again and everyone is told the unit is not idle (even when it was not).
 void un_idle(Room& room, RoomUnit& unit);

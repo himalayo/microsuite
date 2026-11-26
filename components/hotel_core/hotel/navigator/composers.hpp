@@ -23,8 +23,8 @@ public:
 
 protected:
     void body(Writer& w) const override {
-        w.i32(core::MAX_FAVORITE_ROOMS).i32(int32_t(user_.favorite_rooms.size()));
-        for (int32_t id : user_.favorite_rooms) w.i32(id);
+        w.i32(core::MAX_FAVORITE_ROOMS).i32(int32_t(user_.navigator.favorite_rooms.size()));
+        for (int32_t id : user_.navigator.favorite_rooms) w.i32(id);
     }
 
 private:

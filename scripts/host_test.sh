@@ -10,6 +10,7 @@
 # crash scripts/fuzz.sh has saved, so what was once found and fixed stays fixed.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+. "$ROOT/scripts/jobs.sh"
 CORE_DIR="$ROOT/components/hotel_core"
 OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
@@ -36,7 +37,7 @@ export -f compile
 mkdir -p "$OUT/obj"
 { ls "$CORE_DIR"/core/*.cpp "$CORE_DIR"/api/*.cpp; find "$CORE_DIR"/hotel -name "*.cpp"; echo "$ROOT/test/host/fake_platform.cpp"
   echo "$ROOT/test/fuzz/replay_main.cpp"; } |
-    xargs -P "$(nproc)" -I{} bash -c 'compile "$1" "$2"' _ {} "$ROOT"
+    xargs -P "$(build_jobs)" -I{} bash -c 'compile "$1" "$2"' _ {} "$ROOT"
 # The packet arena goes with the platform, which every test links: the platform is handed packets, and releases them.
 PLATFORM_OBJECTS="$OUT/obj/test_host_fake_platform.o $OUT/obj/components_hotel_core_core_packets.o"
 gcc -std=c99 -g -fsanitize=address,undefined -c "$CJSON_DIR/cJSON.c" -o "$OUT/obj/cjson.o"

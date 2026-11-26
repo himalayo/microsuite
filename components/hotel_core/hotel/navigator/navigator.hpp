@@ -83,26 +83,30 @@ constexpr size_t NAVIGATOR_SEARCH_MAX = 35;            // hotel.navigator.search
 
 // NewNavigatorInit: settings, views, lifted rooms (none), collapsed categories, saved searches and event categories, as Arcturus's
 // RequestNewNavigatorDataEvent.
-bool on_navigator_init(Connection& c);
+bool on_navigator_init(Hotel& h, Connection& c, Reader& r);
 // [int32 x][int32 y][int32 width][int32 height][bool open searches][int32 unused]: remembered, sent back at the next init.
-bool on_navigator_settings_save(Connection& c, Reader& r);
-// [str list code]: collapses (or opens) that result list.
-bool on_navigator_list_collapse(Connection& c, Reader& r, bool collapsed);
+bool on_navigator_settings_save(Hotel& h, Connection& c, Reader& r);
+// [str list code]: collapses that result list, or opens it.
+bool on_navigator_list_collapse(Hotel& h, Connection& c, Reader& r);
+bool on_navigator_list_open(Hotel& h, Connection& c, Reader& r);
 // [str list code][int32 mode, 1 thumbnails]: how that result list is shown.
-bool on_navigator_list_mode(Connection& c, Reader& r);
-// [str code][str filter]: adds a saved search (each cut at 255 characters) and sends the list.
-bool on_saved_search_add(Connection& c, Reader& r);
+bool on_navigator_list_mode(Hotel& h, Connection& c, Reader& r);
+// Adds a saved search to the user, with the hotel's next id, code and filter each cut at 255 characters. False, logged, when the
+// user has MAX_SAVED_SEARCHES already or the ids have run out.
+bool add_saved_search(Hotel& h, User& user, std::string_view code, std::string_view filter);
+// [str code][str filter]: adds a saved search and sends the list.
+bool on_saved_search_add(Hotel& h, Connection& c, Reader& r);
 // [int32 id]: deletes that saved search and sends the list; nothing when there is none.
-bool on_saved_search_delete(Connection& c, Reader& r);
+bool on_saved_search_delete(Hotel& h, Connection& c, Reader& r);
 // GetUserFlatCats: RoomCategories, the ones the user's rank may see, after a Redis round trip; empty when Redis cannot be reached.
-bool on_room_categories(Hotel& h, Connection& c);
+bool on_room_categories(Hotel& h, Connection& c, Reader& r);
 // [str view][str query]: NewNavigatorSearchResults, as Arcturus's RequestNewNavigatorRoomsEvent. The views: hotel_view (popular,
 // then each category's rooms, which needs the categories from Redis), myworld_view (my rooms, favourites), official_view and
 // roomads_view (no public rooms or events here, so empty), favorites; a list's own code (my, popular, ...) for that list alone.
 // A query ("field:value", field one of anything, owner, roomname, tag, desc) searches every room instead, into one "query" list.
 bool on_navigator_search(Hotel& h, Connection& c, Reader& r);
 // RequestCanCreateRoom: CanCreateRoom, the user's room count against their limit.
-bool on_can_create_room(Hotel& h, Connection& c);
+bool on_can_create_room(Hotel& h, Connection& c, Reader& r);
 // [str name][str description][str model][int32 category][int32 max users][int32 trade mode]: a new room, after checking the model
 // and the category in Redis; RoomCreated, or CanCreateRoom when the user has their limit. Anything wrong is dropped, as Arcturus
 // does (it logs a scripter).
@@ -110,7 +114,7 @@ bool on_create_room(Hotel& h, Connection& c, Reader& r);
 // [int32 room id]: deletes the user's own room, unless it is their home room.
 bool on_delete_room(Hotel& h, Connection& c, Reader& r);
 
-// GetUserEventCats: the event categories. Arcturus answers this packet with the navigator settings; Nitro asks it for these.
-bool on_event_categories(Connection& c);
+// At a user's first login, the navigator's default saved searches (DEFAULT_SAVED_SEARCHES), sent last of the login packets.
+void listen_navigator(Events& events);
 
 }  // namespace hotel

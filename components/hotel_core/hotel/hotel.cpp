@@ -6,13 +6,26 @@
 #include <vector>
 
 #include "core/clients.hpp"
-#include "core/sessions.hpp"
-#include "hotel/handlers.hpp"
+#include "hotel/catalog/club_gifts.hpp"
+#include "hotel/catalog/routes.hpp"
+#include "hotel/inventory/record.hpp"
+#include "hotel/items/interactions/interactions.hpp"
+#include "hotel/login.hpp"
 #include "hotel/messenger/friends.hpp"
+#include "hotel/navigator/navigator.hpp"
+#include "hotel/navigator/record.hpp"
+#include "hotel/navigator/routes.hpp"
 #include "hotel/protocol/codec.hpp"
 #include "hotel/protocol/composer.hpp"
-#include "hotel/rooms/entry.hpp"
+#include "hotel/rooms/listeners.hpp"
+#include "hotel/rooms/record.hpp"
+#include "hotel/rooms/routes.hpp"
+#include "hotel/users/achievement_rules.hpp"
+#include "hotel/users/badges.hpp"
+#include "hotel/users/record.hpp"
 #include "hotel/users/club.hpp"
+#include "hotel/users/routes.hpp"
+#include "hotel/users/tour.hpp"
 #include "hotel/users/user_events.hpp"
 #include "platform/platform.hpp"
 
@@ -21,15 +34,6 @@ namespace hotel {
 namespace {
 
 const char* TAG = "hotel";
-
-// The connection is gone. The user goes offline, unless they have another connection (a newer login).
-void release_user(Hotel& h, Connection& c) {
-    User* usr = std::exchange(c.user, nullptr);
-    if (!usr || usr->connection != &c) return;
-    usr->connection = nullptr;
-    leave_room(h, *usr, false);
-    usr->set_online(false);
-}
 
 // Writes the connection's outbox, if it is still the connection it was queued for: the connection may have closed, and its slot
 // been reused, since. A new connection has a new serial, and a forgotten slot serial 0.
@@ -44,38 +48,41 @@ void flush(Connection& c, uint32_t serial) {
         platform::activity_pulse();
 }
 
-// UserRemoving: every connection logged in as them, the current one and any older one still closing, is closed and unauthed, so
-// nothing it still sends reaches a handler. Last of the hotel's listeners: the ones before may still send to the user.
-void log_out_removed(Hotel& h, const UserRemoving& e) {
-    for (Connection& c : h.clients) {
-        if (c.user != &e.user) continue;
-        c.user = nullptr;
-        c.authed = false;
-        disconnect(c);
-    }
-    e.user.connection = nullptr;
-}
-
 }  // namespace
 
-Hotel::Hotel()
-    : users([this] { schedule_user_changes(*this); }),
+Hotel::Hotel(core::AccountStore& accounts, core::SessionStore& sessions)
+    : accounts(accounts),
+      sessions(sessions),
+      users([this] { schedule_user_changes(*this); }, login_naming(*this)),
       rooms([this](int32_t id) { events.publish(*this, RoomChanged{id}); }),
       friends(users, [this](int32_t a, int32_t b) { events.publish(*this, FriendsChanged{a, b}); }) {
-    // The hotel's own listeners, in the order they are told.
-    events.listen<UserChanged>(friends_on_user_changed);
-    events.listen<UserRemoving>(rooms_on_user_removing);
-    events.listen<UserRemoving>(friends_on_user_removing);
-    events.listen<UserRemoving>(log_out_removed);
+    // The hotel's own listeners, in the order they are told: what a listener sends goes out in this order.
+    listen_rooms(events);             // rooms follow the users in them (hotel/rooms/listeners.hpp)
+    listen_messenger(events);         // friends told of a user's changes; a removed user's friendships gone
+    listen_login(*this);              // a removed user logged out, after the others let go; the login follows a rename
+    items::listen(events);            // what each kind of furniture does (hotel/items/interactions/)
+    listen_achievement_rules(*this);  // what counts toward which achievement
+    listen_club_gifts(events);        // the monthly club gift's notice
+    listen_badges(events);            // the staff badges a user may keep
+    listen_tour(events);              // the new-user tour, from its first step at every login
+    listen_navigator(events);         // the default saved searches, last of the login packets
+    // What each module saves of a user or a room (hotel/persist/record.hpp), in the order it is written.
+    listen_user_record(events);
+    inventory::listen_record(events);
+    listen_navigator_record(events);
+    listen_rooms_record(events);
+
+    // Each module's packets.
+    route_login(router);
+    route_users(router);
+    route_messenger(router);
+    route_navigator(router);
+    route_rooms(router);
+    items::route(router);
+    route_catalog(router);
 }
 
-void start(Hotel& h) {
-    // Closed without a message: the protocol has no packet for this yet.
-    core::g_sessions.add_end_listener([&h](uint32_t id, const char*) {
-        for (Connection& c : h.clients)
-            if (c.fd >= 0 && c.authed && !c.closing && c.session_id == id) disconnect(c);
-    });
-}
+void start(Hotel& h) { listen_ended_sessions(h); }
 
 bool on_open(Hotel& h, int conn) {
     Connection* c = h.clients.add(conn);
@@ -92,7 +99,7 @@ bool on_message(Hotel& h, int conn, std::span<const uint8_t> bytes) {
     const int32_t size = r.i32();
     const int16_t header = r.i16();
     if (!r.ok() || size != int32_t(bytes.size()) - 4) return false;
-    return handle_packet(h, *c, uint16_t(header), r);
+    return h.router.dispatch(h, *c, uint16_t(header), r);
 }
 
 void on_closed(Hotel& h, int conn) {
@@ -145,6 +152,10 @@ void broadcast(Hotel& h, const Composer& packet) {
 }
 
 Connection* connection_of(const User& u) { return u.connection && !u.connection->closing ? u.connection : nullptr; }
+
+void send_to(User& u, const Composer& p) {
+    if (Connection* c = connection_of(u)) send(*c, p);
+}
 
 void disconnect(Connection& c) { core::client_close(c); }
 

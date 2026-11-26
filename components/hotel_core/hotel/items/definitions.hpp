@@ -26,6 +26,8 @@
 
 namespace hotel::items {
 
+class Interaction;
+
 // Arcturus's FurnitureType: the database's type, one letter in any case. Anything else is Floor, as in Arcturus.
 enum class FurnitureType : char {
     Floor = 'S',
@@ -85,6 +87,8 @@ public:
     bool allow_marketplace() const { return allow_marketplace_; }
     bool allow_inventory_stack() const { return allow_inventory_stack_; }
     const std::string& interaction() const { return interaction_; }
+    // What items of this kind do, by their interaction type (hotel/items/interaction.hpp).
+    const Interaction& interaction_traits() const { return *interaction_traits_; }
     int32_t state_count() const { return state_count_; }  // interaction_modes_count
     const std::vector<int32_t>& vending_ids() const { return vending_ids_; }
     const std::vector<double>& multi_heights() const { return multi_heights_; }
@@ -104,6 +108,7 @@ private:
     bool allow_stack_ = false, allow_sit_ = false, allow_lay_ = false, allow_walk_ = false, allow_gift_ = false,
          allow_trade_ = false, allow_recycle_ = false, allow_marketplace_ = false, allow_inventory_stack_ = false;
     std::string interaction_;
+    const Interaction* interaction_traits_ = nullptr;  // never null once parsed
     int32_t state_count_ = 0;
     std::vector<int32_t> vending_ids_;
     std::vector<double> multi_heights_;

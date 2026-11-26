@@ -1,6 +1,8 @@
 // host_test: link hotel_core
 // hotel/persist: a hotel saved to a fake Redis and loaded into another, removals and ids that are not reused, one transaction at a
 // time, a failed one tried again whole, and not loading when Redis cannot be read.
+#include <cstdlib>
+#include <ctime>
 #include <map>
 #include <memory>
 #include <span>
@@ -9,6 +11,7 @@
 
 #include "core/accounts.hpp"
 #include "helpers.hpp"
+#include "hotel/navigator/navigator.hpp"
 #include "hotel/persist/persist.hpp"
 #include "platform/platform.hpp"
 
@@ -105,12 +108,12 @@ struct FakeRedis {
 
 // A hotel with its accounts and a Saver on db, started; whether it loaded.
 struct Saved {
-    hotel::Hotel h;
     core::AccountStore accounts;
+    hotel::Hotel h{accounts};
     hotel::persist::Saver saver;
     bool loaded = false;
 
-    explicit Saved(FakeRedis& db) : saver(h, accounts, {db.query()}) {
+    explicit Saved(FakeRedis& db) : saver(h, {db.query()}) {
         saver.start([this](bool ok) { loaded = ok; });
         fake::run_posted();
     }
@@ -141,6 +144,15 @@ void saves_and_loads() {
     const int32_t chair_id = alice->inventory.items.add(30)->id;
     const int32_t note_id = alice->inventory.items.add(1, "FFFF33")->id;
     const int32_t rare_id = alice->inventory.items.add(1627, "", 3, 100)->id;
+    alice->navigator.got_default_saved_searches = true;
+    alice->nux = true;
+    alice->settings.volume_furni = 20;
+    alice->settings.old_chat = true;
+    alice->settings.chat_color = 7;
+    alice->ignored = {9, 4};
+    a->h.next_saved_search_id = 4;  // as the base data's users_saved_searches
+    CHECK(hotel::add_saved_search(a->h, *alice, "official-root", ""));
+    CHECK(hotel::add_saved_search(a->h, *alice, "hotel_view", "tag:x"));
     CHECK(a->h.friends.befriend(alice->id, bob->id));
     CHECK(a->h.friends.set_relation(alice->id, bob->id, hotel::Relation::Heart));
     CHECK(a->h.friends.request_friendship(carol->id, alice->id));
@@ -180,6 +192,16 @@ void saves_and_loads() {
     const hotel::Room* den2 = b.h.rooms.find(den->id);
     CHECK(den2 && den2->name == "Den" && den2->owner_name == "Alice" && den2->category == 2 && den2->users_max == 10 &&
           den2->trade_mode == 1 && den2->tags == (std::vector<std::string>{"one", "two"}));
+    // The saved searches, with their ids and the flag that the defaults were given; the hotel's next id goes on after them.
+    CHECK(alice2 && alice2->navigator.got_default_saved_searches && alice2->nux && alice2->navigator.saved_searches.size() == 2);
+    CHECK(alice2 && alice2->settings.volume_furni == 20 && alice2->settings.old_chat && alice2->settings.chat_color == 7 &&
+          alice2->settings.volume_system == 100 && alice2->settings.ui_flags == 1 &&
+          alice2->ignored == (std::vector<int32_t>{9, 4}));
+    if (alice2 && alice2->navigator.saved_searches.size() == 2)
+        CHECK(alice2->navigator.saved_searches[0].id == 4 && alice2->navigator.saved_searches[0].code == "official-root" &&
+              alice2->navigator.saved_searches[1].id == 5 && alice2->navigator.saved_searches[1].filter == "tag:x");
+    CHECK(b.h.next_saved_search_id == 6 && g_db.hashes["hotel:counters"]["next_saved_search"] == "6");
+    CHECK(b.h.users.find_by_username("Bob") && !b.h.users.find_by_username("Bob")->navigator.got_default_saved_searches);
     CHECK(b.saver.idle() && b.saver.transactions() == 0);  // loading writes nothing
     CHECK(b.h.users.add("Dave")->id == carol->id + 1);
 
@@ -191,6 +213,12 @@ void saves_and_loads() {
     fake::run_posted();
     CHECK(g_db.zsets["hotel:friend_requests"].empty() && g_db.hashes["hotel:friendships"].size() == 2);
     CHECK(g_db.hashes["hotel:users"][std::to_string(alice->id)].find("ACH_Test2") != std::string::npos);
+    fake::run_posted();
+
+    // A counter behind the saved ids (an older save, or one edited by hand) is moved past them, so none is handed out twice.
+    g_db.hashes["hotel:counters"]["next_saved_search"] = "1";
+    Saved c(g_db);
+    CHECK(c.loaded && c.h.next_saved_search_id == 6);
     fake::run_posted();
 }
 
@@ -216,6 +244,17 @@ void removed_and_ids_not_reused() {
     CHECK(b.h.users.add("Erin")->id == dave_id + 1);  // not Dave's again
     CHECK(b.h.rooms.create(1, "Alice", "New", "", "model_a", 1, 25, 0)->id == 2);
     fake::run_posted();
+    // Items: one sequence for the hotel (a static), saved as next_item, and moved on by a saved one past it.
+    CHECK(g_db.hashes["hotel:counters"]["next_item"] == std::to_string(hotel::inventory::ItemsComponent::next_id()));
+    const int32_t later = hotel::inventory::ItemsComponent::next_id() + 1000;
+    g_db.hashes["hotel:counters"]["next_item"] = std::to_string(later);
+    // Badges likewise, as next_badge.
+    CHECK(g_db.hashes["hotel:counters"]["next_badge"] == std::to_string(hotel::inventory::BadgesComponent::next_id()));
+    const int32_t later_badge = hotel::inventory::BadgesComponent::next_id() + 1000;
+    g_db.hashes["hotel:counters"]["next_badge"] = std::to_string(later_badge);
+    Saved c(g_db);
+    CHECK(c.loaded && hotel::inventory::ItemsComponent::next_id() == later);
+    CHECK(hotel::inventory::BadgesComponent::next_id() == later_badge);
 }
 
 void one_transaction_at_a_time() {
@@ -271,10 +310,10 @@ void not_loaded_without_redis() {
     fake::run_posted();
     CHECK(a.loaded && a.h.users.find_by_username("Alice"));
 
-    hotel::Hotel busy;  // a hotel that already has users is not loaded over
     core::AccountStore accounts;
+    hotel::Hotel busy{accounts};  // a hotel that already has users is not loaded over
     busy.users.add("Zed");
-    hotel::persist::Saver s(busy, accounts, {g_db.query()});
+    hotel::persist::Saver s(busy, {g_db.query()});
     bool loaded = true;
     s.start([&loaded](bool ok) { loaded = ok; });
     fake::run_posted();
@@ -283,23 +322,91 @@ void not_loaded_without_redis() {
 
 void records_round_trip() {
     hotel::User u;
-    CHECK(!hotel::persist::user_from_json("not json", u) && !hotel::persist::user_from_json("[1]", u));
-    CHECK(hotel::persist::user_from_json(R"({"credits": 42, "rank": 999, "gender": "X", "achievements": [[1, 2], "junk"]})", u));
+    CHECK(!hotel::persist::user_from_json(g_hotel, "not json", u) && !hotel::persist::user_from_json(g_hotel, "[1]", u));
+    CHECK(hotel::persist::user_from_json(g_hotel, R"({"credits": 42, "rank": 999, "gender": "X", "achievements": [[1, 2], "junk"]})", u));
     CHECK(u.credits() == 42 && u.rank().id == hotel::DEFAULT_RANK.id && u.gender() == "M" && u.achievement_progress(1) == 2);
     // Items with no id, no definition or an id taken are dropped; an empty state is "0"; the inventory stops at its limit.
     hotel::User v;
     std::string many = R"({"items": [{"id": 0, "definition": 3}, {"id": 5}, {"id": 6, "definition": 3, "extradata": ""},
                                      {"id": 6, "definition": 4}, "junk", {"id": 2147483647, "definition": 3})";
     for (int i = 0; i < int(core::MAX_INVENTORY_ITEMS) + 5; i++) many += R"(, {"id": )" + std::to_string(100 + i) + R"(, "definition": 9})";
-    CHECK(hotel::persist::user_from_json(many + "]}", v));
+    CHECK(hotel::persist::user_from_json(g_hotel, many + "]}", v));
     CHECK(v.inventory.items.size() == core::MAX_INVENTORY_ITEMS && v.inventory.items.items()[0].id == 6 &&
           v.inventory.items.items()[0].definition_id == 3 && v.inventory.items.items()[0].extradata == "0");
     hotel::Room r;
     r.name = "quote \" and \\ backslash";
     r.state = hotel::RoomState::Password;
     hotel::Room r2;
-    CHECK(hotel::persist::room_from_json(hotel::persist::room_to_json(r), r2) && r2.name == r.name &&
+    CHECK(hotel::persist::room_from_json(g_hotel, hotel::persist::room_to_json(g_hotel, r), r2) && r2.name == r.name &&
           r2.state == hotel::RoomState::Password);
+}
+
+// A renamed user's account record moves to the new name, even when only its case changed; the user is saved under it.
+void renamed_account_moves() {
+    begin();
+    g_db = FakeRedis{};
+    {
+        Saved a(g_db);
+        CHECK(a.loaded);
+        CHECK(a.accounts.add("Sam", "sam password") == core::AccountStore::Added::ok);
+        hotel::User* sam = a.h.users.add("Sam");
+        fake::run_posted();
+        CHECK(g_db.hashes["hotel:accounts"].contains("Sam"));
+        CHECK(a.h.users.rename(*sam, "Samwise") == hotel::UserStore::Renamed::ok);
+        fake::run_posted();
+        CHECK(a.saver.idle());
+        CHECK(g_db.hashes["hotel:accounts"].size() == 1 && g_db.hashes["hotel:accounts"].contains("Samwise"));
+        CHECK(a.h.users.rename(*sam, "samwise") == hotel::UserStore::Renamed::ok);
+        fake::run_posted();
+        CHECK(g_db.hashes["hotel:accounts"].size() == 1 && g_db.hashes["hotel:accounts"].contains("samwise"));
+    }
+    Saved b(g_db);
+    CHECK(b.loaded && b.h.users.find_by_username("samwise") && !b.h.users.find_by_username("Sam"));
+    CHECK(b.accounts.check("SAMWISE", "sam password") && !b.accounts.find("sam"));
+    g_db = FakeRedis{};
+}
+
+// Times are Unix seconds when saved, and on core::now_us()'s clock in RAM: club periods, effects' activations, bans' ends and room
+// visits.
+void times_saved_as_unix() {
+    const int64_t unix_now = int64_t(std::time(nullptr));
+    const int64_t now_s = core::now_us() / core::US_PER_S;
+    hotel::User u;
+    const std::string saved = R"({"club": [{"start": )" + std::to_string(unix_now - 3600) + R"(, "duration": 864000, "active": true},
+                                          {"start": 5, "duration": 0}, "junk"],
+                                  "effects": [{"effect": 4, "duration": 600, "activated": )" + std::to_string(unix_now - 100) + R"(,
+                                               "total": 2}, {"effect": 9, "duration": 0}, {"effect": 0}],
+                                  "created": )" + std::to_string(unix_now - 86400) + R"(, "last_online": )" +
+                               std::to_string(unix_now - 7200) + R"(,
+                                  "room_visits": [{"room": 7, "at": )" + std::to_string(unix_now - 60) + "}]}";
+    CHECK(hotel::persist::user_from_json(g_hotel, saved, u));
+    CHECK(u.inventory.club.periods().size() == 1 && u.inventory.club.active(now_s));  // the empty period is dropped
+    const int64_t left = u.inventory.club.current(now_s)->remaining_s(now_s);
+    CHECK(left > 864000 - 3600 - 5 && left <= 864000 - 3600 + 5);
+    CHECK(u.room_visits.size() == 1 && std::abs(u.room_visits[0].at_s - (now_s - 60)) <= 5);
+    CHECK(std::abs(u.created_s - (now_s - 86400)) <= 5 && std::abs(u.last_online_s - (now_s - 7200)) <= 5);
+    // Activated before this run, maybe before its clock began: still running, 500 s left. One with no effect id is dropped.
+    const hotel::inventory::UserEffect* fx = u.inventory.effects.find(4);
+    CHECK(u.inventory.effects.effects().size() == 2 && fx && fx->activated() && fx->total == 2);
+    if (fx) CHECK(std::abs(hotel::inventory::UserEffectComponent::seconds_left(*fx, now_s) - 500) <= 5);
+    CHECK(u.inventory.effects.find(9) && u.inventory.effects.find(9)->permanent() && !u.inventory.effects.find(9)->activated());
+    hotel::User again;
+    CHECK(hotel::persist::user_from_json(g_hotel, hotel::persist::user_to_json(g_hotel, u), again));
+    CHECK(again.inventory.club.periods().size() == 1 &&
+          std::abs(again.inventory.club.periods()[0].start_s - u.inventory.club.periods()[0].start_s) <= 1 &&
+          again.inventory.club.periods()[0].duration_s == 864000 && again.inventory.club.periods()[0].active);
+    CHECK(std::abs(again.created_s - u.created_s) <= 1 && std::abs(again.last_online_s - u.last_online_s) <= 1);
+    const hotel::inventory::UserEffect* fx2 = again.inventory.effects.find(4);
+    CHECK(fx && fx2 && fx2->activated() && std::abs(*fx2->activated_s - *fx->activated_s) <= 1 && fx2->duration == 600 &&
+          fx2->total == 2 && !again.inventory.effects.find(9)->activated());
+
+    hotel::Room r;
+    r.bans.push_back({3, "Bob", now_s + 3600});
+    const std::string room = hotel::persist::room_to_json(g_hotel, r);
+    const size_t end_at = room.find("\"end\":");
+    CHECK(end_at != std::string::npos && std::abs(std::stoll(room.substr(end_at + 6)) - (unix_now + 3600)) <= 5);  // Unix time
+    hotel::Room r2;
+    CHECK(hotel::persist::room_from_json(g_hotel, room, r2) && r2.bans.size() == 1 && std::abs(r2.bans[0].end_s - (now_s + 3600)) <= 1);
 }
 
 }  // namespace
@@ -310,5 +417,7 @@ int main() {
                       {"one_transaction_at_a_time", one_transaction_at_a_time},
                       {"failed_transaction_tried_again", failed_transaction_tried_again},
                       {"not_loaded_without_redis", not_loaded_without_redis},
-                      {"records_round_trip", records_round_trip}});
+                      {"records_round_trip", records_round_trip},
+                      {"renamed_account_moves", renamed_account_moves},
+                      {"times_saved_as_unix", times_saved_as_unix}});
 }

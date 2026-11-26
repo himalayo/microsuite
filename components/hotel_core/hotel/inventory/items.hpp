@@ -53,6 +53,12 @@ public:
     // A saved item (hotel/persist), with its id: later ids come after it. False, and nothing kept, when the inventory is full,
     // already has an item with that id, or the id is not from 1 to INT32_MAX - 1. Marks nothing.
     bool restore(Item item);
+    // An id in use elsewhere (an item placed in a room, hotel/persist): new items get later ones.
+    static void reserve_id(int32_t id) {
+        if (id >= next_id_ && id < INT32_MAX) next_id_ = id + 1;
+    }
+    // The id the next new item gets: one hotel-wide sequence, saved so an item's id is never reused (hotel/persist).
+    static int32_t next_id() { return next_id_; }
 
 private:
     inline static int32_t next_id_ = 1;  // game thread only

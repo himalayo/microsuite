@@ -18,11 +18,13 @@ constexpr size_t CHAT_MAX_LENGTH = 100;  // hotel.chat.max.length
 constexpr int32_t FLOOD_MUTE_S = 30;     // hotel.flood.mute.time
 
 // [str message][int32 bubble], the bubble optional (Arcturus falls back to the normal one).
-bool on_talk(Connection& c, Reader& r);
-bool on_shout(Connection& c, Reader& r);
+bool on_talk(Hotel& h, Connection& c, Reader& r);
+bool on_shout(Hotel& h, Connection& c, Reader& r);
 // [str "name message"][int32 bubble]
-bool on_whisper(Connection& c, Reader& r);
-bool on_typing(Connection& c, bool typing);
+bool on_whisper(Hotel& h, Connection& c, Reader& r);
+// Typing, or not any more: shown to the room.
+bool on_start_typing(Hotel& h, Connection& c, Reader& r);
+bool on_stop_typing(Hotel& h, Connection& c, Reader& r);
 
 // Every other room tick: one message of the user's flood count forgotten.
 void forget_chat(User& user);

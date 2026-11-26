@@ -12,6 +12,7 @@ namespace hotel {
 namespace {
 
 constexpr int32_t ACTION_IDLE = 5;
+constexpr int32_t ACTION_THUMB_UP = 7;
 constexpr int32_t ACTION_LAST = 7;  // Arcturus's RoomUserAction: an unknown action is NONE, 0
 
 // Arcturus's Room.dance: told only when it changes.
@@ -25,11 +26,22 @@ void set_dance(Room& room, RoomUnit& unit, int32_t dance) {
 void send_status(Room& room, RoomUnit& unit) {
     const uint16_t index[] = {uint16_t(&unit - room.units.data())};
     send_room(room, RoomUserStatusComposer{room.units, index});
+    status_sent(unit);
 }
 
 }  // namespace
 
 bool is_idle(const RoomUnit& unit) { return unit.idle_ticks > IDLE_TICKS; }
+
+void give_effect(Room& room, RoomUnit& unit, int32_t effect, int64_t seconds, int64_t now_s) {
+    unit.effect = effect;
+    unit.effect_until_s = seconds >= EFFECT_FOR_EVER - now_s ? EFFECT_FOR_EVER : now_s + seconds;
+    send_room(room, RoomUserEffectComposer{unit.id, effect});
+}
+
+void tick_effect(Room& room, RoomUnit& unit, int64_t now_s) {
+    if (unit.effect > 0 && now_s > unit.effect_until_s) give_effect(room, unit, 0, EFFECT_FOR_EVER, now_s);
+}
 
 void un_idle(Room& room, RoomUnit& unit) {
     unit.idle_ticks = 0;
@@ -46,7 +58,7 @@ bool tick_idle(Room& room, RoomUnit& unit) {
     return unit.idle_ticks >= IDLE_KICK_TICKS && !is_room_owner(room, *unit.user);
 }
 
-bool on_dance(Connection& c, Reader& r) {
+bool on_dance(Hotel&, Connection& c, Reader& r) {
     const int32_t dance = r.i32();
     if (!r.ok()) return false;
     const auto [room, unit] = in_room(c);
@@ -57,7 +69,7 @@ bool on_dance(Connection& c, Reader& r) {
     return true;
 }
 
-bool on_action(Connection& c, Reader& r) {
+bool on_action(Hotel&, Connection& c, Reader& r) {
     int32_t action = r.i32();
     if (!r.ok()) return false;
     const auto [room, unit] = in_room(c);
@@ -74,7 +86,29 @@ bool on_action(Connection& c, Reader& r) {
     return true;
 }
 
-bool on_sign(Connection& c, Reader& r) {
+bool on_respect(Hotel& h, Connection& c, Reader& r) {
+    const int32_t user_id = r.i32();
+    if (!r.ok()) return false;
+    const auto [room, unit] = in_room(c);
+    if (!unit) return true;
+    User& by = *c.user;
+    if (user_id == int32_t(by.id) || by.respect_points_to_give() == 0) return true;
+    User* target = nullptr;
+    for (const RoomUnit& u : room->units)
+        if (u.user && int32_t(u.user->id) == user_id) target = u.user;
+    if (!target) return true;
+    target->set_respect_points_received(target->respect_points_received() + 1);
+    by.set_respect_points_given(by.respect_points_given() + 1);
+    by.set_respect_points_to_give(by.respect_points_to_give() - 1);
+    send_room(*room, RoomUnitValueComposer{packets::out::ROOM_USER_RESPECT, user_id, int32_t(target->respect_points_received())});
+    send_room(*room, RoomUnitValueComposer{packets::out::ROOM_USER_ACTION, unit->id, ACTION_THUMB_UP});
+    h.events.publish(h, RespectGiven{by, *target});
+    un_idle(*room, *unit);
+    set_dance(*room, *unit, 0);
+    return true;
+}
+
+bool on_sign(Hotel&, Connection& c, Reader& r) {
     const int32_t sign = r.i32();
     if (!r.ok()) return false;
     const auto [room, unit] = in_room(c);
@@ -84,7 +118,7 @@ bool on_sign(Connection& c, Reader& r) {
     return true;
 }
 
-bool on_sit(Connection& c) {
+bool on_sit(Hotel&, Connection& c, Reader&) {
     const auto [room, unit] = in_room(c);
     if (!unit) return true;
     if (!unit->path.empty() || unit->moving) {  // Arcturus's stopWalking
@@ -103,7 +137,7 @@ bool on_sit(Connection& c) {
     return true;
 }
 
-bool on_look_at(Connection& c, Reader& r) {
+bool on_look_at(Hotel&, Connection& c, Reader& r) {
     const int32_t x = r.i32();
     const int32_t y = r.i32();
     if (!r.ok()) return false;

@@ -1,6 +1,6 @@
 // host_test: link hotel_core
 // Accounts: HMAC and PBKDF2 against their RFCs' vectors, the username and password rules, checking passwords, and doing both on the
-// hashing thread.
+// hashing thread; renaming accounts and sessions.
 #include "core/accounts.hpp"
 
 #include <chrono>
@@ -105,6 +105,33 @@ void configured_account() {
     CHECK(s.add_configured("someone", "") == Added::invalid_password);
 }
 
+void renaming() {
+    using Renamed = core::AccountStore::Renamed;
+    core::AccountStore s;
+    CHECK(s.add("Fay", "fay password") == Added::ok);
+    CHECK(s.add("gus", "gus password") == Added::ok);
+    CHECK(s.add_configured("root", "pw") == Added::ok);
+    CHECK(s.rename("FAY", "Faye") == Renamed::ok);  // found ignoring case, keeping the password
+    CHECK(s.check("Faye", "fay password") && !s.find("fay") && std::string_view(s.find("faye")->username) == "Faye");
+    CHECK(s.rename("Faye", "GUS") == Renamed::taken);
+    CHECK(s.rename("Faye", "no spaces") == Renamed::invalid_username);
+    CHECK(s.rename("Faye", "faye") == Renamed::ok && std::string_view(s.find("Faye")->username) == "faye");  // only the case
+    CHECK(s.rename("nobody", "somebody") == Renamed::no_account);
+    CHECK(s.rename("root", "toor") == Renamed::no_account);  // the configured account is set again at every start
+    CHECK(s.add("Faye", "long enough") == Added::taken && s.add("Fay", "long enough") == Added::ok);  // the old name is free
+    CHECK(s.count() == 4);
+
+    char token[65];
+    core::Session* a = core::g_sessions.create("hal", 60, token);
+    core::Session* b = core::g_sessions.create("hal", 60, token);
+    core::Session* c = core::g_sessions.create("Hal", 60, token);
+    CHECK(a && b && c);
+    core::g_sessions.rename_user("hal", "harold");
+    if (a && b && c) CHECK(std::string_view(a->user) == "harold" && std::string_view(b->user) == "harold" && std::string_view(c->user) == "Hal");
+    for (core::Session* x : {a, b, c})
+        if (x) core::g_sessions.end(x->id, "logout");
+}
+
 void full_store_refuses() {
     core::AccountStore s;
     for (size_t i = 0; i < core::MAX_ACCOUNTS; i++) CHECK(s.add("user" + std::to_string(i), "long enough") == Added::ok);
@@ -198,6 +225,7 @@ int main() {
         {"password_rules", password_rules},
         {"same_password_different_hash", same_password_different_hash},
         {"configured_account", configured_account},
+        {"renaming", renaming},
         {"full_store_refuses", full_store_refuses},
         {"add_async_takes_the_name_at_once", add_async_takes_the_name_at_once},
         {"not_ready_account_cannot_log_in", not_ready_account_cannot_log_in},

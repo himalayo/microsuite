@@ -4,9 +4,11 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <span>
 #include <string>
+#include <vector>
 #include <string_view>
 
 #include "core/clock.hpp"
@@ -64,6 +66,108 @@ protected:
     }
 private:
     User& user_;
+};
+
+// [int32 n] per perk [str code][str requirement][bool allowed]: Arcturus's list as it is, CALL_ON_HELPERS twice included. TRADE is the
+// user's can_trade, which nothing here takes away (the hotel's trading does not need the perk).
+class UserPerksComposer : public Composer {
+public:
+    explicit UserPerksComposer(const User& usr) : Composer(packets::out::USER_PERKS), user_(usr) {}
+
+protected:
+    void body(Writer& w) const override {
+        const Rank& r = user_.rank();
+        auto has = [](Access a) { return allowed(a, false); };
+        const struct {
+            const char* code;
+            const char* requirement;
+            bool allowed;
+        } perks[] = {
+            {"USE_GUIDE_TOOL", "requirement.unfulfilled.helper_level_4", has(r.helper_use_guide_tool)},
+            {"GIVE_GUIDE_TOURS", "", has(r.helper_give_guide_tours)},
+            {"JUDGE_CHAT_REVIEWS", "requirement.unfulfilled.helper_level_6", has(r.helper_judge_chat_reviews)},
+            {"VOTE_IN_COMPETITIONS", "requirement.unfulfilled.helper_level_2", true},
+            {"CALL_ON_HELPERS", "", true},
+            {"CITIZEN", "", true},
+            {"TRADE", "requirement.unfulfilled.no_trade_lock", true},
+            {"HEIGHTMAP_EDITOR_BETA", "requirement.unfulfilled.feature_disabled", has(r.floorplan_editor)},
+            {"BUILDER_AT_WORK", "", true},
+            {"CALL_ON_HELPERS", "", true},
+            {"CAMERA", "", has(r.camera)},
+            {"NAVIGATOR_PHASE_TWO_2014", "", true},
+            {"MOUSE_ZOOM", "", true},
+            {"NAVIGATOR_ROOM_THUMBNAIL_CAMERA", "", true},
+            {"HABBO_CLUB_OFFER_BETA", "", true},
+        };
+        w.i32(int32_t(std::size(perks)));
+        for (const auto& p : perks) w.str(p.code).str(p.requirement).boolean(p.allowed);
+    }
+
+private:
+    const User& user_;
+};
+
+// [int32 result][str name][int32 count][str suggestion]...: whether the user may change their name to name.
+class NameCheckResultComposer : public Composer {
+public:
+    enum Result : int32_t { AVAILABLE = 0, TOO_SHORT = 2, TOO_LONG = 3, NOT_VALID = 4, TAKEN = 5 };
+    NameCheckResultComposer(Result result, std::string_view name, std::vector<std::string> suggestions = {})
+        : Composer(packets::out::NAME_CHECK_RESULT), result_(result), name_(name), suggestions_(std::move(suggestions)) {}
+
+protected:
+    void body(Writer& w) const override {
+        w.i32(result_).str(name_).i32(int32_t(suggestions_.size()));
+        for (const std::string& s : suggestions_) w.str(s);
+    }
+
+private:
+    Result result_;
+    std::string_view name_;
+    std::vector<std::string> suggestions_;
+};
+
+// [int32 0][str name][int32 0]: the user's name is name now.
+class NameChangedComposer : public Composer {
+public:
+    explicit NameChangedComposer(std::string_view name) : Composer(packets::out::NAME_CHANGED), name_(name) {}
+
+protected:
+    void body(Writer& w) const override { w.i32(0).str(name_).i32(0); }
+
+private:
+    std::string_view name_;
+};
+
+// [int32 result][str username]: Arcturus's RoomUserIgnoredComposer. Nitro adds the user to its ignore list on IGNORED and takes
+// them off on UNIGNORED. (Arcturus also sends 2, which Nitro takes for "ignored, the oldest dropped", for a muted user: not here.)
+class IgnoreResultComposer : public Composer {
+public:
+    static constexpr int32_t IGNORED = 1, UNIGNORED = 3;
+    IgnoreResultComposer(int32_t result, std::string_view username)
+        : Composer(packets::out::IGNORE_RESULT), result_(result), username_(username) {}
+
+protected:
+    void body(Writer& w) const override { w.i32(result_).str(username_); }
+
+private:
+    int32_t result_;
+    std::string_view username_;
+};
+
+// [int32 system volume][int32 furni volume][int32 trax volume][bool old chat][bool block room invites][bool block camera follow]
+// [int32 ui flags][int32 chat colour]: the user's settings (User::ClientSettings).
+class MeMenuSettingsComposer : public Composer {
+public:
+    explicit MeMenuSettingsComposer(const User& usr) : Composer(packets::out::ME_MENU_SETTINGS), s_(usr.settings) {}
+
+protected:
+    void body(Writer& w) const override {
+        w.i32(s_.volume_system).i32(s_.volume_furni).i32(s_.volume_trax);
+        w.boolean(s_.old_chat).boolean(s_.block_room_invites).boolean(s_.block_camera_follow).i32(s_.ui_flags).i32(s_.chat_color);
+    }
+
+private:
+    const User::ClientSettings& s_;
 };
 
 // [int32 club level][int32 security level][bool ambassador]. Club level 2 while the user is in Habbo Club, else 0, as Arcturus.
@@ -150,7 +254,8 @@ protected:
     void body(Writer& w) const override { w.str("").str(""); }
 };
 
-// Arcturus's fixed values. Nitro reads the first four: seconds left, furni limit, maximum furni limit, seconds left with grace.
+// [int32 seconds left][int32 furni limit][int32 maximum furni limit][int32 seconds left with grace], Arcturus's fixed values.
+// Arcturus appends a fifth int (0) that Nitro never reads; it is left out here so the client reads the whole packet.
 class BuildersClubExpiredComposer : public Composer {
 public:
     BuildersClubExpiredComposer() : Composer(packets::out::BUILDERS_CLUB_EXPIRED) {}
@@ -158,7 +263,7 @@ public:
 protected:
     void body(Writer& w) const override {
         constexpr int32_t forever = std::numeric_limits<int32_t>::max();
-        w.i32(forever).i32(0).i32(100).i32(forever).i32(0);
+        w.i32(forever).i32(0).i32(100).i32(forever);
     }
 };
 
@@ -212,6 +317,10 @@ class UserClubComposer : public Composer {
 public:
     static constexpr int32_t RESPONSE_NORMAL = 0;
     static constexpr int32_t RESPONSE_LOGIN = 1;
+    static constexpr int32_t RESPONSE_DISCOUNT_AVAILABLE = 3;
+    // subscriptions.hc.discount.days_before_end (the discount is on): a normal or login UserClub says the discount is there
+    // from this many days left.
+    static constexpr int32_t DISCOUNT_DAYS_BEFORE_END = 7;
 
     UserClubComposer(const User& usr, int32_t response_type, int64_t now_s)
         : Composer(packets::out::USER_CLUB), response_type_(response_type) {
@@ -220,6 +329,8 @@ public:
         days_ = int32_t(remaining / 86400);
         minutes_ = int32_t((remaining + 59) / 60);  // rounded up
         if (days_ < 1 && minutes_ > 0) days_ = 1;
+        if (response_type_ <= RESPONSE_LOGIN && remaining > 0 && days_ <= DISCOUNT_DAYS_BEFORE_END)
+            response_type_ = RESPONSE_DISCOUNT_AVAILABLE;
         past_s_ = usr.inventory.club.past_s(now_s);
         minutes_since_modified_ = int32_t(std::max<int64_t>(now_s - usr.club_message_last_modified_s, 0) / 60);
     }

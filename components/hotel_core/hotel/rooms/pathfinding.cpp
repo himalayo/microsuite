@@ -1,25 +1,47 @@
 #include "hotel/rooms/pathfinding.hpp"
 
+#include <algorithm>
+#include <cstdlib>
+#include <functional>
+
+#include "hotel/rooms/furniture.hpp"
+
 namespace hotel {
 
 namespace {
 
-// Directions, as Arcturus's rotations: 0 north (y - 1), clockwise. Straight ones first, so the search prefers them.
+// Directions, as Arcturus's rotations: 0 north (y - 1), clockwise.
 constexpr int8_t DX[] = {0, 1, 1, 1, 0, -1, -1, -1};
 constexpr int8_t DY[] = {-1, -1, 0, 1, 1, 1, 0, -1};
-constexpr uint8_t SEARCH_ORDER[] = {0, 2, 4, 6, 1, 3, 5, 7};
-constexpr uint8_t UNVISITED = 0xF;
+// The order the search looks at a tile's neighbours, as Arcturus's getAdjacent: west, east, north, south, then south-east,
+// north-west, south-west, north-east. Among equally good tiles the first found is taken, so this breaks ties.
+constexpr uint8_t SEARCH_ORDER[] = {6, 2, 0, 4, 3, 7, 5, 1};
+constexpr uint32_t STRAIGHT_COST = 10, DIAGONAL_COST = 14;  // Arcturus's BASICMOVEMENTCOST and DIAGONALMOVEMENTCOST
 constexpr uint8_t START = 8;
+constexpr uint16_t NO_COST = 0xFFFF;
 
-// The search's scratch: a nibble per tile, and the queue. Grown to the biggest room searched, kept for the next search.
+// A tile waiting in the search: the cheapest estimate first, then the first queued.
+struct Open {
+    uint32_t estimate;
+    uint32_t order;
+    uint16_t tile;
+    bool operator>(const Open& o) const { return estimate != o.estimate ? estimate > o.estimate : order > o.order; }
+};
+
+// The search's scratch, grown to the biggest room searched and kept for the next search: a nibble per tile (the direction it was
+// reached in), its cost so far, whether it is done, and the tiles waiting.
 std::vector<uint8_t> g_came_from;
-std::vector<uint16_t> g_queue;
+std::vector<uint16_t> g_cost;
+std::vector<uint8_t> g_done;
+std::vector<Open> g_open;
 
 uint8_t came_from(uint32_t i) { return (g_came_from[i / 2] >> (i % 2 * 4)) & 0xF; }
 void set_came_from(uint32_t i, uint8_t v) {
     uint8_t& b = g_came_from[i / 2];
     b = uint8_t((b & ~(0xF << (i % 2 * 4))) | (v << (i % 2 * 4)));
 }
+bool done(uint32_t i) { return g_done[i / 8] >> (i % 8) & 1; }
+void set_done(uint32_t i) { g_done[i / 8] = uint8_t(g_done[i / 8] | 1 << (i % 8)); }
 
 }  // namespace
 
@@ -43,36 +65,56 @@ bool has_other_unit(const Room& room, const RoomUnit& self, int32_t x, int32_t y
     return false;
 }
 
-bool can_step(const RoomModel& m, int32_t x, int32_t y, int32_t nx, int32_t ny, int32_t dir) {
+bool can_step(const Room& room, int32_t x, int32_t y, int32_t nx, int32_t ny, int32_t dir, int32_t gx, int32_t gy) {
+    const RoomModel& m = *room.model_data;
     if (!is_tile(m, nx, ny)) return false;
-    if (height_at(m, nx, ny) - height_at(m, x, y) > 1) return false;  // Arcturus's MAXIMUM_STEP_HEIGHT, 1.1
+    const TileState state = tile_state(room, nx, ny);
+    if (state == TileState::Invalid || state == TileState::Blocked) return false;
+    if ((state == TileState::Sit || state == TileState::Lay) && (nx != gx || ny != gy)) return false;
+    // Arcturus's MAXIMUM_STEP_HEIGHT: up onto an open tile; down any way (ALLOW_FALLING).
+    if (state == TileState::Open && tile_stack_height(room, nx, ny) - tile_stack_height(room, x, y) > MAXIMUM_STEP_HEIGHT) return false;
     if (dir % 2 == 1 && !is_tile(m, x + DX[dir], y) && !is_tile(m, x, y + DY[dir])) return false;
     return true;
 }
 
 namespace {
 
-// Arcturus's findPath, as one breadth-first search: walk_through lets units' tiles be crossed, all but the goal's.
+// Arcturus's findPath, as one search: walk_through lets units' tiles be crossed, all but the goal's.
 std::vector<uint16_t> search(const Room& room, const RoomUnit& unit, int32_t gx, int32_t gy, bool walk_through) {
     const RoomModel& m = *room.model_data;
     const int32_t w = m.width();
     const uint32_t tiles = uint32_t(w) * uint32_t(m.height());
     g_came_from.assign((tiles + 1) / 2, 0xFF);
-    g_queue.clear();
-    g_queue.reserve(tiles);
+    g_cost.assign(tiles, NO_COST);
+    g_done.assign((tiles + 7) / 8, 0);
+    g_open.clear();
     const auto index = [w](int32_t x, int32_t y) { return uint16_t(y * w + x); };
+    const auto estimate = [gx, gy](int32_t x, int32_t y, uint32_t cost) {
+        return cost + STRAIGHT_COST * uint32_t(std::abs(x - gx) + std::abs(y - gy));
+    };
     const auto blocked_by_unit = [&](int32_t x, int32_t y) {
         const int32_t dx = x - m.door_x(), dy = y - m.door_y();
         if (dx * dx + dy * dy <= 4 || !has_other_unit(room, unit, x, y)) return false;  // within 2 of the door: never blocked
         return !walk_through || (x == gx && y == gy);
     };
+    uint32_t queued = 0;
+    const auto queue = [&](int32_t x, int32_t y, uint32_t cost) {
+        g_cost[index(x, y)] = uint16_t(cost);
+        g_open.push_back({estimate(x, y, cost), queued++, index(x, y)});
+        std::ranges::push_heap(g_open, std::greater<>{});
+    };
     set_came_from(index(unit.x, unit.y), START);
-    g_queue.push_back(index(unit.x, unit.y));
-    for (size_t head = 0; head < g_queue.size(); head++) {
-        const int32_t x = g_queue[head] % w, y = g_queue[head] / w;
+    queue(unit.x, unit.y, 0);
+    while (!g_open.empty()) {
+        std::ranges::pop_heap(g_open, std::greater<>{});
+        const uint16_t at = g_open.back().tile;
+        g_open.pop_back();
+        if (done(at)) continue;  // queued again when a cheaper way was found, and taken that way already
+        set_done(at);
+        const int32_t x = at % w, y = at / w;
         if (x == gx && y == gy) {
             std::vector<uint16_t> path;  // from the goal back: the next step ends up last
-            for (uint32_t i = g_queue[head]; came_from(i) != START;) {
+            for (uint32_t i = at; came_from(i) != START;) {
                 path.push_back(uint16_t(i));
                 const uint8_t d = came_from(i);
                 i = index(int32_t(i % uint32_t(w)) - DX[d], int32_t(i / uint32_t(w)) - DY[d]);
@@ -81,10 +123,12 @@ std::vector<uint16_t> search(const Room& room, const RoomUnit& unit, int32_t gx,
         }
         for (const uint8_t d : SEARCH_ORDER) {
             const int32_t nx = x + DX[d], ny = y + DY[d];
-            if (nx < 0 || ny < 0 || nx >= w || ny >= m.height() || came_from(index(nx, ny)) != UNVISITED) continue;
-            if (!can_step(m, x, y, nx, ny, d) || blocked_by_unit(nx, ny)) continue;
+            if (nx < 0 || ny < 0 || nx >= w || ny >= m.height() || done(index(nx, ny))) continue;
+            const uint32_t cost = g_cost[at] + (d % 2 ? DIAGONAL_COST : STRAIGHT_COST);
+            if (cost >= g_cost[index(nx, ny)]) continue;
+            if (!can_step(room, x, y, nx, ny, d, gx, gy) || blocked_by_unit(nx, ny)) continue;
             set_came_from(index(nx, ny), d);
-            g_queue.push_back(index(nx, ny));
+            queue(nx, ny, cost);
         }
     }
     return {};

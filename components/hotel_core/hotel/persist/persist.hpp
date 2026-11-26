@@ -1,6 +1,6 @@
 // Saving the hotel, for a platform that keeps it (Linux; the board does not), in Redis: accounts, users (with their badges, which
-// come with their achievements, and their furniture; the rest of the inventory is not saved yet), friendships, friend requests
-// and rooms. The hotel keeps
+// come with their achievements, their furniture, their Habbo Club periods, their avatar effects, their clothing and saved outfits,
+// the users they ignore and their saved searches), friendships, friend requests and rooms. The hotel keeps
 // running on what is in RAM and never waits for it: the Saver listens to the hotel's events (hotel/events.hpp) and the account
 // store, notes what changed, and once the event is done writes the current state of each of those records, all in one MULTI/EXEC.
 //
@@ -9,13 +9,17 @@
 // and a trade is either saved on both sides or on neither. Every write sets a record to its current value, so a transaction sent
 // twice (the client's retry) is harmless.
 //
+// Times are saved as Unix seconds. In RAM they are seconds on core::now_us()'s clock, which starts again with the process, so they are
+// moved from one to the other as they are loaded and saved (bans' ends, room visits, club periods, effects' activations, when users registered and were last online).
+//
 // The keys, under the configured prefix (default "hotel:"):
-//   accounts          hash  username -> {"salt", "hash", "iterations"}  (salt and hash in hex)
+//   accounts          hash  username -> {"salt", "hash", "iterations"}  (salt and hash in hex); a renamed user's moves with them
 //   users             hash  id -> the user, as JSON (user_to_json)
 //   rooms             hash  id -> the room's saved fields, as JSON
 //   friendships       hash  "a:b" (a < b) -> "a's relation:b's relation"
 //   friend_requests   zset  "from:to", scored by the order they were made in
-//   counters          hash  next_user, next_room: the ids the next ones get, so a removed user's or room's id is never reused
+//   counters          hash  next_user, next_room, next_saved_search, next_item, next_badge: the ids the next ones get, so a
+//                           removed user's, room's, saved search's, item's or badge's id is never reused
 #pragma once
 
 #include <cstddef>
@@ -48,7 +52,8 @@ struct Config {
 // One per hotel; never destroyed before it, as its listeners stay on the hotel's events. Game thread.
 class Saver {
 public:
-    Saver(Hotel& h, core::AccountStore& accounts, Config config);
+    // Saves h and its accounts (Hotel::accounts).
+    Saver(Hotel& h, Config config);
     Saver(const Saver&) = delete;
     Saver& operator=(const Saver&) = delete;
 
@@ -92,10 +97,12 @@ private:
     size_t transactions_ = 0, failures_ = 0;
 };
 
-// A saved user's record, and back: from_json fills in a user just restored into the store. False when the JSON is not a user.
-std::string user_to_json(const User& u);
-bool user_from_json(std::string_view json, User& u);
-std::string room_to_json(const Room& r);
-bool room_from_json(std::string_view json, Room& r);
+// A saved user's record, and back: from_json fills in a user just restored into the store. False when the JSON is not a user. The
+// record is the user's name and what each module writes into it (UserSaving, UserLoading: hotel/persist/record.hpp), so this
+// knows nothing of what a user holds; a room's likewise (RoomSaving, RoomLoading).
+std::string user_to_json(Hotel& h, const User& u);
+bool user_from_json(Hotel& h, std::string_view json, User& u);
+std::string room_to_json(Hotel& h, const Room& r);
+bool room_from_json(Hotel& h, std::string_view json, Room& r);
 
 }  // namespace hotel::persist

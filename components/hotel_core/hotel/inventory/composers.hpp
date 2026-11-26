@@ -21,6 +21,24 @@
 
 namespace hotel {
 
+// [int32 user id][int32 n]([int32 slot][str code])*: Arcturus's UserBadgesComposer.
+class UserBadgesComposer : public Composer {
+public:
+    UserBadgesComposer(int32_t user_id, std::span<const inventory::Badge* const> badges)
+        : Composer(packets::out::USER_BADGES), user_id_(user_id), badges_(badges.begin(), badges.end()) {}
+
+protected:
+    void body(Writer& w) const override {
+        w.i32(user_id_).i32(int32_t(badges_.size()));
+        for (const inventory::Badge* b : badges_) w.i32(b->slot).str(b->code);
+    }
+
+private:
+    int32_t user_id_;
+    std::vector<const inventory::Badge*> badges_;
+};
+
+
 class UserEffectsListComposer : public Composer {
 public:
     UserEffectsListComposer(std::span<const inventory::UserEffect> effects)
@@ -31,17 +49,16 @@ protected:
             w.i32(0);
             return;
         }
-        w.i32(effects_.size());
+        const int64_t now_s = core::now_us() / core::US_PER_S;
+        w.i32(int32_t(effects_.size()));
         for (const inventory::UserEffect& eff : effects_) {
+            // Those left besides the one in use, and that one's seconds left.
             w.i32(eff.effect)
                 .i32(0)
-                .i32(eff.duration > 0 ? eff.duration : std::numeric_limits<int32_t>::max())
-                .i32(eff.duration > 0 ? (eff.total - (eff.enabled ? 1 : 0)) : 0);
-            if (!eff.enabled && eff.duration > 0)
-                w.i32(0);
-            else
-                w.i32(eff.duration > 0 ? ((core::now_us() / 1000000) - eff.activation_timestamp) + eff.duration : 0);
-            w.boolean(eff.duration <= 0);
+                .i32(eff.permanent() ? std::numeric_limits<int32_t>::max() : eff.duration)
+                .i32(eff.permanent() ? 0 : eff.total - (eff.activated() ? 1 : 0))
+                .i32(eff.permanent() || !eff.activated() ? 0 : int32_t(inventory::UserEffectComponent::seconds_left(eff, now_s)))
+                .boolean(eff.permanent());
         }
     }
 private:
@@ -68,7 +85,8 @@ private:
 // [int32 badge id][str badge code]: a badge the user did not have.
 class AddUserBadgeComposer : public Composer {
 public:
-    explicit AddUserBadgeComposer(const inventory::Badge& b) : Composer(packets::out::ADD_USER_BADGE), id_(b.id), code_(b.code) {}
+    explicit AddUserBadgeComposer(const inventory::Badge& b) : AddUserBadgeComposer(b.id, b.code) {}
+    AddUserBadgeComposer(int32_t id, std::string_view code) : Composer(packets::out::ADD_USER_BADGE), id_(id), code_(code) {}
 
 protected:
     void body(Writer& w) const override { w.i32(id_).str(code_); }
@@ -167,6 +185,27 @@ private:
     int32_t total_;
     int32_t fragment_;
     std::span<const InventoryEntry> entries_;
+};
+
+// [int32 effect]: Arcturus's EffectsListRemoveComposer, an effect activated with none left.
+class EffectsListRemoveComposer : public Composer {
+public:
+    explicit EffectsListRemoveComposer(int32_t effect_id) : Composer(packets::out::EFFECTS_LIST_REMOVE), effect_id_(effect_id) {}
+protected:
+    void body(Writer& w) const override { w.i32(effect_id_); }
+private:
+    int32_t effect_id_;
+};
+
+// [int32 effect][int32 duration][bool permanent]: Arcturus's EffectsListEffectEnableComposer, the effect now worn. Arcturus sends
+// its HabboEffect.enabled where Nitro reads whether it is permanent, which only its rank effects set: here, whether it is.
+class EffectActivatedComposer : public Composer {
+public:
+    explicit EffectActivatedComposer(const inventory::UserEffect& e) : Composer(packets::out::EFFECT_ACTIVATED), effect_(e) {}
+protected:
+    void body(Writer& w) const override { w.i32(effect_.effect).i32(effect_.duration).boolean(effect_.permanent()); }
+private:
+    const inventory::UserEffect& effect_;
 };
 
 class EffectsListAddComposer : public Composer {

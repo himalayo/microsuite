@@ -45,6 +45,9 @@ constexpr int SESSION_TTL_MIN_S = 5;  // shortest lifetime a client may request
 #ifndef HOTEL_MAX_INVENTORY_ITEMS
 #define HOTEL_MAX_INVENTORY_ITEMS 50  // furniture in one user's inventory (hotel/inventory/items.hpp); Arcturus has no limit
 #endif
+#ifndef HOTEL_MAX_ROOM_ITEMS
+#define HOTEL_MAX_ROOM_ITEMS 50  // furniture placed in one room (hotel/rooms/furniture.hpp); Arcturus's hotel.room.furni.max is 2500
+#endif
 #ifndef HOTEL_MAX_OUT_PACKET
 #define HOTEL_MAX_OUT_PACKET (48 * 1024)  // the longest packet sent (hotel::send): the catalog's index for staff, with every page, is
                                           // about 38 KB of the base database's
@@ -63,10 +66,12 @@ constexpr size_t RESP_MAX_ITEMS = HOTEL_RESP_MAX_ITEMS;
 constexpr size_t PACKET_CHUNK = HOTEL_PACKET_CHUNK;
 constexpr size_t PACKET_CHUNKS_KEPT = HOTEL_PACKET_CHUNKS_KEPT;
 constexpr size_t MAX_INVENTORY_ITEMS = HOTEL_MAX_INVENTORY_ITEMS;
+constexpr size_t MAX_ROOM_ITEMS = HOTEL_MAX_ROOM_ITEMS;
 constexpr size_t MAX_OUT_PACKET = HOTEL_MAX_OUT_PACKET;
 constexpr size_t MAX_SOCKETS = HOTEL_MAX_SOCKETS;  // the most WebSockets open at once on each endpoint
 constexpr int64_t AUTH_TIMEOUT_US = 5 * US_PER_S;  // a new WebSocket must authenticate within this
 
 constexpr int32_t MAX_FAVORITE_ROOMS = 30;  // Arcturus's hotel.rooms.max.favorite
+constexpr size_t MAX_CLUB_PERIODS = 32;     // a user's Habbo Club periods kept: past it, the oldest (run out) goes
 
 }  // namespace core

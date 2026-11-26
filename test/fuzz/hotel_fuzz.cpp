@@ -217,8 +217,11 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         if (c.session) core::g_sessions.end(c.session, "done");
     }
     fake::run_posted();
-    fuzz::answer_all_down();
-    fake::run_posted();
+    // Answers can ask again (a login's InventoryAchievements, then FriendListSize): down until nothing waits.
+    do {
+        fuzz::answer_all_down();
+        fake::run_posted();
+    } while (!fuzz::g_queries.empty());
     h.reset();
     fake::run_posted();
     fake::sent.clear();

@@ -150,16 +150,16 @@ as an ordinary Linux server on uWebSockets. Both serve the same endpoints and pa
 | `components/hotel_core/platform/` | the platform interface |
 | `components/hotel_core/api/` | `http.*` the REST API and test page as plain request and response, `json_ws.*` `/ws` |
 | `components/hotel_core/core/` | accounts and the password hashing thread, sessions and tokens, connection tables, table sizes (`config.hpp`), the Redis clients (`redis.*`, `resp.hpp`), the packet arena (`packets.*`) |
-| `components/hotel_core/hotel/` | the `/hotel` protocol: `hotel.*` the `Hotel` that holds all of the hotel's state, connections, login and sending, `events.hpp` its events, `handlers.cpp` the incoming packets' dispatch, `persist/` saving it where the platform does (Linux); every feature folder has its own `composers.hpp` for its outgoing packets |
-| `hotel/protocol/` | `codec.hpp` reader and writer, `packets.hpp` every header ID, `composer.hpp` the outgoing packets' base, `connection.hpp` |
+| `components/hotel_core/hotel/` | the `/hotel` protocol: `hotel.*` the `Hotel` that holds all of the hotel's state, connections and sending, and registers every module's listeners and packets; `login.*` logging in and out; `events.hpp` its events; `persist/` saving it where the platform does (Linux), `persist/record.hpp` the helpers each module's part of a record uses; every feature folder has its own `composers.hpp` for its outgoing packets and, where it takes packets, a `routes.cpp` naming its handlers |
+| `hotel/protocol/` | `codec.hpp` reader and writer, `packets.hpp` every header ID, `composer.hpp` the outgoing packets' base, `connection.hpp`, `router.*` which handler each incoming packet goes to |
 | `hotel/common/` | text helpers, ranks and permissions |
-| `hotel/users/` | users and their changes, clothing, club, achievements, call-for-help topics |
-| `hotel/inventory/` | badges, effects, wardrobe, club periods, furniture (`items.*`, and the inventory's packets in `furniture.*`) |
+| `hotel/users/` | users and their changes, appearance, names, settings, profiles, ignoring, the tour, clothing, club, achievements, call-for-help topics; the client's side of the inventory (effects, badges, wardrobe, the furniture list in `furniture.*`) |
+| `hotel/inventory/` | what a user owns, as data: badges, effects, wardrobe, club periods, furniture (`items.*`) |
 | `hotel/items/` | furniture definitions, from Redis (`definitions.*`) |
 | `hotel/catalog/` | the catalog, from Redis: reading what `load_catalog.py` writes and the layouts' and offers' serialization (`catalog.*`), the index and pages (`pages.*`), buying (`purchase.*`) |
 | `hotel/messenger/` | the friend graph and the friend list's packets |
 | `hotel/navigator/` | the navigator: its per-user state, searches, creating and deleting rooms |
-| `hotel/rooms/` | the room store, models, entering and leaving, pathfinding and walking, the 500 ms room tick (`cycle.*`), chat, expressions |
+| `hotel/rooms/` | the room store, models, entering and leaving, pathfinding and walking, the 500 ms room tick (`cycle.*`), chat, expressions; `listeners.*` what rooms do about users' logins, clothes, effects and badges |
 | `components/hotel_core/rcon/` | the RCON commands |
 | `main/main.cpp` | ESP32: Wi-Fi, server start-up, the once-a-second housekeeping timer and the room tick's timer |
 | `main/esp/` | ESP32: the platform (`platform_esp.cpp`), the endpoints on esp_http_server (`endpoints.cpp`), RCON on the serial port, the LED |
@@ -171,7 +171,9 @@ game thread: network threads (`HOTEL_THREADS`, default one fewer than the CPUs, 
 hand every message and HTTP request to the game thread, and write what it sends back, one corked write per connection per batch.
 Outgoing packets are cut from 64 KiB chunks of a packet arena (4 KiB on the board), recycled once sent, rather than malloc'd one
 by one; what the game thread sends is handed to each network thread once per loop iteration. To add a `/hotel` packet: its ID in
-`hotel/protocol/packets.hpp`, a composer for a reply in its feature's `composers.hpp`, and a `case` in `hotel/handlers.cpp`. The
+`hotel/protocol/packets.hpp`, a composer for a reply in its feature's `composers.hpp`, a handler
+`bool (Hotel&, Connection&, Reader&)`, and a line in its feature's `routes.cpp` (a handler that needs a login, as most do, is only
+called with one: `c.user` is set). What other modules should do about it is an event they listen to, not a call into them. The
 tests in `test/host/`, one per feature sharing `helpers.hpp`, show how a platform drives the core.
 
 Sessions and connections are fixed-size tables; accounts, users and rooms grow as needed up to a limit, and users and rooms can be
@@ -181,8 +183,10 @@ them in `linux/CMakeLists.txt`, to 4096 sessions, sockets and rooms, and a milli
 The hotel's state (users, rooms, friendships, connections) is one `hotel::Hotel`, owned by `app.cpp` and passed to whatever reads
 it, so a function's signature shows what it depends on. Anything held across a Redis round trip holds a `UserRef`, a user's id,
 and looks the user up again when the answer comes (`hotel::query_for`), so a user can be removed at any time. Modules hear of each
-other through the `Hotel`'s typed event bus (`core/events.hpp`, `hotel/events.hpp`): user changes, batched per event, and a user
-about to be removed, which each module lets go of in turn.
+other through the `Hotel`'s typed event bus (`core/events.hpp`, `hotel/events.hpp`) rather than calling each other: user changes,
+batched per event; logging in and out; entering a room; what a user changes that their room shows; a user about to be removed,
+which each module lets go of in turn; and saving and loading, where each module writes and reads its own part of a user's or a
+room's record. Each module keeps what it needs of a user in a struct of its own on `User` (`navigator`, `catalog`, `room_state`).
 
 ## Build, flash, test
 

@@ -18,21 +18,27 @@ namespace {
 
 using core::resp::Reply;
 
+// Whose listeners write and read each part of a record (hotel/persist/record.hpp). Its users and rooms are not used.
+hotel::Hotel& records() {
+    static hotel::Hotel h;
+    return h;
+}
+
 // The username is the store's, not read from the JSON: the copy is made in a store, under the same name.
 void user_settles(const hotel::User& u) {
-    const std::string once = hotel::persist::user_to_json(u);
+    const std::string once = hotel::persist::user_to_json(records(), u);
     hotel::UserStore store;
     hotel::User* again = store.restore(1, u.username().empty() ? "x" : u.username());
-    if (!again || !hotel::persist::user_from_json(once, *again)) __builtin_trap();
-    std::string twice = hotel::persist::user_to_json(*again);
-    if (u.username().empty()) twice = hotel::persist::user_to_json(u);  // nothing to compare the name with
+    if (!again || !hotel::persist::user_from_json(records(), once, *again)) __builtin_trap();
+    std::string twice = hotel::persist::user_to_json(records(), *again);
+    if (u.username().empty()) twice = hotel::persist::user_to_json(records(), u);  // nothing to compare the name with
     if (twice != once) __builtin_trap();
 }
 
 void room_settles(const hotel::Room& r) {
-    const std::string once = hotel::persist::room_to_json(r);
+    const std::string once = hotel::persist::room_to_json(records(), r);
     hotel::Room again;
-    if (!hotel::persist::room_from_json(once, again) || hotel::persist::room_to_json(again) != once) __builtin_trap();
+    if (!hotel::persist::room_from_json(records(), once, again) || hotel::persist::room_to_json(records(), again) != once) __builtin_trap();
 }
 
 Reply reply(Reply::Type type, std::string str = {}) {
@@ -68,12 +74,12 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     const std::string_view rest = in.rest();
     if (op == 0) {
         hotel::User u;
-        if (hotel::persist::user_from_json(rest, u)) user_settles(u);
+        if (hotel::persist::user_from_json(records(), rest, u)) user_settles(u);
         return 0;
     }
     if (op == 1) {
         hotel::Room r;
-        if (hotel::persist::room_from_json(rest, r)) room_settles(r);
+        if (hotel::persist::room_from_json(records(), rest, r)) room_settles(r);
         return 0;
     }
 
@@ -104,10 +110,10 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         return true;
     };
 
-    auto h = std::make_unique<hotel::Hotel>();
     core::AccountStore accounts;
     accounts.add_configured("admin", "x");  // as the platform adds it first: a saved account of that name is skipped
-    hotel::persist::Saver saver(*h, accounts, {query, "hotel:"});
+    auto h = std::make_unique<hotel::Hotel>(accounts);
+    hotel::persist::Saver saver(*h, {query, "hotel:"});
     bool loaded = false;
     saver.start([&loaded](bool ok) { loaded = ok; });
     fake::run_posted();

@@ -50,7 +50,7 @@ target_include_directories(cjson PUBLIC ${cjson_SOURCE_DIR})
 # Bigger tables than the board's. Every file of hotel_core must see the same values, so they are set before it is added.
 add_compile_definitions(HOTEL_MAX_SESSIONS=4096 HOTEL_MAX_SOCKETS=4096 HOTEL_MAX_ROOMS=4096 HOTEL_MAX_PENDING_HASHES=256
                         HOTEL_MAX_ACCOUNTS=1000000  # saved, so they add up; about 100 bytes each, allocated as they come
-                        HOTEL_REDIS_MAX_QUEUED=4096 HOTEL_MAX_OUTBOX=1024 HOTEL_MAX_INVENTORY_ITEMS=10000 HOTEL_MAX_OUT_PACKET=1048576
+                        HOTEL_REDIS_MAX_QUEUED=4096 HOTEL_MAX_OUTBOX=1024 HOTEL_MAX_INVENTORY_ITEMS=10000 HOTEL_MAX_ROOM_ITEMS=2500 HOTEL_MAX_OUT_PACKET=1048576
                         HOTEL_PACKET_CHUNK=65536 HOTEL_PACKET_CHUNKS_KEPT=64
                         HOTEL_RESP_MAX_BULK=1048576 HOTEL_RESP_MAX_ITEMS=4194304)  # the saved hotel, read whole at start
 add_subdirectory(../components/hotel_core hotel_core)

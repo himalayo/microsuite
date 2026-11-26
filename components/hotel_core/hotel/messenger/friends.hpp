@@ -11,12 +11,14 @@
 
 namespace hotel {
 
+class Router;
+
 // How many friends the user may have: MAXIMUM_FRIENDS_HC while in Habbo Club, MAXIMUM_FRIENDS otherwise (as Arcturus's
 // SubscriptionHabboClub sets maxFriends), no limit with acc_infinite_friends.
 int32_t max_friends(const User& user, int64_t now_s);
 
 // [int32 count][int32 user id]...: accepts the requests those users sent. Each new friendship sends UpdateFriend (added) to both
-// users while online, and progresses their FriendListSize achievement. False on a malformed packet.
+// users while online, and tells FriendshipMade (hotel/events.hpp). False on a malformed packet.
 bool on_accept_friend_requests(Hotel& h, Connection& c, Reader& r);
 
 // [bool all] then, when not all, [int32 count][int32 user id]...: drops those requests, or every request to the user.
@@ -48,8 +50,9 @@ void friends_on_user_changed(Hotel& h, const UserChanged& e);
 // UserRemoving: each online friend gets RemoveFriends, then every friendship and friend request of the user goes.
 void friends_on_user_removing(Hotel& h, const UserRemoving& e);
 
-// Arcturus's Messenger.checkFriendSizeProgress: brings the FriendListSize achievement up to the user's friend count, after a Redis
-// round trip. Nothing happens when Redis cannot be reached (logged).
-void check_friend_list_size(Hotel& h, User& user);
+// The messenger's listeners (friends_on_user_changed, friends_on_user_removing) and packets (hotel/protocol/router.hpp), the
+// friend list and its requests among them.
+void listen_messenger(Events& events);
+void route_messenger(Router& router);
 
 }  // namespace hotel

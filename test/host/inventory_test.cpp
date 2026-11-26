@@ -1,6 +1,7 @@
 // host_test: link hotel_core, own redis
 // Host tests for the furniture inventory: ItemsComponent (hotel/inventory/items.hpp), InventoryItemsComposer and the rest of
-// hotel/inventory/furniture.hpp, with the definitions from fake_redis.hpp's Redis. Run with scripts/host_test.sh.
+// hotel/users/furniture.hpp, with the definitions from fake_redis.hpp's Redis; and the badges (hotel/users/badges.hpp). Run
+// with scripts/host_test.sh.
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -8,8 +9,9 @@
 #include "fake_redis.hpp"
 #include "helpers.hpp"
 #include "hotel/inventory/composers.hpp"
-#include "hotel/inventory/furniture.hpp"
+#include "hotel/users/furniture.hpp"
 #include "hotel/inventory/items.hpp"
+#include "hotel/users/users.hpp"
 
 using hotel::inventory::Item;
 
@@ -205,6 +207,94 @@ void new_items_are_announced() {
     end({2});
 }
 
+std::vector<std::string> codes(const std::vector<const hotel::inventory::Badge*>& badges) {
+    std::vector<std::string> out;
+    for (const hotel::inventory::Badge* b : badges) out.push_back(b->code);
+    return out;
+}
+
+// The badges: wearing them as Arcturus's UserWearBadgeEvent, showing them, and a rank's badge taken at login from those without it.
+void badges() {
+    begin();
+    CHECK(login(1, token_for("Alice")));
+    fake_redis::answer_all(false);
+    hotel::User* alice = g_hotel.users.find_by_username("Alice");
+    if (!alice) return;
+    hotel::inventory::BadgesComponent& badges = alice->inventory.badges;
+    const int32_t hc = badges.add("HC1").id;
+    const int32_t login1 = badges.add("ACH_Login1").id;
+    badges.add("ADM");
+
+    // A code in any case; skipped: an unknown badge, one given a slot already, a slot taken already, a slot past 5.
+    using Slots = std::vector<std::pair<int32_t, std::string>>;
+    const Slots slots = {{2, "hc1"}, {1, "ACH_Login1"}, {3, "NOPE"}, {4, "HC1"}, {1, "ADM"}, {6, "ADM"}, {0, "ADM"}};
+    CHECK(codes(badges.wear(slots)) == (std::vector<std::string>{"HC1", "ACH_Login1"}));
+    CHECK(codes(badges.worn()) == (std::vector<std::string>{"ACH_Login1", "HC1"}));  // by slot
+    CHECK(codes(badges.wear(Slots{{5, "ADM"}})) == std::vector<std::string>{"ADM"});  // the others taken off
+    CHECK(codes(badges.worn()) == std::vector<std::string>{"ADM"});
+
+    // As Nitro sends it, only the slots filled; out of a room, UserBadges to the user alone.
+    fake::sent.clear();
+    std::vector<uint8_t> body;
+    put_i32(body, 1);
+    put_str(body, "HC1");
+    put_i32(body, 2);
+    put_str(body, "ACH_Login1");
+    CHECK(hotel::on_message(g_hotel, 1, packet_with(hotel::packets::in::WEAR_BADGES, body)));
+    fake::run_posted();
+    CHECK(headers_sent_to(1) == std::vector<uint16_t>{out::USER_BADGES});
+    if (fake::sent.size() == 1) {
+        BodyReader r{fake::sent[0].bytes};
+        CHECK(r.i32() == int32_t(alice->id) && r.i32() == 2 && r.i32() == 1 && r.str() == "HC1" && r.i32() == 2 &&
+              r.str() == "ACH_Login1" && r.at_end());
+    }
+    body.resize(body.size() - 1);  // cut off: not read
+    CHECK(!hotel::on_message(g_hotel, 1, packet_with(hotel::packets::in::WEAR_BADGES, body)));
+    CHECK(codes(badges.worn()) == (std::vector<std::string>{"HC1", "ACH_Login1"}));
+    CHECK(login(1, token_for("Alice")));  // disconnected for that
+    fake_redis::answer_all(false);
+
+    // The inventory: every badge, then those worn by slot.
+    fake::sent.clear();
+    CHECK(hotel::on_message(g_hotel, 1, request_packet(hotel::packets::in::REQUEST_BADGES)));
+    fake::run_posted();
+    CHECK(headers_sent_to(1) == std::vector<uint16_t>{out::INVENTORY_BADGES});
+    if (fake::sent.size() == 1) {
+        BodyReader r{fake::sent[0].bytes};
+        CHECK(r.i32() == 3 && r.i32() == hc && r.str() == "HC1" && r.i32() == login1 && r.str() == "ACH_Login1" && r.i32() > 0 &&
+              r.str() == "ADM");
+        CHECK(r.i32() == 2 && r.i32() == 1 && r.str() == "HC1" && r.i32() == 2 && r.str() == "ACH_Login1" && r.at_end());
+    }
+
+    // Someone's worn badges; none for nobody.
+    const auto wearing = [](int32_t user_id) {
+        fake::sent.clear();
+        CHECK(hotel::on_message(g_hotel, 1, packet_with(hotel::packets::in::REQUEST_WEARING_BADGES, i32_body(user_id))));
+        fake::run_posted();
+        std::vector<std::string> out;
+        if (fake::sent.size() != 1 || header_of(fake::sent[0]) != hotel::packets::out::USER_BADGES) return out;
+        BodyReader r{fake::sent[0].bytes};
+        CHECK(r.i32() == user_id);
+        for (int32_t n = r.i32(); n > 0 && r.ok; n--) {
+            r.i32();
+            out.push_back(r.str());
+        }
+        CHECK(r.at_end());
+        return out;
+    };
+    CHECK(wearing(int32_t(alice->id)) == (std::vector<std::string>{"HC1", "ACH_Login1"}));
+    CHECK(wearing(999999).empty());
+
+    // Logging in without the Administrator's rank takes ADM, and only that.
+    CHECK(alice->inventory.badges.find("ADM") != nullptr);
+    hotel::on_closed(g_hotel, 1);
+    fake::run_posted();
+    CHECK(login(1, token_for("Alice")));
+    fake_redis::answer_all(false);
+    CHECK(!alice->inventory.badges.find("ADM") && alice->inventory.badges.find("HC1") && alice->inventory.badges.find("ACH_Login1"));
+    end({1});
+}
+
 }  // namespace
 
 int main() {
@@ -212,5 +302,6 @@ int main() {
                       {"composer_writes_as_arcturus", composer_writes_as_arcturus},
                       {"fragments", fragments},
                       {"request_inventory", request_inventory},
-                      {"new_items_are_announced", new_items_are_announced}});
+                      {"new_items_are_announced", new_items_are_announced},
+                      {"badges", badges}});
 }

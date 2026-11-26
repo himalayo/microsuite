@@ -1,3 +1,4 @@
+#include "hotel/users/effects.hpp"
 #include "hotel/catalog/purchase.hpp"
 
 #include <algorithm>
@@ -99,7 +100,7 @@ bool layout_sold_here(std::string_view layout) {
 }
 
 int32_t bought_today(const User& u, int64_t now_s, int32_t offer_id) {
-    return int32_t(std::ranges::count_if(u.purchase_log, [&](const auto& e) {
+    return int32_t(std::ranges::count_if(u.catalog.purchase_log, [&](const auto& e) {
         return now_s - e.second < DAY_S && (offer_id == 0 || e.first == offer_id);
     }));
 }
@@ -154,14 +155,14 @@ void complete(User& u, Connection& c, Pending& p, int32_t number) {
     std::vector<int32_t> items;
     std::vector<std::string> badges;
     for (int32_t i = 0; i < p.count; i++) {
-        if (u.purchase_log.size() >= PURCHASE_LOG_MAX) u.purchase_log.erase(u.purchase_log.begin());
-        u.purchase_log.emplace_back(o.id, now_s);
+        if (u.catalog.purchase_log.size() >= PURCHASE_LOG_MAX) u.catalog.purchase_log.erase(u.catalog.purchase_log.begin());
+        u.catalog.purchase_log.emplace_back(o.id, now_s);
         for (const Product& pr : o.products) {
             for (int32_t k = 0; k < pr.amount; k++) {
                 switch (gives(pr)) {
                     case Gives::Effect: {
                         const int32_t effect = u.gender() == "F" ? pr.effect_female : pr.effect_male;
-                        if (effect > 0) u.inventory.effects.create_effect(effect);
+                        if (effect > 0) add_effect(u, effect);
                         break;
                     }
                     case Gives::Badge:
@@ -262,11 +263,11 @@ void purchase(Hotel& h, User& u, Connection& c, std::shared_ptr<Pending> p) {
 
     if (!o.limited()) return complete(u, c, *p, 0);
     const std::string token = "catalog:sale:" + sale_token();
-    u.purchasing = true;
+    u.catalog.purchasing = true;
     const bool queued = query_for(h, u, {{"EVAL", SELL_LIMITED, "2", catalog::SOLD_KEY, token, std::to_string(o.id),
                                           std::to_string(o.limited_stack)}},
                                   [p](Hotel&, User& u, core::redis::Result& res) {
-                                      u.purchasing = false;
+                                      u.catalog.purchasing = false;
                                       Connection* c = connection_of(u);
                                       const Reply* n = res.ok ? &res.replies[0] : nullptr;
                                       if (!n || n->type != Reply::Type::Integer || n->integer < 0 || n->integer > INT32_MAX) {
@@ -284,7 +285,7 @@ void purchase(Hotel& h, User& u, Connection& c, std::shared_ptr<Pending> p) {
                                       complete(u, *c, *p, int32_t(n->integer));
                                   });
     if (!queued) {
-        u.purchasing = false;
+        u.catalog.purchasing = false;
         fail(c, AlertPurchaseFailedComposer::SERVER_ERROR);
     }
 }
@@ -310,30 +311,30 @@ bool on_catalog_buy(Hotel& h, Connection& c, Reader& r) {
     const int32_t page_id = r.i32(), offer_id = r.i32();
     std::string extradata(r.str());
     const int32_t count = r.i32();
-    if (!c.authed || !r.ok()) return true;
+    if (!r.ok()) return true;
     User& u = *c.user;
     const int64_t now_s = core::now_us() / core::US_PER_S;
-    if (now_s - u.last_purchase_s < PURCHASE_COOLDOWN_S && u.last_purchase_s != 0) {
+    if (now_s - u.catalog.last_purchase_s < PURCHASE_COOLDOWN_S && u.catalog.last_purchase_s != 0) {
         fail(c, AlertPurchaseFailedComposer::SERVER_ERROR);
         return true;
     }
-    u.last_purchase_s = now_s;
+    u.catalog.last_purchase_s = now_s;
     if (u.inventory.items.full()) {
         fail(c, AlertPurchaseFailedComposer::SERVER_ERROR);
         send(c, GenericAlertComposer{INVENTORY_FULL});
         return true;
     }
-    if (u.purchasing) {
+    if (u.catalog.purchasing) {
         fail(c, AlertPurchaseFailedComposer::SERVER_ERROR);
         return true;
     }
     // -1 and -12345678: an offer bought by its offer_id, from wherever it is (catalog:offer's "-1:" fields).
     const std::string field = (page_id == -1 || page_id == -12345678 ? std::string("-1") : std::to_string(page_id)) + ":" +
                               std::to_string(offer_id);
-    u.purchasing = true;
+    u.catalog.purchasing = true;
     const bool queued = query_for(h, u, {{"HGET", catalog::OFFER_KEY, field}},
                                   [page_id, extradata = std::move(extradata), count](Hotel& h, User& u, core::redis::Result& res) mutable {
-        u.purchasing = false;
+        u.catalog.purchasing = false;
         Connection* c = connection_of(u);
         if (!c) return;
         if (!res.ok) {
@@ -361,7 +362,7 @@ bool on_catalog_buy(Hotel& h, Connection& c, Reader& r) {
         purchase(h, u, *c, std::move(p));
     });
     if (!queued) {
-        u.purchasing = false;
+        u.catalog.purchasing = false;
         fail(c, AlertPurchaseFailedComposer::SERVER_ERROR);
     }
     return true;

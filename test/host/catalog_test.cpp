@@ -11,6 +11,7 @@
 #include "hotel/catalog/catalog.hpp"
 #include "hotel/catalog/composers.hpp"
 #include "hotel/catalog/purchase.hpp"
+#include "hotel/users/club.hpp"
 
 using core::resp::Reply;
 using hotel::catalog::IndexView;
@@ -220,7 +221,8 @@ struct ReadOffer {
 };
 
 // An offer as Nitro's CatalogPageMessageOfferData reads it.
-ReadOffer read_offer(BodyReader& r) {
+// on_page: the form a catalog page has; PurchaseOK's stops before its [bool][str image].
+ReadOffer read_offer(BodyReader& r, bool on_page = true) {
     ReadOffer o;
     o.id = r.i32();
     o.name = r.str();
@@ -244,6 +246,7 @@ ReadOffer read_offer(BodyReader& r) {
     }
     o.club = r.i32();
     o.bulk = r.boolean();
+    if (!on_page) return o;  // PurchaseOK ends here, where Nitro stops reading
     CHECK(!r.boolean());
     o.image = r.str();
     return o;
@@ -491,7 +494,7 @@ void buying() {
     CHECK(headers_sent_to(3) == BOUGHT && u->credits() == 98 && items.size() == 1 && items.items()[0].definition_id == 30);
     if (const auto ok = sent_to(3, out::PURCHASE_OK); ok.size() == 1) {
         BodyReader r{ok[0]->bytes};
-        CHECK(read_offer(r).id == 22 && r.at_end());
+        CHECK(read_offer(r, false).id == 22 && r.at_end());
     }
 
     // Again within the cooldown: refused.
@@ -586,7 +589,7 @@ void limited_editions() {
     CHECK(items.size() == 1 && items[0].limited_number == 3 && items[0].limited_stack == 5);
     if (const auto ok = sent_to(4, out::PURCHASE_OK); ok.size() == 1) {
         BodyReader r{ok[0]->bytes};
-        CHECK(read_offer(r).products[0].left == 2);
+        CHECK(read_offer(r, false).products[0].left == 2);
     }
     buy(4, 27, 23, "", 4);  // one at a time, whatever was asked
     CHECK(u->inventory.items.size() == 2 && u->credits() == 80);
@@ -660,6 +663,97 @@ void gifts_and_discount() {
     end({6});
 }
 
+std::vector<uint8_t> select_club_gift(std::string_view name) {
+    std::vector<uint8_t> b;
+    put_str(b, name);
+    return packet_with(hotel::packets::in::SELECT_CLUB_GIFT, b);
+}
+
+// The monthly club gift: a gift for each club month (31 days) begun, chosen from catalog:club_gifts.
+void club_gifts() {
+    begin();
+    // Offers of the club_gift page: one for anyone, one after 62 days of club.
+    const std::string gift = offer("40\t15\tchair_gift\t0\t0\t0\t1\t0\t0\t0\t0\t-1\t0", CHAIR);
+    const std::string later = offer("41\t15\tlater_gift\t0\t0\t0\t1\t0\t0\t0\t0\t-1\t62", CHAIR);
+    fake_redis::lists = {{"catalog:club_gifts", {gift + "\n" + later + "\n"}}};
+    fake_redis::hashes["furni:30"] = fake_redis::chair_norja();
+    hotel::User* u = logged_in(7, "Ivy");
+    if (!u) return;
+    const auto now = [] { return fake::now_us / core::US_PER_S; };
+
+    // Without club, no gift: refused before Redis.
+    CHECK(hotel::on_message(g_hotel, 7, select_club_gift("chair_gift")));
+    fake::run_posted();
+    CHECK(fake_redis::queries.empty() && failed_with(7) == hotel::AlertPurchaseFailedComposer::SERVER_ERROR);
+
+    // Joining: no month begun yet, so no notice. 33 days on, two have.
+    fake::sent.clear();
+    hotel::add_club(g_hotel, *u, 40 * 86400, now());
+    fake::run_posted();
+    CHECK(sent_to(7, out::CLUB_GIFT_NOTIFICATION).empty());
+    fake::now_us += 33LL * 86400 * core::US_PER_S;
+    CHECK(u->inventory.club.gifts_left(now()) == 2);
+
+    fake::sent.clear();
+    CHECK(hotel::on_message(g_hotel, 7, request_packet(hotel::packets::in::GET_CLUB_GIFT_INFO)));
+    fake_redis::answer_all();
+    if (const auto info = sent_to(7, out::CLUB_GIFT_INFO); info.size() == 1) {
+        BodyReader r{info[0]->bytes};
+        CHECK(r.i32() == 29 && r.i32() == 2 && r.i32() == 2);  // days to the third month, gifts left, offers
+        CHECK(read_offer(r).id == 40 && read_offer(r).id == 41 && r.i32() == 2);
+        CHECK(r.i32() == 40 && !r.boolean() && r.i32() == 0 && r.boolean());
+        CHECK(r.i32() == 41 && !r.boolean() && r.i32() == 62 && !r.boolean() && r.at_end());
+    } else {
+        CHECK(false);
+    }
+
+    // Not in the club long enough, no such offer, no name.
+    for (const char* name : {"later_gift", "nothing", ""}) {
+        fake::sent.clear();
+        CHECK(hotel::on_message(g_hotel, 7, select_club_gift(name)));
+        fake_redis::answer_all();
+        fake::run_posted();
+        CHECK(failed_with(7) == hotel::AlertPurchaseFailedComposer::SERVER_ERROR && u->inventory.items.size() == 0);
+    }
+
+    // Chosen, by a name in any case.
+    fake::sent.clear();
+    CHECK(hotel::on_message(g_hotel, 7, select_club_gift("CHAIR_GIFT")));
+    fake_redis::answer_all();
+    CHECK(headers_sent_to(7) == (std::vector<uint16_t>{out::ADD_HABBO_ITEM, out::CLUB_GIFT_RECEIVED}));
+    CHECK(u->inventory.items.size() == 1 && u->inventory.items.items()[0].definition_id == 30 &&
+          u->inventory.club.gifts_claimed() == 1 && u->inventory.club.gifts_left(now()) == 1);
+    if (const auto got = sent_to(7, out::CLUB_GIFT_RECEIVED); got.size() == 1) {
+        BodyReader r{got[0]->bytes};
+        CHECK(r.str() == "CHAIR_GIFT" && r.i32() == 1 && r.str() == "s" && r.i32() == 30 && r.str().empty() && r.i32() == 1 &&
+              !r.boolean() && r.at_end());
+    }
+
+    // Two at once, with one gift left: the second is refused once its definitions are there.
+    fake::sent.clear();
+    CHECK(hotel::on_message(g_hotel, 7, select_club_gift("chair_gift")));
+    CHECK(hotel::on_message(g_hotel, 7, select_club_gift("chair_gift")));
+    fake_redis::answer_all();
+    CHECK(u->inventory.items.size() == 2 && u->inventory.club.gifts_left(now()) == 0 && sent_to(7, out::CLUB_GIFT_RECEIVED).size() == 1 &&
+          failed_with(7) == hotel::AlertPurchaseFailedComposer::SERVER_ERROR);
+    end({7});
+
+    // Joining again after months of club before: told of the gifts waiting.
+    begin();
+    hotel::User* v = logged_in(8, "Jo");
+    if (!v) return;
+    v->inventory.club.restore({now() - 40 * 86400, 35 * 86400, false});
+    hotel::add_club(g_hotel, *v, 86400, now());
+    fake::run_posted();
+    if (const auto n = sent_to(8, out::CLUB_GIFT_NOTIFICATION); n.size() == 1) {
+        BodyReader r{n[0]->bytes};
+        CHECK(r.i32() == 2 && r.at_end());
+    } else {
+        CHECK(false);
+    }
+    end({8});
+}
+
 }  // namespace
 
 int main() {
@@ -673,5 +767,6 @@ int main() {
                       {"buying", buying},
                       {"limited_editions", limited_editions},
                       {"full_inventory", full_inventory},
-                      {"gifts_and_discount", gifts_and_discount}});
+                      {"gifts_and_discount", gifts_and_discount},
+                      {"club_gifts", club_gifts}});
 }

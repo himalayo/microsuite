@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "core/config.hpp"
+#include "hotel/items/definitions.hpp"
 #include "hotel/rooms/models.hpp"
 
 namespace hotel {
@@ -36,14 +37,16 @@ constexpr size_t ROOM_DESCRIPTION_MAX_CHARS = 128;
 struct RoomUnit {
     int32_t id = 0;  // the room's own numbering, from 0 (Arcturus's unitCounter)
     User* user = nullptr;
-    int32_t x = 0, y = 0, z = 0;  // z is a tile height: no furniture to stand on yet
+    int32_t x = 0, y = 0;
+    double z = 0;  // what it stands on: the tile, or furniture (hotel/rooms/furniture.hpp)
     int32_t head_rotation = 0, body_rotation = 0;
     int32_t rights_level = 0;  // the flatctrl status: Arcturus's RoomRightLevels
 
     // ---- walking (hotel/rooms/walking.hpp) ----
     // Where the next RoomUserStatus shows the unit: the tile it is stepping from, as Arcturus's previousLocation. Set to x, y, z
     // once the status is sent.
-    int32_t prev_x = 0, prev_y = 0, prev_z = 0;
+    int32_t prev_x = 0, prev_y = 0;
+    double prev_z = 0;
     int32_t goal_x = 0, goal_y = 0;
     std::vector<uint16_t> path;  // tiles (y * width + x) still to walk, the next one last
     bool moving = false;         // the "mv" status: stepping from prev to x, y, z
@@ -53,8 +56,34 @@ struct RoomUnit {
     int32_t dance = 0;             // Arcturus's DanceType: 0 none, 1 to 4 the dances (5 is accepted too)
     std::optional<int32_t> sign;   // the "sign" status, shown on the next tick and then dropped
     bool sitting = false;          // the "sit 0.5" status, until the next step
+    // Sitting or lying on furniture: the "sit" or "lay" status, with the height of the chair or bed (Arcturus's cycleRoomUnit).
+    std::optional<double> furni_sit, furni_lay;
     bool status_changed = false;   // send a RoomUserStatus on the next tick (a turn of the head)
     int32_t idle_ticks = 0;        // room ticks since the user last did something; idle past IDLE_TICKS
+    int32_t effect = 0;            // the avatar effect worn, 0 for none (give_effect)
+    int64_t effect_until_s = 0;    // when it comes off, in seconds on core::now_us()'s clock
+};
+
+// Furniture placed in a room (Arcturus's items rows with a room_id): saved with the room. Its definition is held only while the room
+// is in use (hotel/rooms/furniture.hpp loads them), as the room's model is.
+struct RoomItem {
+    int32_t id = 0;  // the same ids as inventory items: an item keeps its id between the two
+    int32_t owner_id = 0;
+    int32_t definition_id = 0;
+    items::Definition definition;  // nullptr until loaded, and for an id Redis has no definition for
+    int32_t x = 0, y = 0;  // floor items: the tile of the corner nearest (0, 0)
+    double z = 0;
+    int32_t rotation = 0;  // 0 to 7
+    std::string wall_position;  // wall items: ":w=x,y l=x,y r" as the client sends it
+    std::string extradata = "0";
+    int32_t limited_number = 0, limited_stack = 0;
+    int32_t ticks = 0;  // an interaction's countdown, in room ticks (a rolling dice, a spinning wheel); not saved
+
+    bool limited() const { return limited_stack > 0; }
+    // What it does by its interaction type (hotel/items/interaction.hpp): only once its definition is there.
+    const items::Interaction& interaction() const { return definition->interaction_traits(); }
+    bool on_floor() const { return definition && definition->type() != items::FurnitureType::Wall; }
+    bool on_wall() const { return definition && definition->type() == items::FurnitureType::Wall; }
 };
 
 struct Room {
@@ -75,6 +104,9 @@ struct Room {
     std::string paper_floor = "0.0";
     std::string paper_wall = "0.0";
     std::string paper_landscape = "0.0";
+    // The mood light's presets, as Arcturus's moodlight_data column: "enabled,id,background only,colour,intensity;" each, with
+    // enabled and background only as 2 for yes, 1 for no (hotel/items/interactions/moodlight.cpp reads it). Presets 1 to 3.
+    std::string moodlight = "2,1,1,#000000,255;2,3,1,#000000,255;2,3,1,#000000,255;";
     int32_t wall_thickness = 0;
     int32_t floor_thickness = 0;
     int32_t wall_height = -1;
@@ -82,6 +114,27 @@ struct Room {
     bool allow_pets = false;
     int32_t mute_option = 0, kick_option = 0, ban_option = 0;  // who_can_mute, who_can_kick, who_can_ban
     int32_t chat_mode = 0, chat_weight = 1, chat_speed = 1, chat_distance = 50, chat_protection = 2;
+    std::vector<int32_t> rights;  // user ids with rights in the room (Arcturus's room_rights), in the order given
+    struct Ban {
+        int32_t user_id = 0;
+        std::string username;
+        int64_t end_s = 0;  // Arcturus's room_bans.ends
+    };
+    std::vector<Ban> bans;  // Arcturus's room_bans; an expired one goes when it is next looked at
+    bool muted = false;     // nobody without rights is heard (Arcturus's Room.muted, not saved)
+    struct Mute {
+        int32_t user_id = 0;
+        int64_t end_s = 0;
+    };
+    std::vector<Mute> mutes;  // Arcturus's mutedHabbos: kept while the hotel runs, not saved
+    // In Arcturus's activeRooms, the rooms it has loaded: those of owners online, and any entered or asked about since. Some lists
+    // (popular, highest score, tags) and lookups (Arcturus's getRoom) see only these. Not saved.
+    bool active = false;
+    // Entered since it was last unloaded (Arcturus's Room.loaded): unit ids go on from where they were until it is unloaded, when
+    // its owner goes offline with nobody in it. Not saved.
+    bool loaded = false;
+
+    std::vector<RoomItem> items;  // placed furniture, in the order placed; at most core::MAX_ROOM_ITEMS
 
     // ---- while occupied ----
     std::vector<RoomUnit> units;  // in the order they entered
@@ -109,6 +162,17 @@ public:
                  int32_t users_max, int32_t trade_mode);
     Room* find(int32_t id);
     const Room* find(int32_t id) const;
+    // As Arcturus's getRoom: the room only when it is active (see Room::active).
+    Room* find_active(int32_t id) {
+        Room* r = find(id);
+        return r && r->active ? r : nullptr;
+    }
+    // As its loadRoom: the room, made active.
+    Room* load(int32_t id) {
+        Room* r = find(id);
+        if (r) r->active = true;
+        return r;
+    }
     bool remove(int32_t id);  // false when there is no such room
     size_t owned_by(int32_t user_id) const;
     void changed(const Room& room) {

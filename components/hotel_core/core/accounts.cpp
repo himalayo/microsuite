@@ -61,6 +61,20 @@ AccountStore::Added AccountStore::insert(std::string_view username, std::string_
     return Added::ok;
 }
 
+AccountStore::Renamed AccountStore::rename(std::string_view from, std::string_view to) {
+    const auto it = by_name_.find(lowered(from));
+    if (it == by_name_.end() || !it->second->ready || it->second->configured) return Renamed::no_account;
+    if (!valid_username(to)) return Renamed::invalid_username;
+    const std::string key = lowered(to);
+    if (key != it->first && by_name_.contains(key)) return Renamed::taken;
+    Account* a = it->second;
+    by_name_.erase(it);
+    std::memcpy(a->username, to.data(), to.size());
+    a->username[to.size()] = '\0';
+    by_name_.emplace(key, a);
+    return Renamed::ok;
+}
+
 AccountStore::Added AccountStore::restore(std::string_view username, const std::array<uint8_t, 16>& salt, const Digest& hash) {
     if (username.empty() || username.size() > USERNAME_MAX) return Added::invalid_username;
     if (find(username)) return Added::taken;

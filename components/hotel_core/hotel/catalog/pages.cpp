@@ -56,7 +56,6 @@ std::vector<int32_t> ints_of(std::string_view s) {
 
 bool on_catalog_mode(Hotel& h, Connection& c, Reader& r) {
     std::string mode(r.str());
-    if (!c.authed) return true;
     send(c, CatalogModeComposer{text::iequals(mode, "normal") ? 0 : 1});
     const std::string last = std::to_string(catalog::max_chunks() - 1);
     std::vector<core::redis::Command> commands = {{"LRANGE", catalog::INDEX_KEY, "0", last}, {"LLEN", catalog::INDEX_KEY}};
@@ -77,7 +76,7 @@ bool on_catalog_mode(Hotel& h, Connection& c, Reader& r) {
 bool on_catalog_page(Hotel& h, Connection& c, Reader& r) {
     const int32_t page_id = r.i32(), offer_id = r.i32();
     std::string mode(r.str());
-    if (!c.authed || page_id <= 0) return true;
+    if (page_id <= 0) return true;
     std::vector<core::redis::Command> commands = {{"HGETALL", catalog::page_key(page_id)},
                                                   {"LRANGE", catalog::offers_key(page_id), "0", std::to_string(catalog::max_chunks() - 1)},
                                                   {"GET", catalog::FEATURED_KEY},
@@ -122,8 +121,7 @@ bool on_catalog_page(Hotel& h, Connection& c, Reader& r) {
     return true;
 }
 
-bool on_gift_configuration(Hotel& h, Connection& c) {
-    if (!c.authed) return true;
+bool on_gift_configuration(Hotel& h, Connection& c, Reader&) {
     const bool queued = query_for(h, *c.user, {{"HMGET", catalog::GIFTS_KEY, "wrappers", "boxes"}}, [](Hotel&, User& u, core::redis::Result& res) {
         Connection* conn = connection_of(u);
         if (!conn) return;
@@ -138,6 +136,6 @@ bool on_gift_configuration(Hotel& h, Connection& c) {
     return true;
 }
 
-bool on_discount(Connection& c) { return !c.authed || send(c, DiscountComposer{}); }
+bool on_discount(Hotel&, Connection& c, Reader&) { return send(c, DiscountComposer{}); }
 
 }  // namespace hotel

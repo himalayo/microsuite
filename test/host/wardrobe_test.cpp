@@ -1,5 +1,6 @@
+// host_test: link hotel_core
 // Host tests for the Redis protocol code (core/resp.hpp), the clothing definitions read from Redis (hotel/users/clothing.hpp), the
-// WardrobeComponent and UserClothesComposer. Run with scripts/host_test.sh.
+// WardrobeComponent with its saved outfits, and UserClothesComposer. Run with scripts/host_test.sh.
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -8,6 +9,7 @@
 #include "core/resp.hpp"
 #include "hotel/inventory/composers.hpp"
 #include "hotel/inventory/wardrobe.hpp"
+#include "hotel/users/users.hpp"
 #include "hotel/protocol/composer.hpp"
 #include "hotel/users/clothing.hpp"
 
@@ -152,13 +154,30 @@ void add_clothing_with_no_sets() {
 // ---- WardrobeComponent ----
 
 void wardrobe_adds_each_clothing_once() {
-    hotel::inventory::WardrobeComponent w;
+    hotel::User u;
+    hotel::inventory::WardrobeComponent& w = u.inventory.wardrobe;
     CHECK(w.clothing().empty() && !w.owns(1));
     CHECK(w.add_clothing(5));
     CHECK(w.add_clothing(1));
     CHECK(!w.add_clothing(5));
     CHECK(w.owns(1) && w.owns(5) && !w.owns(2));
     CHECK(w.clothing().size() == 2 && w.clothing()[0] == 5 && w.clothing()[1] == 1);
+}
+
+void wardrobe_outfits() {
+    hotel::User u;
+    hotel::inventory::WardrobeComponent& w = u.inventory.wardrobe;
+    CHECK(w.save_look(3, "hd-180-1", "M") && w.save_look(1, "hd-600-1", "F"));
+    CHECK(!w.save_look(2, "hd-1", "X") && !w.save_look(2, "hd-1", "m") && !w.save_look(2, std::string(257, 'a'), "M"));
+    CHECK(w.save_look(3, "ch-210-66", "F"));  // over slot 3, which keeps its place
+    CHECK(w.looks().size() == 2 && w.looks()[0].slot == 3 && w.looks()[0].look == "ch-210-66" && w.looks()[0].gender == 'F');
+    // Sent by slot
+    const auto sent = w.looks_by_slot();
+    CHECK(sent.size() == 2 && sent[0]->slot == 1 && sent[1]->slot == 3);
+    for (int32_t slot = 100; w.looks().size() < hotel::inventory::WardrobeComponent::MAX_LOOKS; slot++) CHECK(w.save_look(slot, "x", "M"));
+    CHECK(!w.save_look(999, "x", "M") && w.save_look(1, "y", "M"));  // full: no new slot, but one there may change
+    w.restore_look({1, "z", 'Q'});  // refused as save_look would
+    CHECK(w.looks()[1].look == "y");
 }
 
 // ---- UserClothesComposer ----
@@ -240,6 +259,7 @@ int main() {
         {"add_clothing_from_replies", add_clothing_from_replies},
         {"add_clothing_with_no_sets", add_clothing_with_no_sets},
         {"wardrobe_adds_each_clothing_once", wardrobe_adds_each_clothing_once},
+        {"wardrobe_outfits", wardrobe_outfits},
         {"composer_empty", composer_empty},
         {"composer_lists_sets_then_names", composer_lists_sets_then_names},
         {"composer_fails_when_too_big", composer_fails_when_too_big},

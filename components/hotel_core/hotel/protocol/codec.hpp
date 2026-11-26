@@ -81,6 +81,13 @@ public:
         }
         return *this;
     }
+    Writer& i8(int8_t v) {
+        if (need(1)) {
+            if (!measuring_) buf_[pos_] = uint8_t(v);
+            pos_++;
+        }
+        return *this;
+    }
     Writer& boolean(bool b) {
         if (need(1)) {
             if (!measuring_) buf_[pos_] = b;

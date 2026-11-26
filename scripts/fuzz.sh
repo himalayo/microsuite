@@ -16,6 +16,7 @@
 # scripts/host_test.sh replays it from then on.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+. "$ROOT/scripts/jobs.sh"
 CORE_DIR="$ROOT/components/hotel_core"
 OUT=${FUZZ_OUT:-$ROOT/build-fuzz}
 SECONDS_EACH=${2:-60}
@@ -64,7 +65,7 @@ compile() {
 export -f compile
 mkdir -p "$OBJ"
 { ls "$CORE_DIR"/core/*.cpp; find "$CORE_DIR"/hotel "$CORE_DIR"/api -name "*.cpp"; echo "$ROOT/test/host/fake_platform.cpp"
-  echo "$CJSON_DIR/cJSON.c"; } | xargs -P "$(nproc)" -I{} bash -c 'compile "$1" "$2"' _ {} "$ROOT"
+  echo "$CJSON_DIR/cJSON.c"; } | xargs -P "$(build_jobs)" -I{} bash -c 'compile "$1" "$2"' _ {} "$ROOT"
 OBJECTS=$(ls "$OBJ"/*.o)
 
 targets=("${1:-}")

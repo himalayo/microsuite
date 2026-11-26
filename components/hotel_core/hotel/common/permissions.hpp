@@ -50,6 +50,18 @@ struct Rank {
     Access catalog_ids = Access::No;       // acc_catalog_ids: the catalog's page ids after their captions
     Access infinite_credits = Access::No;  // acc_infinite_credits: buys without paying credits
     Access infinite_points = Access::No;   // acc_infinite_points: buys without paying activity points
+    // Only told to the client, in its perks (UserPerks): nothing here checks them yet.
+    Access helper_use_guide_tool = Access::No;      // acc_helper_use_guide_tool
+    Access helper_give_guide_tours = Access::No;    // acc_helper_give_guide_tours
+    Access helper_judge_chat_reviews = Access::No;  // acc_helper_judge_chat_reviews
+    Access floorplan_editor = Access::No;           // acc_floorplan_editor
+    Access camera = Access::No;                     // acc_camera
+    Access unkickable = Access::No;                 // acc_unkickable: never kicked, banned or muted out of a room
+    Access mute_anyone = Access::No;                // cmd_mute: mutes in any room, as if with rights there
+    Access move_rotate = Access::No;                // acc_moverotate: moves and turns furniture in any room
+    Access place_furni = Access::No;                // acc_placefurni: moves wall furniture in any room
+    Access ads_background = Access::No;             // acc_ads_background: sets an ad background's image
+    Access any_chat_color = Access::No;             // acc_anychatcolor: chooses the staff chat bubbles too
 
     // Worked out from prefix, as Arcturus does, so the two can never disagree.
     constexpr bool has_prefix() const { return !prefix.empty(); }
@@ -66,7 +78,10 @@ inline constexpr Rank RANKS[] = {
     {.id = 7, .level = 7, .name = "Administrator", .badge = "ADM", .prefix = "ADM", .prefix_color = "#A1A1A1", .ambassador = Access::Yes,
      .infinite_friends = Access::Yes, .any_room_owner = Access::Yes, .enter_any_room = Access::Yes, .full_rooms = Access::Yes,
      .chat_no_flood = Access::Yes, .chat_no_limit = Access::Yes, .no_mute = Access::Yes, .see_whispers = Access::Yes,
-     .catalog_ids = Access::Yes, .infinite_credits = Access::Yes, .infinite_points = Access::Yes},
+     .catalog_ids = Access::Yes, .infinite_credits = Access::Yes, .infinite_points = Access::Yes, .helper_use_guide_tool = Access::Yes,
+     .helper_give_guide_tours = Access::Yes, .helper_judge_chat_reviews = Access::Yes, .floorplan_editor = Access::Yes,
+     .camera = Access::Yes, .unkickable = Access::Yes, .mute_anyone = Access::Yes,
+     .move_rotate = Access::Yes, .place_furni = Access::Yes, .ads_background = Access::Yes, .any_chat_color = Access::Yes},
 };
 
 inline constexpr const Rank& DEFAULT_RANK = RANKS[0];  // what a new user gets

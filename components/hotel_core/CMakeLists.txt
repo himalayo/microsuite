@@ -3,16 +3,19 @@
 set(HOTEL_CORE_SOURCES
     app.cpp api/http.cpp api/json_ws.cpp
     core/accounts.cpp core/clients.cpp core/crypto.cpp core/hasher.cpp core/packets.cpp core/redis.cpp core/sessions.cpp
-    hotel/handlers.cpp hotel/hotel.cpp
-    hotel/catalog/catalog.cpp hotel/catalog/pages.cpp hotel/catalog/purchase.cpp
-    hotel/inventory/badges.cpp hotel/inventory/effects.cpp hotel/inventory/furniture.cpp hotel/inventory/items.cpp
-    hotel/items/definitions.cpp
+    hotel/hotel.cpp hotel/login.cpp hotel/protocol/router.cpp
+    hotel/catalog/catalog.cpp hotel/catalog/club_gifts.cpp hotel/catalog/pages.cpp hotel/catalog/purchase.cpp hotel/catalog/routes.cpp
+    hotel/inventory/badges.cpp hotel/inventory/club.cpp hotel/inventory/effects.cpp hotel/inventory/items.cpp hotel/inventory/record.cpp hotel/inventory/wardrobe.cpp
+    hotel/items/definitions.cpp hotel/items/interaction.cpp
+    hotel/items/interactions/decor.cpp hotel/items/interactions/default.cpp hotel/items/interactions/dice.cpp
+    hotel/items/interactions/moodlight.cpp hotel/items/interactions/postit.cpp hotel/items/interactions/redeem.cpp
+    hotel/items/interactions/rentable.cpp hotel/items/interactions/routes.cpp hotel/items/interactions/stacking.cpp hotel/items/interactions/traits.cpp
     hotel/messenger/friend_graph.cpp hotel/messenger/friends.cpp
-    hotel/navigator/navigator.cpp
+    hotel/navigator/navigator.cpp hotel/navigator/record.cpp hotel/navigator/routes.cpp
     hotel/persist/persist.cpp
-    hotel/rooms/chat.cpp hotel/rooms/cycle.cpp hotel/rooms/entry.cpp hotel/rooms/expressions.cpp hotel/rooms/models.cpp
+    hotel/rooms/chat.cpp hotel/rooms/cycle.cpp hotel/rooms/entry.cpp hotel/rooms/expressions.cpp hotel/rooms/listeners.cpp hotel/rooms/record.cpp hotel/rooms/routes.cpp hotel/navigator/classic.cpp hotel/rooms/models.cpp hotel/rooms/rights.cpp hotel/rooms/furniture.cpp
     hotel/rooms/pathfinding.cpp hotel/rooms/rooms.cpp hotel/rooms/walking.cpp
-    hotel/users/achievements.cpp hotel/users/clothing.cpp hotel/users/club.cpp hotel/users/user_events.cpp hotel/users/users.cpp
+    hotel/users/achievement_rules.cpp hotel/users/achievements.cpp hotel/users/appearance.cpp hotel/users/badges.cpp hotel/users/clothing.cpp hotel/users/effects.cpp hotel/users/furniture.cpp hotel/users/ignoring.cpp hotel/users/naming.cpp hotel/users/profile.cpp hotel/users/record.cpp hotel/users/routes.cpp hotel/users/tour.cpp hotel/users/settings.cpp hotel/users/club.cpp hotel/users/user_events.cpp hotel/users/wardrobe.cpp hotel/users/users.cpp
     rcon/commands.cpp)
 
 if(ESP_PLATFORM)

@@ -1,5 +1,7 @@
 #include "hotel/items/definitions.hpp"
 
+#include "hotel/items/interaction.hpp"
+
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -142,6 +144,7 @@ std::shared_ptr<const ItemDefinition> ItemDefinition::parse(int32_t id, const co
     d->custom_params_ = v(field("customparams"));
     d->clothing_on_walk_ = v(field("clothing_on_walk"));
     for (char ch : v(field("interaction_type"))) d->interaction_ += (ch >= 'A' && ch <= 'Z') ? char(ch - 'A' + 'a') : ch;
+    d->interaction_traits_ = &interaction_for(d->interaction_);
     const bool ok =
         parse_int(v(field("sprite_id")), d->sprite_id_) && parse_short(v(field("width")), d->width_) &&
         parse_short(v(field("length")), d->length_) && parse_double(v(field("stack_height")), d->height_) &&

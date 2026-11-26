@@ -19,6 +19,13 @@ void club_changed(User& user, int64_t now_s) {
     send(*c, UserPermissionsComposer{user, now_s});
 }
 
+void add_club(Hotel& h, User& user, int64_t seconds, int64_t now_s) {
+    const bool joined = !user.inventory.club.active(now_s);
+    user.inventory.club.add(seconds, now_s);
+    if (joined) h.events.publish(h, ClubJoined{user});
+    club_changed(user, now_s);
+}
+
 void expire_club(UserStore& users, int64_t now_s) {
     for (User& u : users)
         if (u.inventory.club.expire(now_s)) club_changed(u, now_s);

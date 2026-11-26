@@ -1,4 +1,4 @@
-#include "hotel/inventory/furniture.hpp"
+#include "hotel/users/furniture.hpp"
 
 #include <algorithm>
 #include <unordered_map>

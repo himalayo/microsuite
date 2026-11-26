@@ -45,6 +45,7 @@ def login(ttl=None):
 
 class WS:
     def __init__(self, path="/ws"):
+        self.back = []  # frames read ahead and put back (unread), returned first
         self.s = socket.create_connection((HOST, PORT), timeout=10)
         key = base64.b64encode(os.urandom(16)).decode()
         self.s.sendall((f"GET {path} HTTP/1.1\r\nHost: {HOST}:{PORT}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
@@ -78,6 +79,8 @@ class WS:
 
     def raw(self, timeout=8):
         """the next (opcode, payload); None when the server closed the connection; TimeoutError when nothing came"""
+        if self.back:
+            return self.back.pop(0)
         self.s.settimeout(timeout)
         try:
             a, b = self.exact(2)
@@ -92,6 +95,10 @@ class WS:
             if isinstance(e, TimeoutError):
                 raise
             return None
+
+    def unread(self, f):
+        """puts f back: the next raw returns it"""
+        self.back.insert(0, f)
 
     def recv(self, timeout=8, skip_ticks=True):
         """the next JSON message; None when the server closed the connection"""
@@ -143,6 +150,11 @@ PKT_NAVIGATOR_SAVED_SEARCHES = 3984
 PKT_REQUEST_ACHIEVEMENTS = 219
 PKT_ACHIEVEMENT_LIST = 305
 PKT_ACHIEVEMENT_PROGRESS = 2107
+PKT_USER_PERKS = 2586
+PKT_ME_MENU_SETTINGS = 513
+PKT_IN_CLIENT_LINK = 2023
+NUX_FIRST_BUBBLE = "helpBubble/add/BOTTOM_BAR_RECEPTION/This is the reception button, it will take you to the hotelview."
+FRIEND_LIST_SIZE = 357  # the FriendListSize achievement's id in base_database.sql
 PKT_ACHIEVEMENT_UNLOCKED = 806
 PKT_ADD_USER_BADGE = 2493
 PKT_ADD_HABBO_ITEM = 2103
@@ -318,7 +330,7 @@ def tail_bodies():
         PKT_ENABLE_NOTIFICATIONS: [b"\x01"],
         PKT_IS_FIRST_LOGIN_OF_DAY: [b"\x01"],
         PKT_MYSTERY_BOX_KEYS: [pstr("") + pstr("")],
-        PKT_BUILDERS_CLUB_EXPIRED: [i(INT32_MAX, 0, 100, INT32_MAX, 0)],
+        PKT_BUILDERS_CLUB_EXPIRED: [i(INT32_MAX, 0, 100, INT32_MAX)],
         PKT_FAVORITE_ROOMS_COUNT: [i(30, 0)],  # the limit, and no favourites
         PKT_GAME_CENTER_GAME_LIST: [i(2) + game(0, "snowwar", "93d4f3", "c_images/gamecenter_snowwar/")
                                     + game(3, "basejump", "68bbd2", "c_images/gamecenter_basejump/")],
@@ -453,17 +465,34 @@ def login_tail_ok(frames):
 
 
 def saved_searches_ok(f):
-    """The navigator's three default searches"""
+    """The navigator's three default searches, with three ids in a row: the hotel's next ones, as Arcturus's users_saved_searches"""
     i = lambda v: struct.pack(">i", v)
-    return f == (2, packet(PKT_NAVIGATOR_SAVED_SEARCHES, i(3) + b"".join(
-        i(n) + pstr(code) + pstr("") + pstr("") for n, code in ((1, "official-root"), (2, "my"), (3, "favorites")))))
+    first = struct.unpack(">i", f[1][10:14])[0] if header_of(f) == PKT_NAVIGATOR_SAVED_SEARCHES and len(f[1]) >= 14 else 0
+    return first > 0 and f == (2, packet(PKT_NAVIGATOR_SAVED_SEARCHES, i(3) + b"".join(
+        i(first + n) + pstr(code) + pstr("") + pstr("") for n, code in enumerate(("official-root", "my", "favorites")))))
+
+
+def friend_list_progress_after(h, seconds=0.5):
+    """The AchievementProgress for FriendListSize a login may send last, once Redis has answered (Arcturus's
+    checkFriendSizeProgress: on a user's first login, and whenever they have friends their progress has not caught up with), or
+    None when none comes within seconds. Anything else that comes is put back."""
+    try:
+        f = h.raw(seconds)
+    except TimeoutError:
+        return None
+    if header_of(f) == PKT_ACHIEVEMENT_PROGRESS and f[1][6:10] == struct.pack(">i", FRIEND_LIST_SIZE):
+        return f
+    if f is not None:
+        h.unread(f)
+    return None
 
 
 def read_login(h):
     """The packets a login sends, as {header: frame} plus "frames", all of them in order; None when they are not all there, or out
     of order. SecureLoginOK, UserHomeRoom and UserEffectsList come first, then LOGIN_TAIL in order, with the LOGIN_ASYNC ones
-    anywhere after the first three. The navigator's saved searches, which only a user's first login since the server started gets,
-    are in it when they came before the last of the others: wait for them with saved_searches_after."""
+    anywhere after the first three. The navigator's saved searches, which only a user's first login gets, are in it when they came
+    before the last of the others: wait for them with saved_searches_after. So is FriendListSize's AchievementProgress, when it
+    comes (see friend_list_progress_after)."""
     frames = []
     while len([f for f in frames if header_of(f) != PKT_NAVIGATOR_SAVED_SEARCHES]) < 3 + len(LOGIN_ASYNC) + len(LOGIN_TAIL):
         f = h.raw()
@@ -476,6 +505,10 @@ def read_login(h):
             any(rest.count(x) != 1 for x in LOGIN_ASYNC) or [x for x in rest if x not in LOGIN_ASYNC] != LOGIN_TAIL or \
             order.count(PKT_NAVIGATOR_SAVED_SEARCHES) > 1:
         return None
+    progress = friend_list_progress_after(h)
+    if progress is not None:
+        frames.append(progress)
+        order.append(PKT_ACHIEVEMENT_PROGRESS)
     out = dict(zip(reversed(order), reversed(frames)))  # the first of each header
     out["frames"] = frames
     return out
@@ -505,6 +538,40 @@ def user_permissions(f):
     if header_of(f) != PKT_USER_PERMISSIONS or len(f[1]) != 15:
         return None
     return struct.unpack(">ii?", f[1][6:])
+
+
+def after_entry(h):
+    """What follows a room's entry packets: the new-user tour's first help bubble (InClientLink), the first time a user enters a
+    room of their own, then, on the next tick, a RoomUserStatus with them in it (Arcturus's refreshRightsForHabbo marks them).
+    (bubble frame or None, status frame)"""
+    f = h.raw()
+    bubble = None
+    if header_of(f) == PKT_IN_CLIENT_LINK:
+        bubble, f = f, h.raw()
+    return bubble, f
+
+
+def user_perks(f):
+    """UserPerks (2586) as [(code, requirement, allowed)], or None. Nitro's PerkAllowancesMessageParser."""
+    if header_of(f) != PKT_USER_PERKS:
+        return None
+    b, pos, out = f[1], 6, []
+
+    def text():
+        nonlocal pos
+        n = struct.unpack(">H", b[pos:pos + 2])[0]
+        pos += 2 + n
+        return b[pos - n:pos].decode()
+
+    try:
+        (n,), pos = struct.unpack(">i", b[pos:pos + 4]), pos + 4
+        for _ in range(n):
+            code, requirement = text(), text()
+            (allowed,), pos = struct.unpack(">?", b[pos:pos + 1]), pos + 1
+            out.append((code, requirement, allowed))
+    except (struct.error, UnicodeDecodeError):
+        return None
+    return out if pos == len(b) else None
 
 
 def hotel_login(token):
@@ -698,8 +765,9 @@ def catalog_index(f):
     return (pages, mode) if b.done() else None
 
 
-def catalog_offer(b):
-    """An offer as Nitro's CatalogPageMessageOfferData reads it: (id, name, credits, points, [(type, sprite, amount)])"""
+def catalog_offer(b, on_page=True):
+    """An offer as Nitro's CatalogPageMessageOfferData reads it: (id, name, credits, points, [(type, sprite, amount)]). on_page
+    False: as PurchaseOKMessageOfferData reads it, without the [bool][str image] at the end."""
     offer_id, name, _, credits, points, _, _ = b.i32(), b.text(), b.boolean(), b.i32(), b.i32(), b.i32(), b.boolean()
     products = []
     for _ in range(max(b.i32(), 0)):
@@ -711,7 +779,9 @@ def catalog_offer(b):
         if limited:
             b.i32(), b.i32()
         products.append((kind, sprite, amount))
-    b.i32(), b.boolean(), b.boolean(), b.text()
+    b.i32(), b.boolean()
+    if on_page:
+        b.boolean(), b.text()
     return (offer_id, name, credits, points, products)
 
 
@@ -991,17 +1061,26 @@ check("  CfhTopics: the 6 categories of base_database.sql, 32 topics",
       cfh is not None and [c for c, _ in cfh] == ["cyber", "scamming", "badwords", "badbehavior", "account", "hacking"]
       and sum(len(t) for _, t in cfh) == 32, cfh)
 f = saved_searches_after(h, {k: v for k, v in by_header.items() if k == PKT_NAVIGATOR_SAVED_SEARCHES})
-if f is not None:  # only on the user's first login since the server started
-    check("  and NavigatorSavedSearches: the three defaults (first login since the server started)", saved_searches_ok(f), f)
+if f is not None:  # only on the user's first login
+    check("  and NavigatorSavedSearches: the three defaults, with the hotel's next ids (the user's first login)",
+          saved_searches_ok(f), f)
+f = friend_list_progress_after(h)
+if f is not None:  # on the user's first login: started at 1, though they have no friends, as Arcturus
+    check("  and AchievementProgress for FriendListSize (the user's first login)", f is not None, f)
 h.frame(2, packet(PKT_REQUEST_ACHIEVEMENTS))
 al = achievement_list(h.raw())
 entries = {e[0]: e for e in al[0]} if al else {}
 # The rcon checks below progress AdvancedHorticulturist (981), so on a second run against the same server it has been started.
-check(f"RequestAchievements gets AchievementList: {ACHIEVEMENTS} achievements, none started (but 981), each working on its level 1",
+# FriendListSize was started by the login.
+check(f"RequestAchievements gets AchievementList: {ACHIEVEMENTS} achievements, none started (but 981 and FriendListSize), each "
+      "working on its level 1",
       al is not None and len(al[0]) == ACHIEVEMENTS and al[1] == "" and len(entries) == ACHIEVEMENTS
       and all(e[1] == 1 and e[2].endswith("1") and e[3] == 0 and e[4] > 0 and e[7] == 0 and not e[8] and e[12] == 0
-              for e in al[0] if e[0] != 981)
-      and sum(e[11] for e in al[0]) == ACHIEVEMENT_LEVELS, al and [e for e in al[0] if e[0] != 981 and (e[1] != 1 or e[7] or e[8])][:3])
+              for e in al[0] if e[0] not in (981, FRIEND_LIST_SIZE))
+      and sum(e[11] for e in al[0]) == ACHIEVEMENT_LEVELS,
+      al and [e for e in al[0] if e[0] not in (981, FRIEND_LIST_SIZE) and (e[1] != 1 or e[7] or e[8])][:3])
+fl = entries.get(FRIEND_LIST_SIZE)
+check("  and FriendListSize at progress 1, short of its level 1", fl is not None and fl[1] == 1 and fl[7] == 1 and not fl[8], fl)
 # base_database.sql: AdvancedHorticulturist is ids 981-990, games, 10 levels; level 1 needs 1 and rewards 10 of currency 0
 e = entries.get(981)
 check("  with each achievement's id, category, rewards and level count from the database",
@@ -1017,8 +1096,8 @@ check(f"  then UserCurrency: the {len(SEASONAL_TYPES)} seasonal types in order, 
       cur is not None and [t for t, _ in cur] == SEASONAL_TYPES and all(a >= 0 for _, a in cur), (f2, cur))
 h.frame(2, packet(PKT_REQUEST_FRIENDS_INIT))
 f, f2 = h.raw(), h.raw()
-check("RequestInitFriends gets MessengerInit: limits 200 and 500 (the API user is a member), no categories",
-      header_of(f) == PKT_MESSENGER_INIT and f[1][6:] == struct.pack(">iiii", 200, 1337, 500, 0), f)
+check("RequestInitFriends gets MessengerInit: limits 300 and 1100, the base data's (the API user is a member), no categories",
+      header_of(f) == PKT_MESSENGER_INIT and f[1][6:] == struct.pack(">iiii", 300, 1337, 1100, 0), f)
 check("  then Friends: no friends, 0 pages", header_of(f2) == PKT_FRIENDS and f2[1][6:] == struct.pack(">iii", 0, 0, 0), f2)
 h.frame(2, packet(PKT_GET_FRIEND_REQUESTS))
 f = h.raw()
@@ -1110,6 +1189,11 @@ check("  the heightmap and the relative map agree on the room's size",
 users = next((f for f in frames if header_of(f) == PKT_ROOM_USERS), None)
 check("  and the user is in it", users is not None and users[1][6:10] == struct.pack(">i", 1) and
       struct.pack(">H", len(USER.encode())) + USER.encode() in users[1], users)
+bubble, f = after_entry(h)
+if bubble is not None:  # the first time in a room of one's own (the user's nux is saved: not on a second run)
+    check("  the first time in one's own room: the new-user tour's first help bubble (InClientLink)",
+          bubble == (2, packet(PKT_IN_CLIENT_LINK, pstr(NUX_FIRST_BUBBLE))), bubble)
+check("  then, on the next tick, the user's status", unit_statuses(f) == [(0, *MODEL_A_DOOR, "0.0", 2, 2, "/flatctrl 5/")], f)
 h.frame(2, packet(PKT_NAVIGATOR_SEARCH, pstr("hotel_view") + pstr("")))
 res = search_results(h.raw())
 check("  with someone in it, the room is popular", res is not None and res[2] and res[2][0][0] == "popular"
@@ -1121,18 +1205,21 @@ h.frame(2, packet(PKT_ROOM_ENTER, struct.pack(">i", room_id or 0) + pstr("")))
 [h.raw() for _ in ROOM_ENTER_OWNER]
 h.frame(2, packet(PKT_FURNITURE_ALIASES))
 [h.raw() for _ in ROOM_ENTRY_OWNER]
+after_entry(h)
+# The room stays loaded while its owner is online, so, as Arcturus's unit counter, the second entry is unit 1 and the third unit 2.
+unit = 1
 dx, dy = MODEL_A_DOOR
 h.frame(2, packet(PKT_WALK, struct.pack(">ii", dx + 2, dy)))
 steps = [unit_statuses(h.raw()) for _ in range(3)]
 check("Walk two tiles east of the door: one step a tick, each from the tile left, then standing",
-      steps == [[(0, dx, dy, "0.0", 2, 2, f"/flatctrl 5/mv {dx + 1},{dy},0.0/")],
-                [(0, dx + 1, dy, "0.0", 2, 2, f"/flatctrl 5/mv {dx + 2},{dy},0.0/")],
-                [(0, dx + 2, dy, "0.0", 2, 2, "/flatctrl 5/")]], steps)
+      steps == [[(unit, dx, dy, "0.0", 2, 2, f"/flatctrl 5/mv {dx + 1},{dy},0.0/")],
+                [(unit, dx + 1, dy, "0.0", 2, 2, f"/flatctrl 5/mv {dx + 2},{dy},0.0/")],
+                [(unit, dx + 2, dy, "0.0", 2, 2, "/flatctrl 5/")]], steps)
 h.frame(2, packet(PKT_WALK, struct.pack(">ii", dx, dy)))
 frames = [h.raw() for _ in range(3)]
 check("Walking back onto the door: two steps west, then out of the room to the hotel view",
       [header_of(f) for f in frames] == [PKT_ROOM_USER_STATUS, PKT_ROOM_USER_STATUS, PKT_HOTEL_VIEW]
-      and unit_statuses(frames[1]) == [(0, dx + 1, dy, "0.0", 6, 6, f"/flatctrl 5/mv {dx},{dy},0.0/")], frames)
+      and unit_statuses(frames[1]) == [(unit, dx + 1, dy, "0.0", 6, 6, f"/flatctrl 5/mv {dx},{dy},0.0/")], frames)
 
 
 def body_of(f):
@@ -1153,13 +1240,15 @@ h.frame(2, packet(PKT_ROOM_ENTER, struct.pack(">i", room_id or 0) + pstr("")))
 [h.raw() for _ in ROOM_ENTER_OWNER]
 h.frame(2, packet(PKT_FURNITURE_ALIASES))
 [h.raw() for _ in ROOM_ENTRY_OWNER]
+after_entry(h)
+unit = 2
 h.frame(2, packet(PKT_TALK, pstr("hello :)") + struct.pack(">i", 0)))
 frames = frames_until(PKT_ROOM_USER_TALK)
-check("Talk comes back: unit 0, the message, a smile, the normal bubble, its length",
-      body_of(frames[-1]) == struct.pack(">i", 0) + pstr("hello :)") + struct.pack(">iiii", 1, 0, 0, 8), frames)
+check("Talk comes back: the user's unit, the message, a smile, the normal bubble, its length",
+      body_of(frames[-1]) == struct.pack(">i", unit) + pstr("hello :)") + struct.pack(">iiii", 1, 0, 0, 8), frames)
 h.frame(2, packet(PKT_DANCE, struct.pack(">i", 1)))
 frames = frames_until(PKT_ROOM_USER_DANCE)
-check("Dance: RoomUserDance to the room", body_of(frames[-1]) == struct.pack(">ii", 0, 1), frames)
+check("Dance: RoomUserDance to the room", body_of(frames[-1]) == struct.pack(">ii", unit, 1), frames)
 h.frame(2, packet(PKT_SIGN, struct.pack(">i", 7)))
 frames = frames_until(PKT_ROOM_USER_STATUS)
 st = unit_statuses(frames[-1])
@@ -1183,8 +1272,18 @@ check("  with the user's name, figure and gender, and the defaults",
       ud is not None and ud["id"] > 0 and ud["username"] == USER and ud["real_name"] == USER and ud["figure"] != ""
       and ud["gender"] in ("M", "F") and ud["respects_remaining"] == 3 and ud["pet_respects_remaining"] == 3
       and ud["last_access"] == "01-01-1970 00:00:00" and not ud["can_change_name"] and not ud["safety_locked"], ud)
+f = h.raw()
+perks = user_perks(f)
+check("  then UserPerks: Arcturus's 15, a member allowed all but the ones a permission gives",
+      perks is not None and len(perks) == 15 and perks[6] == ("TRADE", "requirement.unfulfilled.no_trade_lock", True)
+      and {c for c, _, allowed in perks if not allowed} == {"USE_GUIDE_TOOL", "GIVE_GUIDE_TOURS", "JUDGE_CHAT_REVIEWS",
+                                                             "HEIGHTMAP_EDITOR_BETA", "CAMERA"}, (f, perks))
+f = h.raw()
+check("  then MeMenuSettings: users_settings' defaults",
+      f == (2, packet(PKT_ME_MENU_SETTINGS, struct.pack(">iii???ii", 100, 100, 100, False, False, False, 1, 0))), f)
 h.frame(2, packet(PKT_USER_DATA_REQUEST))
 ud2 = user_data(h.raw())
+h.raw(), h.raw()  # its UserPerks and MeMenuSettings
 check("  asked again, the same user id", ud2 is not None and ud is not None and ud2["id"] == ud["id"], (ud, ud2))
 w, m = authed_ws(ht)
 check("same token also works on /ws", m and m.get("type") == "auth_ok", m)
@@ -1317,7 +1416,7 @@ if len(sys.argv) > 2:  # RCON on the serial port, or over TCP
     ok = body_with(frames[2], PKT_PURCHASE_OK)
     check("CatalogBuyItem: UserCredits 2 less, AddHabboItem, PurchaseOK with the offer, InventoryRefresh",
           balance is not None and paid is not None and paid[1][8:].decode() == f"{balance - 2}.0" and new and new[0] == 1
-          and len(new[1]) == 1 and ok is not None and catalog_offer(ok)[:3] == (22, "A1 TUN", 2) and ok.done()
+          and len(new[1]) == 1 and ok is not None and catalog_offer(ok, False)[:3] == (22, "A1 TUN", 2) and ok.done()
           and header_of(frames[3]) == PKT_INVENTORY_REFRESH, ([header_of(x) for x in frames], balance, paid))
     after = request_inventory(h) or []
     chair = next((x for x in after if new and x[0] == new[1][0]), None)

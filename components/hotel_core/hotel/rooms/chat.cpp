@@ -11,6 +11,7 @@
 #include "hotel/rooms/composers.hpp"
 #include "hotel/rooms/entry.hpp"
 #include "hotel/rooms/expressions.hpp"
+#include "hotel/rooms/rights.hpp"
 #include "hotel/users/users.hpp"
 
 namespace hotel {
@@ -26,7 +27,7 @@ constexpr std::string_view CHAT_COLORS[] = {"@red@", "@cyan@", "@blue@", "@green
 
 int64_t now_s() { return core::now_us() / core::US_PER_S; }
 
-int32_t mute_left(const User& u) { return int32_t(std::max<int64_t>(0, u.mute_end_s - now_s())); }
+int32_t mute_left(const User& u) { return int32_t(std::max<int64_t>(0, u.room_state.mute_end_s - now_s())); }
 
 // Arcturus's RoomChatMessage.checkEmotion: the first kind of face found, in this order.
 int32_t emotion_of(std::string_view m) {
@@ -46,12 +47,12 @@ void remove_all(std::string& s, std::string_view what) {
 
 // Arcturus's floodMuteHabbo and Habbo.mute: longer each time, and told how long in two packets.
 void flood_mute(User& u) {
-    u.muted_count++;
-    const int32_t seconds = FLOOD_MUTE_S + FLOOD_MUTE_S * u.muted_count * u.muted_count;
-    u.chat_counter = 0;
+    u.room_state.muted_count++;
+    const int32_t seconds = FLOOD_MUTE_S + FLOOD_MUTE_S * u.room_state.muted_count * u.room_state.muted_count;
+    u.room_state.chat_counter = 0;
     if (u.rank().no_mute == Access::Yes) return;
-    if (mute_left(u) == 0) u.mute_end_s = now_s();
-    u.mute_end_s += seconds;
+    if (mute_left(u) == 0) u.room_state.mute_end_s = now_s();
+    u.room_state.mute_end_s += seconds;
     send_to(u, SecondsComposer{packets::out::FLOOD_COUNTER, mute_left(u)});
     send_to(u, SecondsComposer{packets::out::MUTED_WHISPER, mute_left(u)});
 }
@@ -59,7 +60,7 @@ void flood_mute(User& u) {
 // Arcturus's check in Room.talk: past 3 messages, the room's chat protection (0, 1 or 2) decides; the owner is never muted.
 bool floods(const Room& room, User& u) {
     if (u.rank().chat_no_flood == Access::Yes) return false;
-    const int32_t count = ++u.chat_counter;
+    const int32_t count = ++u.room_state.chat_counter;
     if (count <= 3 || has_rights(room, u)) return false;
     return room.chat_protection == 0 || (room.chat_protection == 1 && count > 4) || (room.chat_protection == 2 && count > 5);
 }
@@ -77,6 +78,7 @@ void talk(Room& room, RoomUnit& unit, std::string message, int32_t emotion, int3
     un_idle(room, unit);
     send_room(room, RoomUnitValueComposer{packets::out::ROOM_USER_TYPING, unit.id, 0});
     if (message.empty()) return;
+    if (muted_in_room(room, u, now_s())) return;  // as Arcturus: after the user stops idling and typing
     if (floods(room, u)) return flood_mute(u);
     // Trailing whitespace off, as Java's \s+$; nothing left is a single space.
     message.erase(message.find_last_not_of(" \t\n\v\f\r") + 1);
@@ -99,10 +101,11 @@ void talk(Room& room, RoomUnit& unit, std::string message, int32_t emotion, int3
         const RoomChatComposer staff{packets::out::ROOM_USER_WHISPER, unit.id, staff_text, emotion, bubble};
         for (RoomUnit& other : room.units) {
             User& h = *other.user;
-            if (&h == target || &h == &u)
-                send_chat(h, whisper, before, after);
-            else if (h.rank().see_whispers == Access::Yes)
+            if (&h == target || &h == &u) {
+                if (!h.ignores(u)) send_chat(h, whisper, before, after);
+            } else if (h.rank().see_whispers == Access::Yes) {
                 send_to(h, staff);
+            }
         }
         return;
     }
@@ -115,7 +118,10 @@ void talk(Room& room, RoomUnit& unit, std::string message, int32_t emotion, int3
         const int64_t dx = other.x - unit.x, dy = other.y - unit.y;
         const bool hears = shout || &other == &unit || no_limit || has_rights(room, *other.user) ||
                            (reach >= 0 && dx * dx + dy * dy <= reach * reach);
-        if (hears) send_chat(*other.user, chat, before, after);
+        User& h = *other.user;
+        if (!hears || h.ignores(u)) continue;
+        // As Arcturus: no name prefix for old chat, in talk and shouts only.
+        send_chat(h, chat, h.settings.old_chat ? nullptr : before, h.settings.old_chat ? nullptr : after);
     }
 }
 
@@ -153,17 +159,22 @@ bool on_chat(Connection& c, Reader& r, ChatType type) {
 }  // namespace
 
 void forget_chat(User& user) {
-    if (user.chat_counter > 0) user.chat_counter--;
+    if (user.room_state.chat_counter > 0) user.room_state.chat_counter--;
 }
 
-bool on_talk(Connection& c, Reader& r) { return on_chat(c, r, ChatType::Talk); }
-bool on_shout(Connection& c, Reader& r) { return on_chat(c, r, ChatType::Shout); }
-bool on_whisper(Connection& c, Reader& r) { return on_chat(c, r, ChatType::Whisper); }
+bool on_talk(Hotel&, Connection& c, Reader& r) { return on_chat(c, r, ChatType::Talk); }
+bool on_shout(Hotel&, Connection& c, Reader& r) { return on_chat(c, r, ChatType::Shout); }
+bool on_whisper(Hotel&, Connection& c, Reader& r) { return on_chat(c, r, ChatType::Whisper); }
 
-bool on_typing(Connection& c, bool typing) {
+namespace {
+bool show_typing(Connection& c, bool typing) {
     const auto [room, unit] = in_room(c);
     if (unit) send_room(*room, RoomUnitValueComposer{packets::out::ROOM_USER_TYPING, unit->id, typing ? 1 : 0});
     return true;
 }
+}  // namespace
+
+bool on_start_typing(Hotel&, Connection& c, Reader&) { return show_typing(c, true); }
+bool on_stop_typing(Hotel&, Connection& c, Reader&) { return show_typing(c, false); }
 
 }  // namespace hotel

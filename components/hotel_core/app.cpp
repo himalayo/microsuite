@@ -41,7 +41,7 @@ void start(Config config, std::function<void()> ready) {
     const std::string where = config.persist.host + ":" + std::to_string(config.persist.port);
     g_persist_redis.start(std::move(config.persist), "persist");
     g_saver = new hotel::persist::Saver(
-        g_hotel, core::g_accounts,
+        g_hotel,
         {[](std::vector<core::redis::Command> c, core::redis::Done d) { return g_persist_redis.query(std::move(c), std::move(d)); },
          std::move(config.persist_prefix)});
     g_ready = std::move(ready);

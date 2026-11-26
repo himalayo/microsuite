@@ -17,6 +17,8 @@ that page in RAM:
                           "-1:<offer>" for those with an offer_id, which the client may buy without saying from where
     catalog:featured      the front page's featured slots, one a line
     catalog:gifts         hash: wrappers and boxes, the sprite ids of gift_wrappers, comma-separated
+    catalog:club_gifts    list: the offers of the club_gift page Arcturus's getCatalogPageByLayout finds (visible, enabled, rank
+                          below 2; the lowest id of several), as catalog:offers:<id> has them
     catalog:sold          hash: offer id -> limited editions sold; set from limited_sells only where it has no count yet, so the
                           hotel's sales survive loading the catalog again. Never deleted here.
 
@@ -66,6 +68,11 @@ def flag(v):
 
 def clean(*fields):
     return all(f is not None and not any(c in f for c in "\t\n\r") for f in fields)
+
+
+def sorted_lines(page_offers):
+    """A page's offer lines, {offer id: (order_number, line)}: by order_number as Arcturus sorts them, ties by id."""
+    return [line for _, (_, line) in sorted(page_offers.items(), key=lambda kv: (kv[1][0], kv[0]))]
 
 
 def chunks(lines):
@@ -155,15 +162,18 @@ def main():
             skipped.append(f"catalog_pages row {p['id']} (a tab or newline in its caption or layout)")
         else:
             pages[int(p["id"])] = p  # a repeated id keeps its last row
+    # By order_num, as Arcturus's getCatalogPages sorts them; ties by id (Arcturus leaves them in its hash map's order, which means
+    # nothing to the client).
     children = {}
     for i, p in pages.items():
-        children.setdefault(int(p["parent_id"]), []).append(i)
+        if int(p["parent_id"]) != i:
+            children.setdefault(int(p["parent_id"]), []).append(i)
     for kids in children.values():
         kids.sort(key=lambda i: (int(pages[i]["order_num"]), i))
 
     offers = {}  # page id -> {offer id: (order_number, line)}
     offer_ids = {}  # page id -> its offers' offer_ids, as page.addOfferId
-    for item in items_rows:
+    for item in sorted(items_rows, key=lambda r: as_int(r["id"]) or 0):
         if item["item_ids"] == "0" or "HABBO_CLUB_" in (item["catalog_name"] or ""):
             continue  # Arcturus's club offers are its club_buy page's, which the hotel does not sell
         line, why = offer_line(item, furniture)
@@ -173,9 +183,9 @@ def main():
         page = int(item["page_id"])
         if page not in pages:
             continue
-        offers.setdefault(page, {})[int(item["id"])] = (int(item["order_number"]), line)
-        if int(item["offer_id"]) != -1:
+        if int(item["id"]) not in offers.get(page, {}) and int(item["offer_id"]) != -1:
             offer_ids.setdefault(page, []).append(item["offer_id"])
+        offers.setdefault(page, {})[int(item["id"])] = (int(item["order_number"]), line)  # a repeated id: its last row
     own = {i: dict(o) for i, o in offers.items()}
     for i, p in pages.items():  # includes: the other pages' offers too, as Arcturus's putAll
         for inc in (p["includes"] or "").split(";"):
@@ -202,9 +212,12 @@ def main():
         value = {"page_name": row["page_name"], "page_id": row["page_id"], "product_name": row["product_name"]}[row["type"]]
         featured.append("\t".join([row["slot_id"], row["caption"], row["image"], str(FEATURED_TYPES[row["type"]]), value,
                                    row["expire_timestamp"]]))
+    # As Arcturus's loadGiftWrappers reads them: rows of another type, and ids that are not ints, are left out. By sprite id.
     gifts = {"wrappers": [], "boxes": []}
-    for row in read_dump(None, "gift_wrappers", text):
-        gifts["wrappers" if row["type"] == "wrapper" else "boxes"].append(row["sprite_id"])
+    for row in sorted(read_dump(None, "gift_wrappers", text), key=lambda r: as_int(r["sprite_id"]) or 0):
+        kind = {"wrapper": "wrappers", "gift": "boxes"}.get(row["type"])
+        if kind and as_int(row["sprite_id"]) is not None:
+            gifts[kind].append(str(as_int(row["sprite_id"])))
 
     cfg = hotel_secrets.read()
     r = Redis(cfg["REDIS_HOST"], cfg["REDIS_PORT"], cfg["REDIS_PASSWORD"])
@@ -224,8 +237,7 @@ def main():
         commands.append(("HSET", f"catalog:page:{i}", *[x for k, col in PAGE_FIELDS.items() for x in (k, p[col] or "")]))
     purchase = {}
     for i, page_offers in sorted(offers.items()):
-        lines = [line for _, (_, line) in sorted(page_offers.items(), key=lambda kv: (kv[1][0], kv[0]))]
-        commands.append(("RPUSH", f"catalog:offers:{i}", *chunks(lines)))
+        commands.append(("RPUSH", f"catalog:offers:{i}", *chunks(sorted_lines(page_offers))))
         for oid, (_, line) in page_offers.items():
             purchase[f"{i}:{oid}"] = f"{pages[i]['min_rank']}\t{pages[i]['page_layout']}\t{line}"
     for i, page_offers in own.items():
@@ -235,6 +247,10 @@ def main():
     fields = sorted(purchase.items())
     for k in range(0, len(fields), 500):
         commands.append(("HSET", "catalog:offer", *[x for pair in fields[k:k + 500] for x in pair]))
+    club_gift = [i for i, p in sorted(pages.items()) if p["page_layout"] == "club_gift" and flag(p["visible"]) and
+                 flag(p["enabled"]) and int(p["min_rank"]) < 2]
+    if club_gift and club_gift[0] in offers:
+        commands.append(("RPUSH", "catalog:club_gifts", *chunks(sorted_lines(offers[club_gift[0]]))))
     if featured:
         commands.append(("SET", "catalog:featured", "\n".join(featured) + "\n"))
     commands.append(("HSET", "catalog:gifts", "wrappers", ",".join(gifts["wrappers"]), "boxes", ",".join(gifts["boxes"])))

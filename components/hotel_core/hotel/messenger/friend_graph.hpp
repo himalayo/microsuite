@@ -14,8 +14,10 @@
 
 namespace hotel {
 
-constexpr int32_t MAXIMUM_FRIENDS = 200;     // Arcturus's Messenger.MAXIMUM_FRIENDS
-constexpr int32_t MAXIMUM_FRIENDS_HC = 500;  // and MAXIMUM_FRIENDS_HC
+// Arcturus's Messenger.MAXIMUM_FRIENDS and MAXIMUM_FRIENDS_HC, as the base data's hotel.users.max.friends and
+// hotel.users.max.friends.hc set them (its own defaults are 200 and 500).
+constexpr int32_t MAXIMUM_FRIENDS = 300;
+constexpr int32_t MAXIMUM_FRIENDS_HC = 1100;
 constexpr size_t FRIENDS_PER_PAGE = 750;     // friends per Friends packet, as Arcturus's FriendsComposer.getMessagesForBuddyList
 
 // What a user marks a friend as; each side picks their own.

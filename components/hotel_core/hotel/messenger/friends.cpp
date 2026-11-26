@@ -11,7 +11,8 @@
 #include "hotel/common/text.hpp"
 #include "hotel/messenger/composers.hpp"
 #include "hotel/messenger/friend_graph.hpp"
-#include "hotel/users/achievements.hpp"
+#include "hotel/protocol/packets.hpp"
+#include "hotel/protocol/router.hpp"
 #include "platform/platform.hpp"
 
 namespace hotel {
@@ -21,7 +22,6 @@ const char* TAG = "friends";
 using text::icontains;
 using text::iequals;
 using text::lower;
-constexpr std::string_view FRIEND_LIST_SIZE = "FriendListSize";
 
 constexpr int64_t PRIVATE_MESSAGE_INTERVAL_US = 750 * 1000;
 constexpr size_t SEARCH_MAX_LENGTH = 15;
@@ -50,7 +50,6 @@ void sort_for_search(std::vector<const User*>& users) {
 }  // namespace
 
 bool on_request_friend(Hotel& h, Connection& c, Reader& r) {
-    if (!c.authed) return true;
     const std::string_view name = r.str();
     if (!r.ok()) return false;
     if (name.empty()) return true;
@@ -70,7 +69,6 @@ bool on_request_friend(Hotel& h, Connection& c, Reader& r) {
 }
 
 bool on_remove_friends(Hotel& h, Connection& c, Reader& r) {
-    if (!c.authed) return true;
     const User& me = *c.user;
     const int32_t count = r.i32();
     std::vector<int32_t> removed;
@@ -89,7 +87,6 @@ bool on_remove_friends(Hotel& h, Connection& c, Reader& r) {
 }
 
 bool on_change_relation(Hotel& h, Connection& c, Reader& r) {
-    if (!c.authed) return true;
     const int32_t id = r.i32();
     const int32_t relation = r.i32();
     if (!r.ok()) return false;
@@ -99,7 +96,6 @@ bool on_change_relation(Hotel& h, Connection& c, Reader& r) {
 }
 
 bool on_search_user(Hotel& h, Connection& c, Reader& r) {
-    if (!c.authed) return true;
     const std::string_view raw = r.str();
     if (!r.ok()) return false;
     // No flood limit: Arcturus checks one (3 s), but never sets the time it checks, so it never applies.
@@ -127,7 +123,6 @@ bool on_search_user(Hotel& h, Connection& c, Reader& r) {
 }
 
 bool on_friend_private_message(Hotel& h, Connection& c, Reader& r) {
-    if (!c.authed) return true;
     const int32_t id = r.i32();
     const std::string_view message = r.str();
     if (!r.ok()) return false;
@@ -142,7 +137,8 @@ bool on_friend_private_message(Hotel& h, Connection& c, Reader& r) {
 }
 
 void friends_on_user_changed(Hotel& h, const UserChanged& e) {
-    constexpr uint32_t SEEN_BY_FRIENDS = changed::ONLINE | changed::IN_ROOM | changed::LOOK | changed::MOTTO | changed::GENDER;
+    constexpr uint32_t SEEN_BY_FRIENDS =
+        changed::ONLINE | changed::IN_ROOM | changed::LOOK | changed::MOTTO | changed::GENDER | changed::USERNAME;
     if (!(e.what & SEEN_BY_FRIENDS)) return;
     const User& user = e.user;
     for (const FriendRef f : h.friends.friends_of(user.id)) tell(h.friends, f.user(), user, UpdateFriendComposer::Action::Updated);
@@ -161,7 +157,6 @@ int32_t max_friends(const User& user, int64_t now_s) {
 }
 
 bool on_accept_friend_requests(Hotel& h, Connection& c, Reader& r) {
-    if (!c.authed) return true;
     User& me = *c.user;
     const int64_t now_s = core::now_us() / core::US_PER_S;
     const int32_t count = r.i32();
@@ -191,14 +186,12 @@ bool on_accept_friend_requests(Hotel& h, Connection& c, Reader& r) {
         if (!h.friends.has_request(id, me.id) || !h.friends.befriend(id, me.id)) continue;
         tell(h.friends, me, *sender, UpdateFriendComposer::Action::Added);
         tell(h.friends, *sender, me, UpdateFriendComposer::Action::Added);
-        check_friend_list_size(h, me);
-        check_friend_list_size(h, *sender);
+        h.events.publish(h, FriendshipMade{me, *sender});
     }
     return r.ok();
 }
 
 bool on_decline_friend_requests(Hotel& h, Connection& c, Reader& r) {
-    if (!c.authed) return true;
     const int32_t me = c.user->id;
     const bool all = r.boolean();
     if (!r.ok()) return false;
@@ -214,21 +207,38 @@ bool on_decline_friend_requests(Hotel& h, Connection& c, Reader& r) {
     return r.ok();
 }
 
-void check_friend_list_size(Hotel& h, User& user) {
-    auto check = [](Hotel& h, User& user, core::redis::Result& res) {
-        if (!res.ok) return LOGW(TAG, "Redis unavailable: FriendListSize not progressed for user %ld", long(user.id));
-        Achievement a;
-        if (!res.replies[0].is_bulk() || !parse_achievement(FRIEND_LIST_SIZE, res.replies[0].str, a)) return;  // not in the database
-        const int32_t progress = user.achievement_progress(a.id);
-        int32_t amount = 1;
-        if (progress > 0) {
-            amount = int32_t(h.friends.friend_count(user.id)) - progress;
-            if (amount < 0) return;
-        }
-        progress_achievement(user, a, amount);
-    };
-    if (!query_for(h, user, {{"HGET", "achievements", std::string(FRIEND_LIST_SIZE)}}, check))
-        LOGW(TAG, "Redis queue full: FriendListSize not progressed for user %ld", long(user.id));
+namespace {
+
+// RequestInitFriends: MessengerInit, then the friend list in pages, at least one, as Arcturus's RequestInitFriendsEvent.
+bool on_friends_init(Hotel& h, Connection& c, Reader&) {
+    if (!send(c, MessengerInitComposer{*c.user})) return false;
+    const size_t count = h.friends.friend_count(c.user->id);
+    const int32_t pages = int32_t((count + FRIENDS_PER_PAGE - 1) / FRIENDS_PER_PAGE);  // 0 with no friends, as Arcturus
+    for (int32_t page = 0; page < std::max<int32_t>(pages, 1); page++)
+        if (!send(c, FriendsComposer{h.friends, *c.user, pages, page})) return false;
+    return true;
+}
+
+bool on_friend_requests(Hotel& h, Connection& c, Reader&) { return send(c, LoadFriendRequestsComposer{h.friends, *c.user}); }
+
+}  // namespace
+
+void listen_messenger(Events& events) {
+    events.listen<UserChanged>(friends_on_user_changed);
+    events.listen<UserRemoving>(friends_on_user_removing);
+}
+
+void route_messenger(Router& router) {
+    namespace in = packets::in;
+    router.add(in::REQUEST_FRIENDS_INIT, on_friends_init);
+    router.add(in::FRIEND_REQUESTS, on_friend_requests);
+    router.add(in::ACCEPT_FRIEND_REQUESTS, on_accept_friend_requests);
+    router.add(in::DECLINE_FRIEND_REQUESTS, on_decline_friend_requests);
+    router.add(in::REQUEST_FRIEND, on_request_friend);
+    router.add(in::REMOVE_FRIENDS, on_remove_friends);
+    router.add(in::CHANGE_RELATION, on_change_relation);
+    router.add(in::SEARCH_USER, on_search_user);
+    router.add(in::FRIEND_PRIVATE_MESSAGE, on_friend_private_message);
 }
 
 }  // namespace hotel

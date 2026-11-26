@@ -40,18 +40,27 @@ bool to_flag(std::string_view s, bool& out) {
 // MAX_LIST_DISPLAYS of them.
 NavigatorListDisplay* list_display(User& user, std::string_view code) {
     code = text::cut_chars(code, LIST_CODE_MAX_CHARS);
-    for (NavigatorListDisplay& d : user.navigator_lists)
+    for (NavigatorListDisplay& d : user.navigator.lists)
         if (d.code == code) return &d;
-    if (user.navigator_lists.size() >= MAX_LIST_DISPLAYS) return nullptr;
-    return &user.navigator_lists.emplace_back(NavigatorListDisplay{.code = std::string(code)});
-}
-
-int32_t next_saved_search_id(const User& user) {
-    int32_t id = 0;
-    for (const SavedSearch& s : user.saved_searches) id = std::max(id, s.id);
-    return id + 1;
+    if (user.navigator.lists.size() >= MAX_LIST_DISPLAYS) return nullptr;
+    return &user.navigator.lists.emplace_back(NavigatorListDisplay{.code = std::string(code)});
 }
 }  // namespace
+
+bool add_saved_search(Hotel& h, User& user, std::string_view code, std::string_view filter) {
+    if (user.navigator.saved_searches.size() >= MAX_SAVED_SEARCHES) {
+        LOGW(TAG, "user %ld has %zu saved searches: no more", long(user.id), user.navigator.saved_searches.size());
+        return false;
+    }
+    if (h.next_saved_search_id == INT32_MAX) {
+        LOGW(TAG, "no saved search ids left");
+        return false;
+    }
+    user.navigator.saved_searches.push_back({h.next_saved_search_id++, std::string(text::cut_chars(code, SAVED_SEARCH_MAX_CHARS)),
+                                   std::string(text::cut_chars(filter, SAVED_SEARCH_MAX_CHARS))});
+    user.mark_saved();
+    return true;
+}
 
 bool parse_room_category(std::string_view id, std::string_view value, RoomCategory& out) {
     RoomCategory c;
@@ -78,16 +87,14 @@ bool read_room_categories(const core::resp::Reply& reply, std::vector<RoomCatego
     return true;
 }
 
-bool on_navigator_init(Connection& c) {
-    if (!c.authed) return true;
+bool on_navigator_init(Hotel&, Connection& c, Reader&) {
     const User& u = *c.user;
-    return send(c, NewNavigatorSettingsComposer{u.navigator_window}) && send(c, NewNavigatorMetaDataComposer{}) &&
+    return send(c, NewNavigatorSettingsComposer{u.navigator.window}) && send(c, NewNavigatorMetaDataComposer{}) &&
            send(c, NewNavigatorLiftedRoomsComposer{}) && send(c, NewNavigatorCollapsedCategoriesComposer{}) &&
-           send(c, NavigatorSavedSearchesComposer{u.saved_searches}) && send(c, NewNavigatorEventCategoriesComposer{});
+           send(c, NavigatorSavedSearchesComposer{u.navigator.saved_searches}) && send(c, NewNavigatorEventCategoriesComposer{});
 }
 
-bool on_navigator_settings_save(Connection& c, Reader& r) {
-    if (!c.authed) return true;
+bool on_navigator_settings_save(Hotel&, Connection& c, Reader& r) {
     NavigatorWindow w;
     w.x = r.i32();
     w.y = r.i32();
@@ -96,22 +103,25 @@ bool on_navigator_settings_save(Connection& c, Reader& r) {
     w.open_searches = r.boolean();
     r.i32();  // unused, as in Arcturus
     if (!r.ok()) return false;
-    c.user->navigator_window = w;
+    c.user->navigator.window = w;
     return true;
 }
 
-bool on_navigator_list_collapse(Connection& c, Reader& r, bool collapsed) {
-    if (!c.authed) return true;
+namespace {
+bool set_list_collapsed(Connection& c, Reader& r, bool collapsed) {
     const std::string_view code = r.str();
     if (!r.ok()) return false;
     if (NavigatorListDisplay* d = list_display(*c.user, code)) d->collapsed = collapsed;
     return true;
 }
+}  // namespace
+
+bool on_navigator_list_collapse(Hotel&, Connection& c, Reader& r) { return set_list_collapsed(c, r, true); }
+bool on_navigator_list_open(Hotel&, Connection& c, Reader& r) { return set_list_collapsed(c, r, false); }
 
 // Arcturus keys the mode by the category's caption_save when code is a room category's caption. Room categories are in Redis, so
 // that waits for the room lists, which are what read these modes; until then the code is kept as sent.
-bool on_navigator_list_mode(Connection& c, Reader& r) {
-    if (!c.authed) return true;
+bool on_navigator_list_mode(Hotel&, Connection& c, Reader& r) {
     const std::string_view code = r.str();
     const int32_t mode = r.i32();
     if (!r.ok()) return false;
@@ -119,31 +129,24 @@ bool on_navigator_list_mode(Connection& c, Reader& r) {
     return true;
 }
 
-bool on_saved_search_add(Connection& c, Reader& r) {
-    if (!c.authed) return true;
+bool on_saved_search_add(Hotel& h, Connection& c, Reader& r) {
     const std::string_view code = r.str();
     const std::string_view filter = r.str();
     if (!r.ok()) return false;
-    User& u = *c.user;
-    if (u.saved_searches.size() < MAX_SAVED_SEARCHES)
-        u.saved_searches.push_back({next_saved_search_id(u), std::string(text::cut_chars(code, SAVED_SEARCH_MAX_CHARS)),
-                                    std::string(text::cut_chars(filter, SAVED_SEARCH_MAX_CHARS))});
-    else
-        LOGW(TAG, "user %ld has %zu saved searches: no more", long(u.id), u.saved_searches.size());
-    return send(c, NavigatorSavedSearchesComposer{u.saved_searches});
+    add_saved_search(h, *c.user, code, filter);
+    return send(c, NavigatorSavedSearchesComposer{c.user->navigator.saved_searches});
 }
 
-bool on_saved_search_delete(Connection& c, Reader& r) {
-    if (!c.authed) return true;
+bool on_saved_search_delete(Hotel&, Connection& c, Reader& r) {
     const int32_t id = r.i32();
     if (!r.ok()) return false;
     User& u = *c.user;
-    if (std::erase_if(u.saved_searches, [id](const SavedSearch& s) { return s.id == id; }) == 0) return true;
-    return send(c, NavigatorSavedSearchesComposer{u.saved_searches});
+    if (std::erase_if(u.navigator.saved_searches, [id](const SavedSearch& s) { return s.id == id; }) == 0) return true;
+    u.mark_saved();
+    return send(c, NavigatorSavedSearchesComposer{u.navigator.saved_searches});
 }
 
-bool on_room_categories(Hotel& h, Connection& c) {
-    if (!c.authed) return true;
+bool on_room_categories(Hotel& h, Connection& c, Reader&) {
     auto deliver = [](User& user, std::span<const RoomCategory> all) {
         Connection* conn = connection_of(user);
         if (!conn) return;
@@ -168,16 +171,11 @@ bool on_room_categories(Hotel& h, Connection& c) {
     return true;
 }
 
-bool on_event_categories(Connection& c) {
-    if (!c.authed) return true;
-    return send(c, NewNavigatorEventCategoriesComposer{});
-}
-
 namespace {
 using Action = NavigatorResultList::Action;
 
 const NavigatorListDisplay* find_display(const User& u, std::string_view code) {
-    for (const NavigatorListDisplay& d : u.navigator_lists)
+    for (const NavigatorListDisplay& d : u.navigator.lists)
         if (d.code == code) return &d;
     return nullptr;
 }
@@ -217,7 +215,7 @@ std::vector<const Room*> rooms_owned(const RoomStore& rooms, const User& u) {
 // The user's favourites that still exist; an invisible one only for its owner (Arcturus: for anyone with rights).
 std::vector<const Room*> rooms_favorite(const RoomStore& rooms, const User& u) {
     std::vector<const Room*> out;
-    for (const int32_t id : u.favorite_rooms)
+    for (const int32_t id : u.navigator.favorite_rooms)
         if (const Room* r = rooms.find(id); r && (listed(*r) || r->owner_id == u.id)) out.push_back(r);
     sort_rooms(out);
     return out;
@@ -363,7 +361,6 @@ void send_hotel_view(Hotel& h, User& user, std::string view, std::string query) 
 }  // namespace
 
 bool on_navigator_search(Hotel& h, Connection& c, Reader& r) {
-    if (!c.authed) return true;
     std::string_view view = r.str();
     const std::string_view query = r.str();
     if (!r.ok()) return false;
@@ -401,14 +398,12 @@ bool on_navigator_search(Hotel& h, Connection& c, Reader& r) {
     return send(c, NewNavigatorSearchResultsComposer{view, query, std::span{&list, 1}});
 }
 
-bool on_can_create_room(Hotel& h, Connection& c) {
-    if (!c.authed) return true;
+bool on_can_create_room(Hotel& h, Connection& c, Reader&) {
     const int64_t now_s = core::now_us() / core::US_PER_S;
     return send(c, CanCreateRoomComposer{int32_t(h.rooms.owned_by(c.user->id)), max_rooms(*c.user, now_s)});
 }
 
 bool on_create_room(Hotel& h, Connection& c, Reader& r) {
-    if (!c.authed) return true;
     std::string name{r.str()};
     std::string description{r.str()};
     std::string model{r.str()};
@@ -448,7 +443,6 @@ bool on_create_room(Hotel& h, Connection& c, Reader& r) {
 }
 
 bool on_delete_room(Hotel& h, Connection& c, Reader& r) {
-    if (!c.authed) return true;
     const int32_t id = r.i32();
     if (!r.ok()) return false;
     const User& u = *c.user;
@@ -462,6 +456,19 @@ bool on_delete_room(Hotel& h, Connection& c, Reader& r) {
     eject_all(h, *room);
     h.rooms.remove(id);
     return true;
+}
+
+void listen_navigator(Events& events) {
+    // Arcturus adds the navigator's default searches to a user once and sends them then; later logins get them when the navigator
+    // asks. Last of the login's packets.
+    events.listen<UserLoggedIn>([](Hotel& h, const UserLoggedIn& e) {
+        User& u = e.user;
+        if (u.navigator.got_default_saved_searches) return;
+        u.navigator.got_default_saved_searches = true;
+        u.mark_saved();
+        for (const char* code : DEFAULT_SAVED_SEARCHES) add_saved_search(h, u, code, "");
+        send_to(u, NavigatorSavedSearchesComposer{u.navigator.saved_searches});
+    });
 }
 
 }  // namespace hotel

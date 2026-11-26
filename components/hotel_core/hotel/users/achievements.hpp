@@ -6,8 +6,11 @@
 
 #include <charconv>
 #include <cstdint>
+#include <functional>
+#include <map>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -94,6 +97,38 @@ inline bool read_achievements(const core::resp::Reply& reply, std::vector<Achiev
     return true;
 }
 
+// The achievements the hotel progresses, kept in memory as Arcturus keeps all of them, so progress is made at once, in Arcturus's order
+// among the packets around it. Only those asked for are kept (keep, or progressed once): the rest are many, and only the lists
+// (InventoryAchievements, AchievementList) need them, from Redis. What is kept is refreshed from every login's InventoryAchievements
+// reply; an achievement the hotel has no row for is remembered as missing.
+class AchievementStore {
+public:
+    // The achievement while kept and there: views into the store, valid until it is next refreshed.
+    std::optional<Achievement> find(std::string_view name) const;
+    // Whether the store knows of the name: kept, and either there or known to be missing.
+    bool known(std::string_view name) const;
+
+    // Keeps these (until then unknown), filled in by the next remember or fetch.
+    void keep(std::span<const std::string_view> names);
+    // Refreshes what is kept from every achievement there is (HGETALL achievements' reply, read); those kept and not among them are
+    // missing.
+    void remember(std::span<const Achievement> all);
+    // Looks the name up in Redis and keeps it, then done(ok) on the game thread: ok is false when Redis could not be reached (then the
+    // name stays unknown). False, without calling done, when the Redis queue is full.
+    bool fetch(std::string name, std::function<void(bool ok)> done);
+
+    size_t kept() const { return entries_.size(); }
+
+private:
+    struct Entry {
+        enum class State : uint8_t { Unknown, There, Missing } state = State::Unknown;
+        int32_t id = 0;
+        std::string category, levels;
+    };
+    void set(const std::string& name, const Achievement* a);
+    std::map<std::string, Entry, std::less<>> entries_;
+};
+
 // Where a user stands in one achievement, worked out as Arcturus does (Achievement.getLevelForProgress, getNextLevel and
 // AchievementManager.hasAchieved).
 struct AchievementState {
@@ -122,9 +157,6 @@ inline AchievementState achievement_state(const Achievement& a, int32_t progress
 // The name the client gets in InventoryAchievements: without an "ACH_" prefix, when there is one.
 constexpr std::string_view badge_name(std::string_view name) { return name.starts_with("ACH_") ? name.substr(4) : name; }
 
-// Sends InventoryAchievements to the user's connection once Redis has answered. When Redis cannot be reached, or its queue is full,
-// it is sent empty (logged). Nothing is sent when the user has gone offline by then.
-void send_inventory_achievements(Hotel& h, User& user);
 
 // The same for AchievementList, with the user's progress: the answer to RequestAchievements.
 void send_achievement_list(Hotel& h, User& user);
@@ -137,12 +169,28 @@ enum class Progressed {
 
 // Adds amount to the user's progress in the achievement, as Arcturus's AchievementManager.progressAchievement, and tells their client
 // when online. On a new level: the badge of the level before is renamed to the new level's, or the new one is given; the level's
-// points go to the achievement score, and its reward to the user's currency. Arcturus's room updates (worn badges) are left out:
-// there are no rooms.
-Progressed progress_achievement(User& user, const Achievement& a, int32_t amount);
+// points go to the achievement score, and its reward to the user's currency, and the room the user is in sees the new score.
+// (Arcturus also shows a worn badge's new level in the room: badges are not worn here yet.)
+Progressed progress_achievement(Hotel& h, User& user, const Achievement& a, int32_t amount);
 
-// The same, by the achievement's name, once Redis has answered with it: as Arcturus's progressAchievement(habbo,
-// getAchievement(name)). Nothing happens when the hotel has no such achievement, or Redis cannot be reached (logged).
-void progress_achievement_named(Hotel& h, User& user, std::string_view name, int32_t amount);
+// How much a progress adds, worked out once the achievement is there (from the user's progress in it, say): nothing when nullopt.
+using AchievementAmount = std::function<std::optional<int32_t>(const Achievement&, const User&)>;
+// amount, even 0 (which still tells the client the progress).
+AchievementAmount by(int32_t amount);
+// Up to total: the difference, when the user's progress is below it.
+AchievementAmount up_to(int32_t total);
+
+// The same, by the achievement's name: as Arcturus's progressAchievement(habbo, getAchievement(name)). At once when the hotel's
+// AchievementStore knows the name, otherwise once Redis has answered (the user looked up again then). Nothing happens when the hotel
+// has no such achievement, or Redis cannot be reached (logged).
+void progress_achievement_named(Hotel& h, User& user, std::string_view name, AchievementAmount amount);
+inline void progress_achievement_named(Hotel& h, User& user, std::string_view name, int32_t amount) {
+    progress_achievement_named(h, user, name, by(amount));
+}
+
+// Sends InventoryAchievements to the user's connection once Redis has answered, and refreshes the hotel's AchievementStore from the
+// same reply; then done, when given. When Redis cannot be reached, or its queue is full, it is sent empty (logged), and done runs all
+// the same. Nothing is sent, or done, when the user has gone by then (offline, nothing is sent).
+void send_inventory_achievements(Hotel& h, User& user, std::function<void(Hotel&, User&)> done = {});
 
 }  // namespace hotel

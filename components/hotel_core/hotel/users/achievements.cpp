@@ -1,5 +1,11 @@
 #include "hotel/users/achievements.hpp"
 
+#include <algorithm>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
 #include "core/redis.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/inventory/composers.hpp"
@@ -12,32 +18,38 @@ namespace hotel {
 namespace {
 const char* TAG = "achievements";
 
+using Done = std::function<void(Hotel&, User&)>;
+
 // Asks Redis for every achievement, then calls send(connection, achievements) on the game thread, or with none when Redis cannot be
-// reached or its queue is full (logged). Not called when the user has gone offline, or been removed, by then. what names the packet
-// in the logs.
+// reached or its queue is full (logged); the hotel's AchievementStore is refreshed from what comes, and done runs after. Not called
+// when the user has gone offline, or been removed, by then. what names the packet in the logs.
 template <class Send>
-void with_achievements(Hotel& h, User& user, const char* what, Send send_fn) {
+void with_achievements(Hotel& h, User& user, const char* what, Send send_fn, Done done) {
     auto deliver = [what, send_fn](User& user, std::span<const Achievement> achievements) {
         Connection* c = connection_of(user);
         if (c && !send_fn(*c, user, achievements)) LOGW(TAG, "%s for user %ld does not fit", what, long(user.id));
     };
-    const bool queued = query_for(h, user, {{"HGETALL", "achievements"}}, [what, deliver](Hotel&, User& user, core::redis::Result& r) {
+    const bool queued = query_for(h, user, {{"HGETALL", "achievements"}}, [what, deliver, done](Hotel& h, User& user, core::redis::Result& r) {
         if (!r.ok) {
             LOGW(TAG, "Redis unavailable: empty %s for user %ld", what, long(user.id));
-            return deliver(user, {});
+            deliver(user, {});
+        } else {
+            std::vector<Achievement> achievements;
+            if (read_achievements(r.replies[0], achievements)) h.achievements.remember(achievements);
+            else LOGW(TAG, "the achievements key is not a hash");
+            deliver(user, achievements);
         }
-        std::vector<Achievement> achievements;
-        if (!read_achievements(r.replies[0], achievements)) LOGW(TAG, "the achievements key is not a hash");
-        deliver(user, achievements);
+        if (done) done(h, user);
     });
     if (!queued) {
         LOGW(TAG, "Redis queue full: empty %s for user %ld", what, long(user.id));
         deliver(user, {});
+        if (done) done(h, user);
     }
 }
 }  // namespace
 
-Progressed progress_achievement(User& user, const Achievement& a, int32_t amount) {
+Progressed progress_achievement(Hotel& h, User& user, const Achievement& a, int32_t amount) {
     Connection* c = connection_of(user);
     int32_t current = user.achievement_progress(a.id);
     if (current == -1) {
@@ -65,46 +77,117 @@ Progressed progress_achievement(User& user, const Achievement& a, int32_t amount
         return code;
     };
     const inventory::Badge* badge = old_level ? user.inventory.badges.find(badge_code(old_level->level)) : nullptr;
+    // A new badge goes to the client with id 0: Arcturus has not saved it yet, and only the database gives it its id.
+    int32_t told_id = 0;
     if (badge) {
         user.inventory.badges.rename(*badge, badge_code(new_level->level));
+        told_id = badge->id;
     } else {
         if (user.inventory.badges.find(badge_code(new_level->level))) return Progressed::LevelUp;  // as Arcturus: no score or reward
         badge = &user.inventory.badges.add(badge_code(new_level->level));
-        if (c) send(*c, AddUserBadgeComposer{*badge});
+        if (c) send(*c, AddUserBadgeComposer{0, badge->code});
     }
-    if (c) send(*c, AddHabboItemComposer{AddHabboItemComposer::CATEGORY_BADGE, badge->id});
+    if (c) send(*c, AddHabboItemComposer{AddHabboItemComposer::CATEGORY_BADGE, told_id});
 
     user.set_achievement_score(user.achievement_score() + new_level->points);
     if (new_level->reward_amount > 0) {
         const int32_t balance = user.add_currency(new_level->reward_type, new_level->reward_amount);
         if (c) send(*c, UserPointsComposer{balance, new_level->reward_amount, new_level->reward_type});
     }
+    h.events.publish(h, AchievementLevelledUp{user, a.id, new_level->level});  // the room shows the new score
     return Progressed::LevelUp;
 }
 
-void send_inventory_achievements(Hotel& h, User& user) {
-    with_achievements(h, user, "InventoryAchievements", [](Connection& c, const User&, std::span<const Achievement> a) {
-        return send(c, InventoryAchievementsComposer{a});
-    });
+void send_inventory_achievements(Hotel& h, User& user, Done done) {
+    with_achievements(
+        h, user, "InventoryAchievements",
+        [](Connection& c, const User&, std::span<const Achievement> a) { return send(c, InventoryAchievementsComposer{a}); },
+        std::move(done));
 }
 
 void send_achievement_list(Hotel& h, User& user) {
-    with_achievements(h, user, "AchievementList", [](Connection& c, const User& user, std::span<const Achievement> a) {
-        return send(c, AchievementListComposer{user, a});
+    with_achievements(
+        h, user, "AchievementList",
+        [](Connection& c, const User& user, std::span<const Achievement> a) { return send(c, AchievementListComposer{user, a}); },
+        {});
+}
+
+std::optional<Achievement> AchievementStore::find(std::string_view name) const {
+    const auto it = entries_.find(name);
+    if (it == entries_.end() || it->second.state != Entry::State::There) return std::nullopt;
+    return Achievement{.id = it->second.id, .name = it->first, .category = it->second.category, .levels = it->second.levels};
+}
+
+bool AchievementStore::known(std::string_view name) const {
+    const auto it = entries_.find(name);
+    return it != entries_.end() && it->second.state != Entry::State::Unknown;
+}
+
+void AchievementStore::keep(std::span<const std::string_view> names) {
+    for (const std::string_view name : names) entries_.try_emplace(std::string(name));
+}
+
+void AchievementStore::set(const std::string& name, const Achievement* a) {
+    Entry& e = entries_[name];
+    if (!a) {
+        e = {.state = Entry::State::Missing};
+        return;
+    }
+    e.state = Entry::State::There;
+    e.id = a->id;
+    e.category.assign(a->category);
+    e.levels.assign(a->levels);
+}
+
+void AchievementStore::remember(std::span<const Achievement> all) {
+    for (auto& [name, entry] : entries_) {
+        const auto it = std::ranges::find(all, std::string_view(name), &Achievement::name);
+        set(name, it != all.end() ? &*it : nullptr);
+    }
+}
+
+bool AchievementStore::fetch(std::string name, std::function<void(bool ok)> done) {
+    std::vector<core::redis::Command> commands;
+    commands.push_back({"HGET", "achievements", name});
+    return core::redis::query(std::move(commands), [this, name, done = std::move(done)](core::redis::Result& r) {
+        if (r.ok) {
+            Achievement a;
+            const bool there = r.replies[0].is_bulk() && parse_achievement(name, r.replies[0].str, a);
+            set(name, there ? &a : nullptr);  // copied out of the reply here
+        }
+        done(r.ok);
     });
 }
 
-void progress_achievement_named(Hotel& h, User& user, std::string_view name, int32_t amount) {
-    const bool queued = query_for(h, user, {{"HGET", "achievements", std::string(name)}},
-                                           [name = std::string(name), amount](Hotel&, User& user, core::redis::Result& res) {
-                                               if (!res.ok)
-                                                   return LOGW(TAG, "Redis unavailable: %s not progressed for user %ld",
-                                                               name.c_str(), long(user.id));
-                                               Achievement a;
-                                               if (!res.replies[0].is_bulk() || !parse_achievement(name, res.replies[0].str, a))
-                                                   return;  // not in the database
-                                               progress_achievement(user, a, amount);
-                                           });
+AchievementAmount by(int32_t amount) {
+    return [amount](const Achievement&, const User&) { return std::optional(amount); };
+}
+
+AchievementAmount up_to(int32_t total) {
+    return [total](const Achievement& a, const User& u) -> std::optional<int32_t> {
+        const int32_t n = total - u.achievement_progress(a.id);
+        return n > 0 ? std::optional(n) : std::nullopt;
+    };
+}
+
+namespace {
+
+void progress_now(Hotel& h, User& user, std::string_view name, const AchievementAmount& amount) {
+    const std::optional<Achievement> a = h.achievements.find(name);
+    if (!a) return;  // not in the database
+    if (const std::optional<int32_t> n = amount(*a, user)) progress_achievement(h, user, *a, *n);
+}
+
+}  // namespace
+
+void progress_achievement_named(Hotel& h, User& user, std::string_view name, AchievementAmount amount) {
+    if (h.achievements.known(name)) return progress_now(h, user, name, amount);
+    const bool queued = h.achievements.fetch(std::string(name), [&h, ref = user.ref(), name = std::string(name), amount](bool ok) {
+        User* u = h.users.find(ref);
+        if (!u) return;
+        if (!ok) return LOGW(TAG, "Redis unavailable: %s not progressed for user %ld", name.c_str(), long(u->id));
+        progress_now(h, *u, name, amount);
+    });
     if (!queued) LOGW(TAG, "Redis queue full: %.*s not progressed for user %ld", int(name.size()), name.data(), long(user.id));
 }
 

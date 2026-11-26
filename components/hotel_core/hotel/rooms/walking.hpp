@@ -9,10 +9,11 @@
 namespace hotel {
 
 // [int32 x][int32 y]
-bool on_walk(Connection& c, Reader& r);
+bool on_walk(Hotel& h, Connection& c, Reader& r);
 
 // The unit's part of a room tick: its next step, or its stop. True when its status changed (a step, an arrival, a turn of the head
-// asked for since the last tick), for the tick's RoomUserStatus.
-bool step_unit(Room& room, RoomUnit& unit);
+// asked for since the last tick), for the tick's RoomUserStatus. A step tells UnitWalkedOff and UnitWalkedOn (hotel/events.hpp), for
+// the items under the unit.
+bool step_unit(Hotel& h, Room& room, RoomUnit& unit);
 
 }  // namespace hotel

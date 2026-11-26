@@ -1,0 +1,113 @@
+#include "hotel/users/profile.hpp"
+
+#include <array>
+#include <cstdint>
+#include <cstdio>
+#include <ctime>
+#include <string>
+
+#include "core/clock.hpp"
+#include "hotel/hotel.hpp"
+#include "hotel/messenger/friend_graph.hpp"
+#include "hotel/protocol/codec.hpp"
+#include "hotel/protocol/composer.hpp"
+#include "hotel/protocol/packets.hpp"
+#include "hotel/users/users.hpp"
+
+namespace hotel {
+
+namespace {
+
+int64_t now_s() { return core::now_us() / core::US_PER_S; }
+
+// "dd-MM-yyyy", in UTC, as Arcturus formats account_created.
+std::string date_of(int64_t clock_s) {
+    const std::time_t at = std::time_t(clock_s + (int64_t(std::time(nullptr)) - now_s()));
+    std::tm tm{};
+    gmtime_r(&at, &tm);
+    char buf[40];  // room for any int the fields hold, which keeps -Wformat-truncation quiet
+    std::snprintf(buf, sizeof buf, "%02d-%02d-%04d", tm.tm_mday, tm.tm_mon + 1, tm.tm_year + 1900);
+    return buf;
+}
+
+// [int32 id][str username][str look][str motto][str registered][int32 achievement score][int32 friends][bool friend of the viewer]
+// [bool friend request from the viewer][bool online][int32 groups: 0][int32 seconds since last online][bool open profile: true]
+class UserProfileComposer : public Composer {
+public:
+    UserProfileComposer(const User& user, const User& viewer, const FriendGraph& friends)
+        : Composer(packets::out::USER_PROFILE),
+          user_(user),
+          registered_(date_of(user.created_s)),
+          friends_(int32_t(friends.friend_count(user.id))),
+          is_friend_(friends.are_friends(viewer.id, user.id)),
+          requested_(friends.has_request(viewer.id, user.id)),
+          last_online_(int32_t(now_s() - user.last_online_s)) {}
+
+protected:
+    void body(Writer& w) const override {
+        w.i32(user_.id).str(user_.username()).str(user_.look()).str(user_.motto()).str(registered_);
+        w.i32(user_.achievement_score()).i32(friends_).boolean(is_friend_).boolean(requested_).boolean(user_.online());
+        w.i32(0).i32(last_online_).boolean(true);
+    }
+
+private:
+    const User& user_;
+    std::string registered_;
+    int32_t friends_;
+    bool is_friend_, requested_;
+    int32_t last_online_;
+};
+
+// [int32 user id][int32 relations][int32 relation][int32 friends][int32 friend id][str username][str look]...: for heart, smile
+// and bobba in turn, those with any friends, each shown with the first of them. (Arcturus picks one at random.)
+class RelationshipsComposer : public Composer {
+public:
+    RelationshipsComposer(const User& user, const FriendGraph& friends) : Composer(packets::out::RELATIONSHIPS), user_(user) {
+        for (const auto f : friends.friends_of(user.id)) {
+            const int r = int(f.relation());
+            if (r < 1 || r > 3) continue;
+            Shown& s = shown_[r - 1];
+            if (s.count++ == 0) s.first = &f.user();
+        }
+    }
+
+protected:
+    void body(Writer& w) const override {
+        int32_t n = 0;
+        for (const Shown& s : shown_) n += s.count > 0;
+        w.i32(user_.id).i32(n);
+        for (size_t i = 0; i < shown_.size(); i++) {
+            const Shown& s = shown_[i];
+            if (s.count == 0) continue;
+            w.i32(int32_t(i + 1)).i32(s.count).i32(s.first->id).str(s.first->username()).str(s.first->look());
+        }
+    }
+
+private:
+    struct Shown {
+        int32_t count = 0;
+        const User* first = nullptr;
+    };
+    const User& user_;
+    std::array<Shown, 3> shown_{};
+};
+
+}  // namespace
+
+bool on_get_profile(Hotel& h, Connection& c, Reader& r) {
+    const int32_t id = r.i32();
+    if (!r.ok()) return false;
+    const User* user = h.users.find_by_id(id);
+    if (!user) return true;
+    return send(c, UserProfileComposer{*user, *c.user, h.friends});
+}
+
+bool on_get_relationships(Hotel& h, Connection& c, Reader& r) {
+    const int32_t id = r.i32();
+    if (!r.ok()) return false;
+    const User* user = h.users.find_by_id(id);
+    if (!user) return true;
+    return send(c, RelationshipsComposer{*user, h.friends});
+}
+
+}  // namespace hotel

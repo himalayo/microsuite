@@ -114,6 +114,13 @@ inline const std::vector<uint16_t> LOGIN_TAIL = {out::NEW_USER_IDENTITY,      ou
                                           out::GAME_CENTER_ACCOUNT_INFO, out::GAME_CENTER_ACCOUNT_INFO, out::USER_CLUB,
                                           out::INVENTORY_ACHIEVEMENTS};
 
+// The first packet with this header sent to conn, or nullptr.
+inline const fake::Sent* sent_with(int conn, uint16_t header) {
+    for (const fake::Sent& s : fake::sent)
+        if (s.conn == conn && header_of(s) == header) return &s;
+    return nullptr;
+}
+
 inline std::vector<uint8_t> request_packet(uint16_t header) {
     return {0, 0, 0, 2, uint8_t(header >> 8), uint8_t(header)};
 }

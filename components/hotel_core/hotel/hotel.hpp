@@ -15,14 +15,18 @@
 #include <span>
 #include <vector>
 
+#include "core/accounts.hpp"
 #include "core/clients.hpp"
 #include "core/config.hpp"
 #include "core/redis.hpp"
+#include "core/sessions.hpp"
 #include "hotel/events.hpp"
 #include "hotel/items/definitions.hpp"
 #include "hotel/messenger/friend_graph.hpp"
 #include "hotel/protocol/connection.hpp"
+#include "hotel/protocol/router.hpp"
 #include "hotel/rooms/rooms.hpp"
+#include "hotel/users/achievements.hpp"
 #include "hotel/users/users.hpp"
 
 namespace hotel {
@@ -37,24 +41,33 @@ constexpr size_t MAX_OUT_PACKET = core::MAX_OUT_PACKET;
 // The whole hotel: everything that lasts between events. Not copyable or movable: users, rooms and connections are pointed at where
 // they are.
 struct Hotel {
-    Hotel();
+    // accounts and sessions: the logins its users are (core/accounts.hpp, core/sessions.hpp), which follow a user's rename; an
+    // account's name is one no user may take.
+    explicit Hotel(core::AccountStore& accounts = core::g_accounts, core::SessionStore& sessions = core::g_sessions);
     Hotel(const Hotel&) = delete;
     Hotel& operator=(const Hotel&) = delete;
 
+    core::AccountStore& accounts;
+    core::SessionStore& sessions;
     // Each store tells the events below of its changes (hotel.cpp).
     UserStore users;
     RoomStore rooms;
     FriendGraph friends;
     items::DefinitionStore item_definitions;  // furniture definitions, from Redis (hotel/items/definitions.hpp)
+    AchievementStore achievements;            // the achievements the hotel progresses (hotel/users/achievement_rules.hpp)
     // The /hotel connections. Their slots never move, so a queued send can hold its Connection (see send).
     core::ClientTable<Connection> clients;
     Events events;  // hotel/events.hpp
+    Router router;  // which handler each packet goes to (hotel/protocol/router.hpp)
 
     uint32_t next_serial = 0;          // the last Connection::serial given
+    // The id the next saved search gets: one sequence for the whole hotel, as Arcturus's users_saved_searches ids (saved where the
+    // platform keeps the hotel, so an id is never reused).
+    int32_t next_saved_search_id = 1;
     bool user_changes_posted = false;  // a flush of user changes is queued (hotel/users/user_events.hpp)
 };
 
-void start(Hotel& h);  // listens for ended sessions
+void start(Hotel& h);  // listens for ended sessions (hotel/login.hpp)
 
 // ---- from the platform's endpoint ----
 bool on_open(Hotel& h, int conn);                                     // the handshake completed; false refuses the connection (table full)
@@ -75,6 +88,9 @@ void broadcast(Hotel& h, const Composer& packet);
 
 // The user's open connection, or nullptr when they have none.
 Connection* connection_of(const User& u);
+
+// send to the user's connection, when they have one.
+void send_to(User& user, const Composer& p);
 
 // Closes the connection. The user goes offline once its socket has closed, unless they have logged in again.
 void disconnect(Connection& c);

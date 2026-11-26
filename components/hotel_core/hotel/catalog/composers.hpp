@@ -123,7 +123,7 @@ public:
     PurchaseOKComposer(const catalog::Offer& offer, int32_t sold) : Composer(packets::out::PURCHASE_OK), offer_(offer), sold_(sold) {}
 
 protected:
-    void body(Writer& w) const override { catalog::write_offer(w, offer_, sold_); }
+    void body(Writer& w) const override { catalog::write_offer(w, offer_, sold_, false); }
 
 private:
     const catalog::Offer& offer_;

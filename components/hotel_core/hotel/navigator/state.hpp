@@ -4,11 +4,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace hotel {
 
 struct SavedSearch {
-    int32_t id;  // per user
+    int32_t id;  // the hotel's: Hotel::next_saved_search_id
     std::string code;  // the navigator view: "official-root", "my", "favorites", ...
     std::string filter;
 };
@@ -35,5 +36,14 @@ struct NavigatorListDisplay {
 };
 constexpr size_t MAX_LIST_DISPLAYS = 64;   // the codes come from the client: a bound on the RAM they take
 constexpr size_t LIST_CODE_MAX_CHARS = 64;
+
+// What the navigator keeps of each user (User::navigator).
+struct UserNavigator {
+    std::vector<int32_t> favorite_rooms;  // room ids, in the order added (Arcturus's users_favorite_rooms)
+    std::vector<SavedSearch> saved_searches;
+    bool got_default_saved_searches = false;  // DEFAULT_SAVED_SEARCHES have been added and sent, on the user's first login
+    NavigatorWindow window;
+    std::vector<NavigatorListDisplay> lists;
+};
 
 }  // namespace hotel
