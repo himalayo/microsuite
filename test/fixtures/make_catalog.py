@@ -6,8 +6,8 @@ end-to-end test (scripts/docker_check.sh e2e) can load Redis without the whole 4
 
 The committed fixture is from clusterfuck's default-database/base_database.sql (github.com/himalayo/clusterfuck).
 
-The tables are the ones scripts/load_achievements.py, load_catalog.py, load_clothing.py, load_furniture.py, load_navigator.py and
-load_room_models.py read, and the statements are copied as they are, in the dump's order, so those scripts read the fixture as they
+The tables are the ones scripts/load_achievements.py, load_catalog.py, load_clothing.py, load_furniture.py, load_group_parts.py,
+load_navigator.py and load_room_models.py read, and the statements are copied as they are, in the dump's order, so those scripts read the fixture as they
 read the dump. test_poc.py's expectations (achievement counts, the navigator's categories, clothing_squid) are base_database.sql's.
 Of items_base, 10,000 rows and most of the dump, only the rows in FURNITURE are copied, with its CREATE TABLE, which names the
 columns for load_furniture.py. Of the catalog, only the offers of that furniture alone (catalog_items), and their pages, the front
@@ -19,7 +19,7 @@ import sys
 
 # Copied in this order; catalog_pages last, as which of its rows are copied depends on catalog_items'.
 TABLES = ("achievements", "catalog_clothing", "items_base", "navigator_flatcats", "room_models", "catalog_items",
-          "catalog_featured_pages", "gift_wrappers")
+          "catalog_featured_pages", "gift_wrappers", "guilds_elements")
 FRONT_PAGE = 1
 # items_base rows by id: everyday furniture, and the values base_database.sql has that Arcturus reads in its own way.
 FURNITURE = {

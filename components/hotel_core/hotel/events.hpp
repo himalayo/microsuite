@@ -6,6 +6,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "core/events.hpp"
 
@@ -45,6 +46,35 @@ struct FriendsChanged {
 // A room was created or removed, or a saved field of it changed (RoomStore::changed). Published at once; the room may be gone.
 struct RoomChanged {
     int32_t room_id;
+};
+
+// A group was created or removed, or something saved of it changed (GroupStore::changed): who is in it, its look, its settings, whose
+// favourite it is. Published at once; the group may be gone.
+struct GroupChanged {
+    int32_t group_id;
+};
+
+// The level of rights the user is getting in the room (hotel/rooms/rights.hpp's send_rights), for anyone but its owners: RIGHTS
+// with the room's rights, otherwise none. A listener may change it: a group's room gives its members the group's.
+struct RightsFiguring {
+    Room& room;
+    User& user;
+    int32_t& level;
+};
+
+// One of the groups a user's profile lists (Arcturus's UserProfileComposer): colours by value.
+struct ProfileGroup {
+    int32_t id = 0;
+    std::string name, badge, colour_one, colour_two;
+    bool favourite = false;
+    int32_t owner_id = 0;
+    bool owned = false;
+};
+
+// The user's profile is being shown: listeners add the groups it lists, in the order shown.
+struct ProfileShowing {
+    const User& user;
+    std::vector<ProfileGroup>& groups;
 };
 
 // ---- room furniture: told by the room code (hotel/rooms/furniture.hpp), heard by the interactions (hotel/items/interactions/) ----
@@ -267,6 +297,6 @@ using Events = core::EventBus<Hotel, UserChanged, UserRemoving, FriendsChanged, 
                               UnitEntered, RoomEntered, EffectChosen, BadgesWorn, AchievementLevelledUp, ClubJoined, FriendshipMade,
                               FurniturePlaced, StickyPlaced, RoomPainted, VisitorLeft, UserKicked, UserMuted, RoomModerationSeen,
                               LookSaved, MottoSaved, RespectGiven, UserIgnored, UserRenamed, UserSaving, UserLoading, RoomSaving,
-                              RoomLoading>;
+                              RoomLoading, GroupChanged, RightsFiguring, ProfileShowing>;
 
 }  // namespace hotel

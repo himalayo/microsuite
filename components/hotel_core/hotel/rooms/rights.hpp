@@ -15,12 +15,23 @@
 namespace hotel {
 
 constexpr int32_t RIGHTS_NONE = 0;
-constexpr int32_t RIGHTS_RIGHTS = 1;     // Arcturus's RoomRightLevels.RIGHTS
-constexpr int32_t RIGHTS_MODERATOR = 5;  // and MODERATOR, which owners get
+constexpr int32_t RIGHTS_RIGHTS = 1;        // Arcturus's RoomRightLevels.RIGHTS
+constexpr int32_t RIGHTS_GROUP_RIGHTS = 2;  // GUILD_RIGHTS: a member of the room's group, which lets its members decorate
+constexpr int32_t RIGHTS_GROUP_ADMIN = 3;   // GUILD_ADMIN: an admin of the room's group
+constexpr int32_t RIGHTS_MODERATOR = 5;     // and MODERATOR, which owners get
 
 // Arcturus's refreshRightsForHabbo: RoomOwner for owners, then their level, and the rights list for owners. Sets the level on the
-// user's unit when they have one, for the next tick's status. The level.
+// user's unit when they have one, for the next tick's status. The level. Others' level is RIGHTS with rights, and RightsFiguring's
+// listeners may change it (a group's room: hotel/groups/).
 int32_t send_rights(Hotel& h, User& u, Room& room);
+
+// Arcturus's Room.ejectUserFurni: the user's furniture in the room back to their inventory, which tells them when online (with none,
+// an empty AddHabboItem). It only tells them so far: their furniture stays where it is.
+void eject_user_furni(Hotel& h, int32_t user_id);
+
+// Arcturus's Room.removeAllRights: each one's furniture back to them, the rights gone, and the level of everyone in the room sent
+// again.
+void remove_all_rights(Hotel& h, Room& room);
 
 // Whether the user is banned from the room, as Arcturus's isBanned: a ban that has run out is lifted, which tells the room.
 bool is_banned(Room& room, const User& u, int64_t now_s);

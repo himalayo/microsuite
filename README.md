@@ -86,8 +86,8 @@ A user exists once they have logged in on `/hotel`. There is no authentication: 
 ## Redis: data from outside the board
 
 Data the board does not own, so far the clothing definitions (`catalog_clothing`), the furniture definitions (`items_base`), the
-catalog (`catalog_pages`, `catalog_items` and the rest), the achievements (`achievements`), the room categories and the room models,
-comes from a Redis on this computer. Scripts load it there
+catalog (`catalog_pages`, `catalog_items` and the rest), the achievements (`achievements`), the room categories, the room models
+and the group badge editor's parts (`guilds_elements`), comes from a Redis on this computer. Scripts load it there
 from a MySQL dump; the board only reads it.
 
     python3 scripts/setup_secrets.py --redis 192.168.1.10     # this computer's address on the board's network; port 6380, new password
@@ -96,6 +96,7 @@ from a MySQL dump; the board only reads it.
     python3 scripts/load_achievements.py path/to/base_database.sql
     python3 scripts/load_furniture.py path/to/base_database.sql
     python3 scripts/load_catalog.py path/to/base_database.sql
+    python3 scripts/load_group_parts.py path/to/base_database.sql
     scripts/build.sh && scripts/flash.sh /dev/ttyUSB0          # the board needs the new secrets.h
 
 Each script replaces its keys in one transaction, so run it again whenever the database changes; the board needs no
@@ -113,6 +114,7 @@ rebuild for that. `scripts/redis.sh` starts an empty Redis, so load again after 
 | `catalog:offer` | hash | `<page>:<offer>` to what buying it needs: the page's rank and layout, then the offer; `-1:<offer>` for those with an `offer_id` |
 | `catalog:featured`, `catalog:gifts` | string, hash | the front page's featured slots; the gift wrappers' and boxes' sprite ids |
 | `catalog:sold` | hash | limited editions sold, by offer id: counted by the hotel as it sells them, and kept when the catalog is loaded again |
+| `group_parts:<type>` | hash | the badge editor's parts by type (`base`, `symbol`, `base_color`, `symbol_color`, `background_color`): id to `first\|second`, every row, as Arcturus loads them; read whole for the editor, and the symbol and background colours kept once there is a group, for the list of one's groups |
 | `achievements` | hash | name to `id\|category\|level:progress_needed:reward_amount:reward_type:points,...`, levels in ascending order; sent whole as `InventoryAchievements` at login, and as `AchievementList`, with the user's progress, when the client asks |
 
 The catalog is too big for the board's RAM (Arcturus holds all of it: about 770 pages and 11,000 offers), so `load_catalog.py`
@@ -122,7 +124,7 @@ round trip, a page one more (two when it has limited editions), a purchase one (
 gives). A list is read up to what fits a packet (`HOTEL_MAX_OUT_PACKET`, 48 KB on the board, 1 MB on Linux): the base database's
 page 698 ("All In One (LAGGY)", 1,216 offers once its includes are merged) is shown cut on the board, and logged. Not sold yet,
 as the hotel has nothing to give for them: club and VIP, room bundles, bots, pets, music discs and group furniture (a
-SERVER_ERROR, logged), and gifts.
+SERVER_ERROR, logged), and gifts. A group is bought through its own packets, not the catalog.
 
 The board talks to Redis from its own thread (`core/redis` in hotel_core), so a slow or missing Redis never stalls the server. Login sends
 `UserClothes` after one Redis round trip, unless the user owns no clothing; when Redis cannot be reached it is left out (logged).
@@ -159,6 +161,7 @@ as an ordinary Linux server on uWebSockets. Both serve the same endpoints and pa
 | `hotel/catalog/` | the catalog, from Redis: reading what `load_catalog.py` writes and the layouts' and offers' serialization (`catalog.*`), the index and pages (`pages.*`), buying (`purchase.*`) |
 | `hotel/messenger/` | the friend graph and the friend list's packets |
 | `hotel/navigator/` | the navigator: its per-user state, searches, creating and deleting rooms |
+| `hotel/groups/` | groups: the data rooms and users see (`group.hpp`), the store (`groups.*`), who is in one (`membership.*`), its saved record (`record.*`), the badge editor's parts from Redis (`parts.*`), the packets (`handlers.*`), and what groups do about rights, profiles, entering rooms and removed users and rooms (`listeners.cpp`) |
 | `hotel/rooms/` | the room store, models, entering and leaving, pathfinding and walking, the 500 ms room tick (`cycle.*`), chat, expressions; `listeners.*` what rooms do about users' logins, clothes, effects and badges |
 | `components/hotel_core/rcon/` | the RCON commands |
 | `main/main.cpp` | ESP32: Wi-Fi, server start-up, the once-a-second housekeeping timer and the room tick's timer |
@@ -186,7 +189,9 @@ and looks the user up again when the answer comes (`hotel::query_for`), so a use
 other through the `Hotel`'s typed event bus (`core/events.hpp`, `hotel/events.hpp`) rather than calling each other: user changes,
 batched per event; logging in and out; entering a room; what a user changes that their room shows; a user about to be removed,
 which each module lets go of in turn; and saving and loading, where each module writes and reads its own part of a user's or a
-room's record. Each module keeps what it needs of a user in a struct of its own on `User` (`navigator`, `catalog`, `room_state`).
+room's record. A lower module that needs an answer from a higher one asks with an event that carries what to fill in: rooms
+publish `RightsFiguring` with the level they worked out, which groups change in a group's room, and the profile publishes
+`ProfileShowing` for the groups to list, so rooms and users never include groups' code. Each module keeps what it needs of a user in a struct of its own on `User` (`navigator`, `catalog`, `room_state`).
 
 ## Build, flash, test
 

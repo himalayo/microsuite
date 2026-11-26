@@ -54,13 +54,6 @@ void give_rights(Hotel& h, Room& room, int32_t user_id) {
         send_room(room, RoomRightsAddedComposer{room.id, user_id, friend_user->username()});
 }
 
-// Arcturus's Room.ejectUserFurni: the user's furniture in the room back to their inventory, which tells them when online (with none,
-// an empty AddHabboItem). There is no furniture in rooms yet.
-void eject_user_furni(Hotel& h, int32_t user_id) {
-    if (User* u = h.users.find_by_id(user_id); u && u->online())
-        send_to(*u, AddHabboItemComposer{AddHabboItemComposer::CATEGORY_FURNI, std::span<const int32_t>{}});
-}
-
 // Arcturus's Room.removeRights(userId): the room is told whether or not they had any.
 void remove_rights(Hotel& h, Room& room, int32_t user_id) {
     send_room(room, RoomUserIdComposer{packets::out::ROOM_RIGHTS_LIST_REMOVE, room.id, user_id});
@@ -101,8 +94,9 @@ int32_t send_rights(Hotel& h, User& u, Room& room) {
     if (is_room_owner(room, u)) {
         send_to(u, Composer{packets::out::ROOM_OWNER});
         level = RIGHTS_MODERATOR;
-    } else if (has_rights(room, u)) {
-        level = RIGHTS_RIGHTS;
+    } else {
+        if (has_rights(room, u)) level = RIGHTS_RIGHTS;
+        h.events.publish(h, RightsFiguring{room, u, level});
     }
     send_to(u, RoomRightsComposer{level});
     if (RoomUnit* unit = room.unit_of(u)) {
@@ -111,6 +105,20 @@ int32_t send_rights(Hotel& h, User& u, Room& room) {
     }
     if (level == RIGHTS_MODERATOR) send_to(u, RoomRightsListComposer{room, h.users});
     return level;
+}
+
+void eject_user_furni(Hotel& h, int32_t user_id) {
+    if (User* u = h.users.find_by_id(user_id); u && u->online())
+        send_to(*u, AddHabboItemComposer{AddHabboItemComposer::CATEGORY_FURNI, std::span<const int32_t>{}});
+}
+
+void remove_all_rights(Hotel& h, Room& room) {
+    for (const int32_t id : room.rights) eject_user_furni(h, id);
+    if (!room.rights.empty()) {
+        room.rights.clear();
+        h.rooms.changed(room);
+    }
+    for (RoomUnit& unit : room.units) send_rights(h, *unit.user, room);
 }
 
 bool is_banned(Room& room, const User& u, int64_t now_s) {
@@ -184,10 +192,7 @@ bool on_take_all_rights(Hotel& h, Connection& c, Reader& r) {
             send_room(room, RoomIdComposer{packets::out::ROOM_USER_REMOVE_RIGHTS, room.id});
             send_to(*target, RoomRightsComposer{RIGHTS_NONE});
         }
-    for (const int32_t id : room.rights) eject_user_furni(h, id);
-    room.rights.clear();
-    h.rooms.changed(room);
-    for (RoomUnit& unit : room.units) send_rights(h, *unit.user, room);
+    remove_all_rights(h, room);
     return true;
 }
 

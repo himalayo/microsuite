@@ -26,8 +26,9 @@ inline std::string uppered(std::string s) {
 inline bool iequals(std::string_view a, std::string_view b) {
     return std::ranges::equal(a, b, [](char x, char y) { return lower(x) == lower(y); });
 }
+// As Java's contains, of lowered strings: every string contains "" (ranges::search finds it as an empty match, at the start).
 inline bool icontains(std::string_view s, std::string_view part) {
-    return !std::ranges::search(s, part, [](char x, char y) { return lower(x) == lower(y); }).empty();
+    return part.empty() || !std::ranges::search(s, part, [](char x, char y) { return lower(x) == lower(y); }).empty();
 }
 inline bool istarts_with(std::string_view s, std::string_view prefix) {
     return s.size() >= prefix.size() && iequals(s.substr(0, prefix.size()), prefix);

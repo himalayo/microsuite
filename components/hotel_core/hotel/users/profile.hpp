@@ -6,7 +6,11 @@ namespace hotel {
 
 struct Hotel;
 struct Connection;
+struct User;
 class Reader;
+
+// The user's profile, to the connection's user: the groups it lists are ProfileShowing's listeners'.
+bool send_profile(Hotel& h, Connection& c, const User& user);
 
 // [int32 user id]: UserProfile, for any user there is; nothing for an unknown id.
 bool on_get_profile(Hotel& h, Connection& c, Reader& r);

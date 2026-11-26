@@ -16,6 +16,7 @@
 #include "hotel/common/permissions.hpp"
 #include "hotel/inventory/inventory.hpp"
 #include "hotel/catalog/state.hpp"
+#include "hotel/groups/group.hpp"
 #include "hotel/navigator/state.hpp"
 #include "hotel/rooms/state.hpp"
 
@@ -190,6 +191,7 @@ struct User {
     int64_t club_message_last_modified_s = 0;  // when UserClub was last sent, for its "minutes since last modified"
     int64_t last_private_message_us = 0;       // FriendPrivateMessage's flood limit, as Arcturus's lastChat
     UserCatalog catalog;       // hotel/catalog/state.hpp
+    UserGroups groups;         // hotel/groups/group.hpp
     // Where the user is (hotel/rooms/entry.hpp), with a unit in room->units; nullptr when in no room. What else rooms keep of the
     // user is room_state.
     Room* room = nullptr;

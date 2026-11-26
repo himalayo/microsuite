@@ -8,6 +8,8 @@
 #include "core/clients.hpp"
 #include "hotel/catalog/club_gifts.hpp"
 #include "hotel/catalog/routes.hpp"
+#include "hotel/groups/handlers.hpp"
+#include "hotel/groups/parts.hpp"
 #include "hotel/inventory/record.hpp"
 #include "hotel/items/interactions/interactions.hpp"
 #include "hotel/login.hpp"
@@ -55,10 +57,12 @@ Hotel::Hotel(core::AccountStore& accounts, core::SessionStore& sessions)
       sessions(sessions),
       users([this] { schedule_user_changes(*this); }, login_naming(*this)),
       rooms([this](int32_t id) { events.publish(*this, RoomChanged{id}); }),
-      friends(users, [this](int32_t a, int32_t b) { events.publish(*this, FriendsChanged{a, b}); }) {
+      friends(users, [this](int32_t a, int32_t b) { events.publish(*this, FriendsChanged{a, b}); }),
+      groups([this](int32_t id) { events.publish(*this, GroupChanged{id}); }) {
     // The hotel's own listeners, in the order they are told: what a listener sends goes out in this order.
     listen_rooms(events);             // rooms follow the users in them (hotel/rooms/listeners.hpp)
     listen_messenger(events);         // friends told of a user's changes; a removed user's friendships gone
+    listen_groups(*this);             // a group's rights and badges in its room; a removed user's or room's groups gone
     listen_login(*this);              // a removed user logged out, after the others let go; the login follows a rename
     items::listen(events);            // what each kind of furniture does (hotel/items/interactions/)
     listen_achievement_rules(*this);  // what counts toward which achievement
@@ -80,6 +84,7 @@ Hotel::Hotel(core::AccountStore& accounts, core::SessionStore& sessions)
     route_rooms(router);
     items::route(router);
     route_catalog(router);
+    route_groups(router);
 }
 
 void start(Hotel& h) { listen_ended_sessions(h); }
@@ -113,6 +118,7 @@ void housekeeping(Hotel& h, int64_t now_us) {
         if (!c.outbox.empty() && !c.flush_posted) flush(c, c.serial);  // its flush could not be posted
     }
     expire_club(h.users, now_us / core::US_PER_S);
+    if (h.groups.size() > 0) load_group_colours(h);  // once there is a group; again when Redis could not be read
     flush_user_changes(h);  // in case posting the flush failed
 }
 

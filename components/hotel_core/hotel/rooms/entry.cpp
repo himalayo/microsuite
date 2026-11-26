@@ -219,8 +219,7 @@ void enter_room(Hotel& h, User& u, Room& room) {
         if (x.user->ignores(u)) send_to(*x.user, IgnoreResultComposer{IgnoreResultComposer::IGNORED, u.username()});
         if (u.ignores(*x.user)) send_to(u, IgnoreResultComposer{IgnoreResultComposer::IGNORED, x.user->username()});
     }
-    send_to(u, RoomUsersGuildBadgesComposer{});
-    h.events.publish(h, RoomEntered{room, u});
+    h.events.publish(h, RoomEntered{room, u});  // the group badges worn in the room (hotel/groups/), the tour
 }
 
 }  // namespace

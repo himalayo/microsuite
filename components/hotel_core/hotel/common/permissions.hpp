@@ -62,6 +62,7 @@ struct Rank {
     Access place_furni = Access::No;                // acc_placefurni: moves wall furniture in any room
     Access ads_background = Access::No;             // acc_ads_background: sets an ad background's image
     Access any_chat_color = Access::No;             // acc_anychatcolor: chooses the staff chat bubbles too
+    Access guild_admin = Access::No;                // acc_guild_admin: runs any group as its owner
 
     // Worked out from prefix, as Arcturus does, so the two can never disagree.
     constexpr bool has_prefix() const { return !prefix.empty(); }
@@ -81,7 +82,8 @@ inline constexpr Rank RANKS[] = {
      .catalog_ids = Access::Yes, .infinite_credits = Access::Yes, .infinite_points = Access::Yes, .helper_use_guide_tool = Access::Yes,
      .helper_give_guide_tours = Access::Yes, .helper_judge_chat_reviews = Access::Yes, .floorplan_editor = Access::Yes,
      .camera = Access::Yes, .unkickable = Access::Yes, .mute_anyone = Access::Yes,
-     .move_rotate = Access::Yes, .place_furni = Access::Yes, .ads_background = Access::Yes, .any_chat_color = Access::Yes},
+     .move_rotate = Access::Yes, .place_furni = Access::Yes, .ads_background = Access::Yes, .any_chat_color = Access::Yes,
+     .guild_admin = Access::Yes},
 };
 
 inline constexpr const Rank& DEFAULT_RANK = RANKS[0];  // what a new user gets

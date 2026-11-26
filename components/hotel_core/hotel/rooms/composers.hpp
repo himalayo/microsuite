@@ -10,6 +10,7 @@
 
 #include "hotel/common/java.hpp"
 #include "hotel/common/text.hpp"
+#include "hotel/groups/group.hpp"
 #include "hotel/protocol/composer.hpp"
 #include "hotel/protocol/packets.hpp"
 #include "hotel/rooms/entry.hpp"
@@ -21,8 +22,8 @@ namespace hotel {
 // A height as Arcturus sends it: Java's toString of a double, so 0 is "0.0".
 inline std::string height_string(double z) { return java::double_string(z); }
 
-// Answer to GetGuestRoom, and part of entering (Arcturus's RoomDataComposer). No room here is public, in a group, promoted or staff
-// picked, so their fields are never written; nobody but the owner has rights.
+// Answer to GetGuestRoom, and part of entering (Arcturus's RoomDataComposer). No room here is public, promoted or staff picked, so
+// their fields are never written; a room's group (hotel/groups/) is.
 class RoomDataComposer : public Composer {
 public:
     RoomDataComposer(const Room& room, const User& viewer, bool room_forward, bool enter_room)
@@ -34,8 +35,10 @@ protected:
         w.i32(room_.trade_mode).i32(room_.score).i32(2).i32(room_.category);  // 2: Arcturus's "top rated room rank"
         w.i32(int32_t(room_.tags.size()));
         for (const std::string& t : room_.tags) w.str(t);
-        w.i32(8 | (room_.allow_pets ? 16 : 0));  // a guest room
-        w.boolean(forward_).boolean(false).boolean(false).boolean(room_.muted);  // staff picked, group member, muted
+        w.i32((room_.group ? 2 : 0) | 8 | (room_.allow_pets ? 16 : 0));  // a guest room
+        if (room_.group) w.i32(room_.group->id).str(room_.group->name).str(room_.group->badge);
+        // staff picked, a member of its group (or one who asked to be, as Arcturus's getGuildMember), muted
+        w.boolean(forward_).boolean(false).boolean(room_.group && room_.group->member(viewer_.id)).boolean(room_.muted);
         w.i32(room_.mute_option).i32(room_.kick_option).i32(room_.ban_option);
         w.boolean(has_rights(room_, viewer_));  // the mute-all button
         w.i32(room_.chat_mode).i32(room_.chat_weight).i32(room_.chat_speed).i32(room_.chat_distance).i32(room_.chat_protection);
@@ -261,7 +264,10 @@ inline void write_room_user(Writer& w, const RoomUnit& u) {
     const User& user = *u.user;
     w.i32(user.id).str(user.username()).str(user.motto()).str(user.look()).i32(u.id).i32(u.x).i32(u.y).str(height_string(u.z));
     w.i32(u.body_rotation).i32(1).str(user.gender());
-    w.i32(-1).i32(-1).str("").str("");  // no group
+    // The group whose badge they wear: Arcturus's RoomUsersComposer sends its id twice to a room, and 1 as the second to the user
+    // alone, which Nitro reads as the group's status and does nothing with: the id both times.
+    const Group* g = user.groups.favourite;
+    w.i32(g ? g->id : -1).i32(g ? g->id : -1).str(g ? g->name : "").str("");
     w.i32(user.achievement_score()).boolean(true);
 }
 // From the tile the unit is stepping from, with "mv" to where it is going (Arcturus's RoomUserStatusComposer).
@@ -336,14 +342,6 @@ protected:
     void body(Writer& w) const override { w.i32(id_).i32(effect_).i32(0); }
 private:
     int32_t id_, effect_;
-};
-
-// Group badges of the users in the room: none, there are no groups.
-class RoomUsersGuildBadgesComposer : public Composer {
-public:
-    RoomUsersGuildBadgesComposer() : Composer(packets::out::ROOM_USERS_GUILD_BADGES) {}
-protected:
-    void body(Writer& w) const override { w.i32(0); }
 };
 
 class RoomPaneComposer : public Composer {

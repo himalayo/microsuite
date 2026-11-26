@@ -144,6 +144,30 @@ constexpr uint16_t REDEEM_ITEM = 3115;     // a coin cashed in
 constexpr uint16_t REDEEM_CLOTHING = 3374;
 constexpr uint16_t RENT_SPACE = 2946;
 constexpr uint16_t RENT_SPACE_CANCEL = 1667;
+// groups (hotel/groups/)
+constexpr uint16_t GROUP_INFORMATION = 2991;
+constexpr uint16_t GROUP_MEMBERS = 312;
+constexpr uint16_t GROUP_JOIN = 998;
+constexpr uint16_t GROUP_MEMBERSHIP_ACCEPT = 3386;
+constexpr uint16_t GROUP_MEMBERSHIP_DECLINE = 1894;
+constexpr uint16_t GROUP_REMOVE_MEMBER = 593;
+constexpr uint16_t GROUP_CONFIRM_REMOVE_MEMBER = 3593;
+constexpr uint16_t GROUP_ADMIN_GIVE = 2894;
+constexpr uint16_t GROUP_ADMIN_TAKE = 722;
+constexpr uint16_t GROUP_FAVORITE = 3549;
+constexpr uint16_t GROUP_UNFAVORITE = 1820;
+constexpr uint16_t GROUP_BUY = 230;
+constexpr uint16_t GROUP_BUY_DATA = 798;
+constexpr uint16_t GROUP_SETTINGS = 1004;
+constexpr uint16_t GROUP_SAVE_INFORMATION = 3137;
+constexpr uint16_t GROUP_SAVE_BADGE = 1991;
+constexpr uint16_t GROUP_SAVE_COLORS = 1764;
+constexpr uint16_t GROUP_SAVE_PREFERENCES = 3435;
+constexpr uint16_t GROUP_DELETE = 1134;
+constexpr uint16_t GROUP_BADGE_PARTS = 813;
+constexpr uint16_t GUILD_MEMBERSHIPS = 367;     // Nitro's CatalogGroups: the groups one is in
+constexpr uint16_t GROUP_FURNI_INFO = 2651;     // a group furniture's menu
+constexpr uint16_t GET_HABBO_GROUP_BADGES = 21;
 }
 
 // server -> client
@@ -288,6 +312,23 @@ constexpr uint16_t ROOM_USER_NAME_CHANGED = 2182;
 constexpr uint16_t FLOOD_COUNTER = 566;
 constexpr uint16_t MUTED_WHISPER = 826;  // Nitro's REMAINING_MUTE
 constexpr uint16_t HOTEL_VIEW = 122;
+// groups (hotel/groups/)
+constexpr uint16_t GROUP_INFORMATION = 1702;
+constexpr uint16_t GROUP_MEMBERS = 1200;
+constexpr uint16_t GROUP_MEMBER_UPDATE = 265;
+constexpr uint16_t GUILD_MEMBERSHIPS = 420;
+constexpr uint16_t GROUP_SETTINGS = 3965;
+constexpr uint16_t GROUP_BUY_DATA = 2159;
+constexpr uint16_t GROUP_FURNI_INFO = 3293;
+constexpr uint16_t FAVORITE_MEMBERSHIP_UPDATE = 3403;
+constexpr uint16_t GROUP_PARTS = 2238;
+constexpr uint16_t GROUP_PURCHASED = 2808;
+constexpr uint16_t GROUP_JOIN_FAILED = 762;
+constexpr uint16_t GROUP_MEMBERS_REFRESH = 2445;
+constexpr uint16_t GROUP_CONFIRM_MEMBER_REMOVE = 1876;
+constexpr uint16_t GROUP_DEACTIVATED = 3129;     // the room's group is gone
+constexpr uint16_t GUILD_EDIT_FAILED = 3988;
+constexpr uint16_t GUILD_MEMBER_MGMT_FAILED = 818;
 }  // namespace out
 
 }  // namespace hotel::packets

@@ -1,6 +1,6 @@
 // Saving the hotel, for a platform that keeps it (Linux; the board does not), in Redis: accounts, users (with their badges, which
 // come with their achievements, their furniture, their Habbo Club periods, their avatar effects, their clothing and saved outfits,
-// the users they ignore and their saved searches), friendships, friend requests and rooms. The hotel keeps
+// the users they ignore and their saved searches), friendships, friend requests, rooms and groups. The hotel keeps
 // running on what is in RAM and never waits for it: the Saver listens to the hotel's events (hotel/events.hpp) and the account
 // store, notes what changed, and once the event is done writes the current state of each of those records, all in one MULTI/EXEC.
 //
@@ -16,10 +16,11 @@
 //   accounts          hash  username -> {"salt", "hash", "iterations"}  (salt and hash in hex); a renamed user's moves with them
 //   users             hash  id -> the user, as JSON (user_to_json)
 //   rooms             hash  id -> the room's saved fields, as JSON
+//   groups            hash  id -> the group, its members and whose favourite it is, as JSON (hotel/groups/record.hpp)
 //   friendships       hash  "a:b" (a < b) -> "a's relation:b's relation"
 //   friend_requests   zset  "from:to", scored by the order they were made in
-//   counters          hash  next_user, next_room, next_saved_search, next_item, next_badge: the ids the next ones get, so a
-//                           removed user's, room's, saved search's, item's or badge's id is never reused
+//   counters          hash  next_user, next_room, next_group, next_saved_search, next_item, next_badge: the ids the next ones
+//                           get, so a removed user's, room's, group's, saved search's, item's or badge's id is never reused
 #pragma once
 
 #include <cstddef>
@@ -37,6 +38,7 @@ namespace hotel {
 struct Hotel;
 struct User;
 struct Room;
+struct Group;
 }  // namespace hotel
 
 namespace hotel::persist {
@@ -71,10 +73,10 @@ public:
 
 private:
     struct Dirty {
-        std::set<int32_t> users, rooms;
+        std::set<int32_t> users, rooms, groups;
         std::set<std::pair<int32_t, int32_t>> pairs;  // (a, b), a < b: their friendship and requests
         std::set<std::string> accounts;               // usernames
-        bool empty() const { return users.empty() && rooms.empty() && pairs.empty() && accounts.empty(); }
+        bool empty() const { return users.empty() && rooms.empty() && groups.empty() && pairs.empty() && accounts.empty(); }
         void merge(Dirty&& other);
     };
 
@@ -104,5 +106,6 @@ std::string user_to_json(Hotel& h, const User& u);
 bool user_from_json(Hotel& h, std::string_view json, User& u);
 std::string room_to_json(Hotel& h, const Room& r);
 bool room_from_json(Hotel& h, std::string_view json, Room& r);
+std::string group_to_json(const Hotel& h, const Group& g);  // hotel/groups/record.hpp's record
 
 }  // namespace hotel::persist

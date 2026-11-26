@@ -5,8 +5,11 @@
 #include <cstdio>
 #include <ctime>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "core/clock.hpp"
+#include "hotel/common/dates.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/messenger/friend_graph.hpp"
 #include "hotel/protocol/codec.hpp"
@@ -20,24 +23,16 @@ namespace {
 
 int64_t now_s() { return core::now_us() / core::US_PER_S; }
 
-// "dd-MM-yyyy", in UTC, as Arcturus formats account_created.
-std::string date_of(int64_t clock_s) {
-    const std::time_t at = std::time_t(clock_s + (int64_t(std::time(nullptr)) - now_s()));
-    std::tm tm{};
-    gmtime_r(&at, &tm);
-    char buf[40];  // room for any int the fields hold, which keeps -Wformat-truncation quiet
-    std::snprintf(buf, sizeof buf, "%02d-%02d-%04d", tm.tm_mday, tm.tm_mon + 1, tm.tm_year + 1900);
-    return buf;
-}
-
 // [int32 id][str username][str look][str motto][str registered][int32 achievement score][int32 friends][bool friend of the viewer]
-// [bool friend request from the viewer][bool online][int32 groups: 0][int32 seconds since last online][bool open profile: true]
+// [bool friend request from the viewer][bool online][int32 groups]([int32 id][str name][str badge][str colour][str colour]
+// [bool favourite][int32 owner][bool owned])*[int32 seconds since last online][bool open profile: true]
 class UserProfileComposer : public Composer {
 public:
-    UserProfileComposer(const User& user, const User& viewer, const FriendGraph& friends)
+    UserProfileComposer(const User& user, const User& viewer, const FriendGraph& friends, std::vector<ProfileGroup> groups)
         : Composer(packets::out::USER_PROFILE),
           user_(user),
-          registered_(date_of(user.created_s)),
+          groups_(std::move(groups)),
+          registered_(dates::day_month_year(user.created_s)),
           friends_(int32_t(friends.friend_count(user.id))),
           is_friend_(friends.are_friends(viewer.id, user.id)),
           requested_(friends.has_request(viewer.id, user.id)),
@@ -47,11 +42,17 @@ protected:
     void body(Writer& w) const override {
         w.i32(user_.id).str(user_.username()).str(user_.look()).str(user_.motto()).str(registered_);
         w.i32(user_.achievement_score()).i32(friends_).boolean(is_friend_).boolean(requested_).boolean(user_.online());
-        w.i32(0).i32(last_online_).boolean(true);
+        w.i32(int32_t(groups_.size()));
+        for (const ProfileGroup& g : groups_) {
+            w.i32(g.id).str(g.name).str(g.badge).str(g.colour_one).str(g.colour_two).boolean(g.favourite).i32(g.owner_id);
+            w.boolean(g.owned);
+        }
+        w.i32(last_online_).boolean(true);
     }
 
 private:
     const User& user_;
+    std::vector<ProfileGroup> groups_;
     std::string registered_;
     int32_t friends_;
     bool is_friend_, requested_;
@@ -94,12 +95,18 @@ private:
 
 }  // namespace
 
+bool send_profile(Hotel& h, Connection& c, const User& user) {
+    std::vector<ProfileGroup> groups;
+    h.events.publish(h, ProfileShowing{user, groups});
+    return send(c, UserProfileComposer{user, *c.user, h.friends, std::move(groups)});
+}
+
 bool on_get_profile(Hotel& h, Connection& c, Reader& r) {
     const int32_t id = r.i32();
     if (!r.ok()) return false;
     const User* user = h.users.find_by_id(id);
     if (!user) return true;
-    return send(c, UserProfileComposer{*user, *c.user, h.friends});
+    return send_profile(h, c, *user);
 }
 
 bool on_get_relationships(Hotel& h, Connection& c, Reader& r) {

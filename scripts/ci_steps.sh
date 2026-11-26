@@ -35,7 +35,7 @@ start_redis() {
         if redis-cli -p "$(secret REDIS_PORT)" ping 2>/dev/null | grep -q PONG; then break; fi
         sleep 0.1
     done
-    for loader in achievements catalog clothing furniture navigator room_models; do
+    for loader in achievements catalog clothing furniture group_parts navigator room_models; do
         python3 "scripts/load_$loader.py" test/fixtures/catalog.sql
     done
     # What load_furniture.py wrote, as hotel/items/definitions.hpp reads it: a hash per row, and by_name the lower of two ids.
