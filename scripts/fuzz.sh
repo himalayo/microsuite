@@ -48,9 +48,14 @@ FLAGS=(-std=gnu++20 -g -O1 -fsanitize=address,undefined,fuzzer-no-link -fno-sani
        -I"$CORE_DIR" -I"$CJSON_DIR")
 export FLAGS_LINE="${FLAGS[*]}" OBJ="$OUT/obj"
 
-compile() {
+# The object a source compiles to: its path from the repo, / as _.
+object_of() {
     local rel="${1#"$2"/}"
-    local obj="$OBJ/$(echo "${rel%.*}" | tr / _).o"
+    echo "$OBJ/$(echo "${rel%.*}" | tr / _).o"
+}
+compile() {
+    local obj
+    obj=$(object_of "$1" "$2")
     # Again when the source or any header is newer than the object.
     local newer_header
     newer_header=$(find "$2/components/hotel_core" "$2/test/host" -name '*.hpp' -newer "$obj" -print -quit 2>/dev/null)
@@ -62,11 +67,17 @@ compile() {
         esac
     fi
 }
-export -f compile
+export -f object_of compile
 mkdir -p "$OBJ"
-{ ls "$CORE_DIR"/core/*.cpp; find "$CORE_DIR"/hotel "$CORE_DIR"/api -name "*.cpp"; echo "$ROOT/test/host/fake_platform.cpp"
-  echo "$CJSON_DIR/cJSON.c"; } | xargs -P "$(build_jobs)" -I{} bash -c 'compile "$1" "$2"' _ {} "$ROOT"
-OBJECTS=$(ls "$OBJ"/*.o)
+SOURCES=$({ ls "$CORE_DIR"/core/*.cpp; find "$CORE_DIR"/hotel "$CORE_DIR"/api -name "*.cpp"; echo "$ROOT/test/host/fake_platform.cpp"
+            echo "$CJSON_DIR/cJSON.c"; } | sort)
+echo "$SOURCES" | xargs -P "$(build_jobs)" -I{} bash -c 'compile "$1" "$2"' _ {} "$ROOT"
+# Linked: the objects of today's sources only. One whose source was moved or removed stays in the cache otherwise, and would
+# be linked with the one that replaced it; it is removed.
+OBJECTS=$(while read -r src; do object_of "$src" "$ROOT"; done <<< "$SOURCES")
+for obj in "$OBJ"/*.o; do
+    grep -qxF "$obj" <<< "$OBJECTS" || rm -f "$obj"
+done
 
 targets=("${1:-}")
 if [ -z "${targets[0]}" ]; then
