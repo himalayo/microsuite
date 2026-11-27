@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -130,6 +131,12 @@ private:
     int32_t sold_;
 };
 
+// No body: CatalogBuyItemAsGift's receiver is nobody (Arcturus's GiftReceiverNotFoundComposer).
+class GiftReceiverNotFoundComposer : public Composer {
+public:
+    GiftReceiverNotFoundComposer() : Composer(packets::out::GIFT_RECEIVER_NOT_FOUND) {}
+};
+
 class AlertPurchaseFailedComposer : public Composer {
 public:
     static constexpr int32_t SERVER_ERROR = 0;
@@ -207,6 +214,112 @@ private:
         for (int32_t x : v) w.i32(x);
     }
     std::vector<int32_t> wrappers_, boxes_;
+};
+
+// One Habbo Club offer (a catalog_club_offers row, Arcturus's ClubOffer).
+struct ClubOffer {
+    int32_t id = 0;
+    std::string_view name;
+    int32_t days = 0, credits = 0, points = 0, points_type = 0;
+    bool vip = false, deal = false;
+};
+
+// The club offers (Arcturus's ClubDataComposer, each a ClubOffer.serialize): each with its months and the days over them, and the
+// day the club would end. (Arcturus ends it with the window that asked, which Nitro's parser stops before.)
+class ClubOffersComposer : public Composer {
+public:
+    // ends: the end date of each offer, as {year, month 1-12, day}.
+    struct Date {
+        int32_t year, month, day;
+    };
+    ClubOffersComposer(std::span<const ClubOffer> offers, std::span<const Date> ends)
+        : Composer(packets::out::CLUB_OFFERS), offers_(offers), ends_(ends) {}
+
+protected:
+    void body(Writer& w) const override {
+        w.i32(int32_t(offers_.size()));
+        for (size_t i = 0; i < offers_.size(); i++) {
+            const ClubOffer& o = offers_[i];
+            // Arcturus takes whole years, months of 31 days and days off the offer's seconds, which leaves none over.
+            const int32_t months = o.days / 31;
+            const int32_t extra = 0;
+            w.i32(o.id).str(o.name).boolean(false).i32(o.credits).i32(o.points).i32(o.points_type).boolean(o.vip);
+            w.i32(months).i32(extra).boolean(false).i32(extra);
+            w.i32(ends_[i].year).i32(ends_[i].month).i32(ends_[i].day);
+        }
+    }
+
+private:
+    std::span<const ClubOffer> offers_;
+    std::span<const Date> ends_;
+};
+
+// The club's payday as the user stands (Arcturus's ClubCenterDataComposer).
+struct Kickback {
+    int32_t streak_days = 0;
+    std::string first_club_day;  // dd-MM-yyyy, "" when never in the club
+    double percentage = 0.1;
+    int32_t credits_spent = 0, streak_reward = 0, spending_reward = 0;
+    int32_t minutes_to_payday = 0;
+};
+
+class KickbackInfoComposer : public Composer {
+public:
+    explicit KickbackInfoComposer(const Kickback& k) : Composer(packets::out::KICKBACK_INFO), k_(k) {}
+
+protected:
+    void body(Writer& w) const override {
+        w.i32(k_.streak_days).str(k_.first_club_day).f64(k_.percentage).i32(0).i32(0);  // credits missed and rewarded: unused
+        w.i32(k_.credits_spent).i32(k_.streak_reward).i32(k_.spending_reward).i32(k_.minutes_to_payday);
+    }
+
+private:
+    const Kickback& k_;
+};
+
+// One offer, as its page shows it (Arcturus's CatalogSearchResultComposer).
+class ProductOfferComposer : public Composer {
+public:
+    ProductOfferComposer(const catalog::Offer& offer, int32_t sold) : Composer(packets::out::PRODUCT_OFFER), offer_(offer), sold_(sold) {}
+
+protected:
+    void body(Writer& w) const override { catalog::write_offer(w, offer_, sold_); }
+
+private:
+    const catalog::Offer& offer_;
+    int32_t sold_;
+};
+
+// Why a voucher was not redeemed, as the text of a number (Arcturus's RedeemVoucherErrorComposer).
+class VoucherRedeemErrorComposer : public Composer {
+public:
+    static constexpr int32_t INVALID_CODE = 0, TECHNICAL_ERROR = 1;
+    explicit VoucherRedeemErrorComposer(int32_t code) : Composer(packets::out::REDEEM_VOUCHER_ERROR), code_(code) {}
+
+protected:
+    void body(Writer& w) const override { w.str(std::to_string(code_)); }
+
+private:
+    int32_t code_;
+};
+
+// The marketplace's rules, fixed in Arcturus's MarketplaceConfigComposer: on, 1% commission, 10 credits to sell, 5 adverts, prices
+// from 1 to 1,000,000, offers kept 48 hours and shown 7 days.
+class MarketplaceConfigComposer : public Composer {
+public:
+    MarketplaceConfigComposer() : Composer(packets::out::MARKETPLACE_CONFIG) {}
+
+protected:
+    void body(Writer& w) const override { w.boolean(true).i32(1).i32(10).i32(5).i32(1).i32(1000000).i32(48).i32(7); }
+};
+
+// The recycler's state: open (1), with no seconds to wait (Arcturus's ReloadRecyclerComposer).
+class RecyclerStatusComposer : public Composer {
+public:
+    RecyclerStatusComposer() : Composer(packets::out::RECYCLER_STATUS) {}
+
+protected:
+    void body(Writer& w) const override { w.i32(1).i32(0); }
 };
 
 }  // namespace hotel

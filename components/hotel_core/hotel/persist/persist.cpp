@@ -17,6 +17,7 @@
 #include "cJSON.h"
 #include "core/config.hpp"
 #include "hotel/events.hpp"
+#include "hotel/bots/record.hpp"
 #include "hotel/forums/record.hpp"
 #include "hotel/groups/record.hpp"
 #include "hotel/moderation/record.hpp"
@@ -286,9 +287,40 @@ struct Saved<Pet> {
     }
 };
 
+template <>
+struct Saved<Bot> {
+    static constexpr const char* KEY = "bots";
+    static constexpr const char* SKIPPED = "unreadable, its id taken, or its owner gone";
+    static const Bot* find(Hotel& h, int32_t id) { return h.bots.find(id); }
+    static void write(Hotel&, const Bot& b, cJSON* o) { bot_to_record(b, o); }
+    static Bot* restore(Hotel& h, int32_t id, const cJSON* o) {
+        return h.users.find_by_id(int32(o, "owner", 0)) ? h.bots.restore(id) : nullptr;
+    }
+    static void read(Hotel& h, const cJSON* o, Bot& b) { bot_from_record(h, o, b); }
+    static void listen(Hotel& h, auto mark) {
+        h.events.listen<BotChanged>([mark](Hotel&, const BotChanged& e) { mark(e.bot_id); });
+    }
+};
+
+template <>
+struct Saved<MarketOffer> {
+    static constexpr const char* KEY = "marketplace";
+    static constexpr const char* SKIPPED = "unreadable, its id taken, or its seller gone";
+    static const MarketOffer* find(Hotel& h, int32_t id) { return h.marketplace.find(id); }
+    static void write(Hotel&, const MarketOffer& o, cJSON* rec) { market_offer_to_record(o, rec); }
+    static MarketOffer* restore(Hotel& h, int32_t id, const cJSON* rec) {
+        const int32_t seller = int32(rec, "seller", NO_SELLER);
+        return seller == NO_SELLER || h.users.find_by_id(seller) ? h.marketplace.restore(id) : nullptr;
+    }
+    static void read(Hotel&, const cJSON* rec, MarketOffer& o) { market_offer_from_record(rec, o); }
+    static void listen(Hotel& h, auto mark) {
+        h.events.listen<MarketOfferChanged>([mark](Hotel&, const MarketOfferChanged& e) { mark(e.offer_id); });
+    }
+};
+
 // Every kind kept by id, in the order they are loaded: what a record links to is loaded before it (a group's room and members, a
 // ticket's moderator, a forum's group, a post's thread).
-using Kept = std::tuple<User, Room, Group, Ticket, ForumThread, ForumPost, ForumViews, Pet>;
+using Kept = std::tuple<User, Room, Group, Ticket, ForumThread, ForumPost, ForumViews, Pet, Bot, MarketOffer>;
 constexpr size_t KEPT = std::tuple_size_v<Kept>;
 
 // T's place in Kept.
@@ -334,6 +366,9 @@ constexpr Counter COUNTERS[] = {
     {"next_forum_post", [](const Hotel& h) { return int64_t(h.forums.next_post_id()); },
      [](Hotel& h, int32_t n) { h.forums.reserve_post_ids(n); }},
     {"next_pet", [](const Hotel& h) { return int64_t(h.pets.store.next_id()); }, [](Hotel& h, int32_t n) { h.pets.store.reserve_ids(n); }},
+    {"next_bot", [](const Hotel& h) { return int64_t(h.bots.next_id()); }, [](Hotel& h, int32_t n) { h.bots.reserve_ids(n); }},
+    {"next_market_offer", [](const Hotel& h) { return int64_t(h.marketplace.next_id()); },
+     [](Hotel& h, int32_t n) { h.marketplace.reserve_ids(n); }},
     {"next_saved_search", [](const Hotel& h) { return int64_t(h.next_saved_search_id); },
      [](Hotel& h, int32_t n) { h.next_saved_search_id = std::max(h.next_saved_search_id, n); }},
     // Items and badges number themselves from the last id given.

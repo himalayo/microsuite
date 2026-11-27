@@ -91,10 +91,6 @@ bool use_on_plant(Hotel& h, Room& room, User& u, RoomItem& item, Pet& pet, RoomU
 
 // ---- used across hotel/pets ----
 int64_t pet_now_s();
-// The tile in front of (x, y), turned rotation (Arcturus's getTileInFront).
-std::pair<int32_t, int32_t> tile_in_front(int32_t x, int32_t y, int32_t rotation);
-// Arcturus's RoomTile.isWalkable with an OPEN state: an open tile on the model, whoever stands on it.
-bool open_tile(const Room& room, int32_t x, int32_t y);
 // The pet in the room, with its unit; both null when it is not there.
 struct PetInRoom {
     Pet* pet = nullptr;

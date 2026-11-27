@@ -66,4 +66,13 @@ bool on_save_chat_bubble(Hotel&, Connection& c, Reader& r) {
     return true;
 }
 
+bool on_set_home_room(Hotel&, Connection& c, Reader& r) {
+    const int32_t id = r.i32();
+    if (!r.ok()) return false;
+    User& u = *c.user;
+    if (id == u.home_room()) return true;
+    u.set_home_room(id);
+    return send(c, UserHomeRoomComposer{id, 0}), true;
+}
+
 }  // namespace hotel

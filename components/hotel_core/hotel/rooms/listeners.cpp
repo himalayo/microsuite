@@ -16,7 +16,8 @@ namespace {
 using inventory::UserEffect;
 using inventory::UserEffectComponent;
 
-constexpr int32_t NO_UNIT = -1;  // RoomUserDataComposer's, for a user in no room
+// RoomUserDataComposer's, for a user in no room: the id of the unit Arcturus makes every user at login, before any room.
+constexpr int32_t NO_UNIT = 0;
 
 // The user's unit in their room, or nullptr when they are in none.
 RoomUnit* unit_of(User& u) { return u.room ? u.room->unit_of(u) : nullptr; }

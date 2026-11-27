@@ -107,6 +107,8 @@ void update_tiles(Room& room, const Tiles& tiles);
 void update_item(Room& room, const RoomItem& item);
 // Arcturus's updateItemState: the state to the room (the whole item when limited), and a floor item's tiles.
 void update_item_state(Room& room, const RoomItem& item);
+// ItemStateComposer alone: the item's state to the room, nothing else (Arcturus's wired boxes lighting up).
+void send_item_state(Room& room, const RoomItem& item);
 // A new wall item into the room, shown to everyone with its owner's name; the room's item is returned.
 RoomItem& put_on_wall(Hotel& h, Room& room, RoomItem item, std::string_view owner_name);
 // A new floor item into the room where it says, shown to everyone with its owner's name (Arcturus's addHabboItem and

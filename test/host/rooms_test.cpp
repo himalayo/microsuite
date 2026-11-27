@@ -305,9 +305,9 @@ void entering_rooms() {
     CHECK(!frank->room && !frank->in_room() && (!third || third->user_count() == 0));
     CHECK(!third || !third->model_data);  // nobody in it: let go of its model
 
-    // Deleting a room puts everyone in it back at the hotel view.
+    // Deleting a room puts everyone in it back at the hotel view, and its furniture back in its owner's inventory.
     send_from(70, in::DELETE_ROOM, i32_body(id));
-    CHECK(headers_sent_to(70) == std::vector<uint16_t>{out::HOTEL_VIEW});
+    CHECK(headers_sent_to(70) == (std::vector<uint16_t>{out::HOTEL_VIEW, out::ADD_HABBO_ITEM}));
     CHECK(!erin->room && !rooms.find(id));
 
     while (!rooms.all().empty()) rooms.remove(rooms.all().front().id);

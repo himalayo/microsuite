@@ -1,5 +1,6 @@
 // hotel_core's platform interface on the ESP32. The game thread is the HTTP server's task: URI handlers, the close callback and
 // work queued with httpd_queue_work all run there.
+#include <chrono>
 #include <cstdarg>
 #include <cstdio>
 #include <deque>
@@ -21,6 +22,10 @@
 namespace platform {
 
 int64_t now_us() { return esp_timer_get_time(); }
+
+int64_t wall_us() {
+    return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
 
 void random_bytes(std::span<uint8_t> out) { esp_fill_random(out.data(), out.size()); }
 

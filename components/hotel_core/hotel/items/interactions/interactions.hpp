@@ -10,6 +10,9 @@
 //   postit.cpp     stickies and the sticky pole
 //   rentable.cpp   rentable spaces
 //   redeem.cpp     cashing in coins and clothing
+//   gift.cpp       gifts: what the client sees of one, and opening it
+//   jukebox.cpp    the jukebox: the room's playlist of song disks, and playing it
+//   vending.cpp    vending machines: walking up to one, and being handed a drink
 //   traits.cpp     song disks, which differ from the ordinary item only in what the room asks of them
 //   (hotel/items/interaction.cpp has those that differ only in a few flags)
 //
@@ -49,12 +52,20 @@ const Interaction& dimmer();
 const Interaction& postit();
 const Interaction& rentable_space();
 const Interaction& song_disk();
+const Interaction& gift();
+const Interaction& jukebox();
+const Interaction& vending_machine();
+const Interaction& vending_machine_no_sides();
+const Interaction& youtube_tv();
 
 // What each module listens for.
 void listen_default(Events& events);
 void listen_dice(Events& events);
 void listen_decor(Events& events);
 void listen_rentable(Events& events);
+void listen_gifts(Events& events);
+void listen_jukebox(Events& events);
+void listen_vending(Events& events);
 
 }  // namespace interactions
 
@@ -109,6 +120,24 @@ bool on_postit_sticky_pole_save(Hotel& h, Connection& c, Reader& r);
 bool on_rent_space(Hotel& h, Connection& c, Reader& r);
 // [int32 id]: the room's owner ends the rent; the renter's furniture on the space goes back to them.
 bool on_rent_space_cancel(Hotel& h, Connection& c, Reader& r);
+
+// gift.cpp. [int32 id]: the room's owner (or one who owns every room) opens a gift in it (Arcturus's OpenRecycleBoxEvent).
+bool on_open_present(Hotel& h, Connection& c, Reader& r);
+
+// jukebox.cpp.
+// The room's playlist, the user's song disks and what plays (Arcturus answers its three requests alike).
+bool on_jukebox_playlist(Hotel& h, Connection& c, Reader& r);
+// [int32 n][int32 song]*: the songs' details, those there are.
+bool on_jukebox_song_info(Hotel& h, Connection& c, Reader& r);
+// [str code]: the song's id, when there is such a song.
+bool on_jukebox_song_id(Hotel& h, Connection& c, Reader& r);
+// [int32 disk][int32 slot]: one with rights adds a disk of theirs to the room's playlist.
+bool on_jukebox_add_disk(Hotel& h, Connection& c, Reader& r);
+// [int32 index]: one with rights takes the disk out of the playlist, back to its owner.
+bool on_jukebox_remove_disk(Hotel& h, Connection& c, Reader& r);
+
+// youtube.cpp. [int32 id]: a video TV's playlists: never any (youtube.cpp), so a ConnectionError.
+bool on_youtube_playlists(Hotel& h, Connection& c, Reader& r);
 
 // redeem.cpp.
 // [int32 id]: its owner cashes in a CF_<credits> coin (Arcturus's RedeemItemEvent; credits only, as no other currency is kept).

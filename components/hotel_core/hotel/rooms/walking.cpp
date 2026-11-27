@@ -1,4 +1,6 @@
 #include "hotel/rooms/walking.hpp"
+#include <algorithm>
+#include <cmath>
 
 #include <utility>
 
@@ -93,6 +95,31 @@ bool step_unit(Hotel& h, Room& room, RoomUnit& unit) {
     // Onto the item, from a tile it does not cover (Arcturus's onWalkOn; Arcturus calls it before the unit's new place is set).
     if (walked_on) h.events.publish(h, UnitWalkedOn{room, unit, *find_item(room, item->id)});
     return true;
+}
+
+std::pair<int32_t, int32_t> tile_in_front(int32_t x, int32_t y, int32_t rotation) {
+    constexpr int32_t DX[] = {0, 1, 1, 1, 0, -1, -1, -1}, DY[] = {-1, -1, 0, 1, 1, 1, 0, -1};
+    const int32_t r = ((rotation % 8) + 8) % 8;
+    return {x + DX[r], y + DY[r]};
+}
+
+bool open_tile(const Room& room, int32_t x, int32_t y) {
+    return room.model_data && is_tile(*room.model_data, x, y) && tile_state(room, x, y) == TileState::Open;
+}
+
+std::optional<std::pair<int32_t, int32_t>> closest_adjacent_tile(const Room& room, const RoomUnit& walker, int32_t x, int32_t y) {
+    constexpr int32_t AROUND[] = {4, 0, 2, 6, 1, 7, 3, 5};  // south, north, east, west, then the diagonals, as Arcturus lists them
+    std::optional<std::pair<int32_t, int32_t>> goal;
+    double best = 0;
+    for (const int32_t rotation : AROUND) {
+        const auto [tx, ty] = tile_in_front(x, y, rotation);
+        if (!open_tile(room, tx, ty)) continue;
+        const bool mine = walker.x == tx && walker.y == ty;
+        if (!mine && std::ranges::any_of(room.units, [&](const RoomUnit& u) { return u.user && u.x == tx && u.y == ty; })) continue;
+        const double d = std::hypot(double(tx - walker.x), double(ty - walker.y));
+        if (!goal || d < best) goal = {tx, ty}, best = d;
+    }
+    return goal;
 }
 
 }  // namespace hotel

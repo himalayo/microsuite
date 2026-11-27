@@ -40,7 +40,7 @@ void send_page(User& u, int32_t page_id, const std::string& mode, int32_t offer_
     Connection* c = connection_of(u);
     if (!c) return;
     const std::string_view featured = res.replies[2].is_bulk() ? std::string_view(res.replies[2].str) : std::string_view{};
-    if (!send(*c, CatalogPageComposer{page_id, mode, page, res.replies[1], std::move(sold), featured, offer_id, int64_t(std::time(nullptr))}))
+    if (!send(*c, CatalogPageComposer{page_id, mode, page, res.replies[1], std::move(sold), featured, offer_id, core::unix_now_s()}))
         LOGW(TAG, "catalog page %ld for user %ld not sent", long(page_id), long(u.id));
 }
 

@@ -46,7 +46,7 @@ void write_floor_data(Writer& w, const RoomItem& item) {
 
 // Arcturus's serializeExtradata: the interaction's data, then a limited item's numbers.
 void write_extradata(Writer& w, const RoomItem& item) {
-    item.interaction().write_data(w, item, item.limited() ? 256 : 0);
+    item.interaction().write_data(w, item.extradata, item.limited() ? 256 : 0);
     if (item.limited()) w.i32(item.limited_number).i32(item.limited_stack);
 }
 
@@ -55,7 +55,7 @@ bool helps_stack(const RoomItem& item) { return item.interaction().stack_role() 
 
 void write_floor_item(Writer& w, const RoomItem& item, bool update) {
     write_floor_data(w, item);
-    w.i32(item.interaction().floor_extra(item, update));
+    w.i32(item.interaction().floor_extra(item.extradata, update));
     write_extradata(w, item);
     w.i32(-1).i32(update ? 0 : item.interaction().floor_usage(item)).i32(item.owner_id);
 }
@@ -238,14 +238,14 @@ void place_floor(Hotel& h, User& u, Room& room, const inventory::Item& from, con
         z = std::max(z, s >= 0 ? s : double(room.model_data->tile_height(tx, ty)));
     }
     item.z = z;
-    const int32_t id = item.id;
+    const int32_t id = item.id, shown_id = from.from_gift ? -from.id : from.id;  // getGiftAdjustedId
     room.items.push_back(std::move(item));
     h.rooms.changed(room);
     h.events.publish(h, FurniturePlaced{room, u, room.items.back()});
     update_tiles(room, tiles);
     send_room(room, floor_added(room.items.back(), u.username()));
     h.events.publish(h, FurnitureShown{room});
-    send_to(u, InventoryItemRemovedComposer{id});
+    send_to(u, InventoryItemRemovedComposer{shown_id});
     u.inventory.items.remove(id);
 }
 
@@ -255,12 +255,12 @@ void place_wall(Hotel& h, User& u, Room& room, const inventory::Item& from, cons
     RoomItem item{.id = from.id, .owner_id = u.id, .definition_id = from.definition_id, .definition = def,
                   .wall_position = std::move(position), .extradata = from.extradata, .limited_number = from.limited_number,
                   .limited_stack = from.limited_stack};
-    const int32_t id = item.id;
+    const int32_t id = item.id, shown_id = from.from_gift ? -from.id : from.id;  // getGiftAdjustedId
     room.items.push_back(std::move(item));
     h.rooms.changed(room);
     send_room(room, WallItemComposer{packets::out::WALL_ITEM_ADD, room.items.back(), std::string(u.username())});
     h.events.publish(h, FurniturePlaced{room, u, room.items.back()});
-    send_to(u, InventoryItemRemovedComposer{id});
+    send_to(u, InventoryItemRemovedComposer{shown_id});
     u.inventory.items.remove(id);
 }
 
@@ -295,6 +295,7 @@ void pick_up(Hotel& h, Room& room, int32_t item_id) {
         LOGW(TAG, "item %ld: user %ld's inventory is full, left in room %ld", long(it->id), long(owner->id), long(room.id));
         return;
     }
+    h.events.publish(h, FurniturePickingUp{room, *it});
     const RoomItem item = std::move(*it);
     room.items.erase(it);
     h.rooms.changed(room);
@@ -320,6 +321,8 @@ void update_item_state(Room& room, const RoomItem& item) {
     else send_room(room, floor_updated(item));
     if (item.on_floor()) update_tiles(room, map_tiles_of(room, item_rect(item)));
 }
+
+void send_item_state(Room& room, const RoomItem& item) { send_room(room, ItemStateComposer{item}); }
 
 // Arcturus's updateItem: the item to the room, and a floor item's tiles.
 void update_item(Room& room, const RoomItem& item) {

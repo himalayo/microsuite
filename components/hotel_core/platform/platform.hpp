@@ -22,6 +22,8 @@ namespace platform {
 // ---- time, randomness, hashing, logging (any thread) ----
 
 int64_t now_us();  // microseconds, monotonic; on the ESP32, since boot
+// Unix time in microseconds, as the wall clock has it: it may step (on the ESP32, when SNTP sets it). Read through core/clock.hpp.
+int64_t wall_us();
 
 void random_bytes(std::span<uint8_t> out);  // cryptographically secure
 

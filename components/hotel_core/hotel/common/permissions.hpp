@@ -45,6 +45,7 @@ struct Rank {
     Access full_rooms = Access::No;        // acc_fullrooms: into full rooms
     Access chat_no_flood = Access::No;     // acc_chat_no_flood: never flood muted
     Access chat_no_limit = Access::No;     // acc_chat_no_limit: talk heard across the whole room
+    Access chat_no_filter = Access::No;    // acc_chat_no_filter: chat is not run through a room's word filter
     Access no_mute = Access::No;           // acc_nomute
     Access see_whispers = Access::No;      // acc_see_whispers: others' whispers, as "To name: ..."
     Access catalog_ids = Access::No;       // acc_catalog_ids: the catalog's page ids after their captions
@@ -61,9 +62,12 @@ struct Rank {
     Access move_rotate = Access::No;                // acc_moverotate: moves and turns furniture in any room
     Access place_furni = Access::No;                // acc_placefurni: moves wall furniture in any room
     Access unlimited_pets = Access::No;             // acc_unlimited_pets: past the limits of pets in a room and an inventory
+    Access unlimited_bots = Access::No;             // acc_unlimited_bots: and of bots
+    Access trade_anywhere = Access::No;             // acc_trade_anywhere: trades in rooms that do not allow it
     Access ads_background = Access::No;             // acc_ads_background: sets an ad background's image
     Access any_chat_color = Access::No;             // acc_anychatcolor: chooses the staff chat bubbles too
     Access guild_admin = Access::No;                // acc_guild_admin: runs any group as its owner
+    Access staff_pick = Access::No;                 // acc_staff_pick: picks rooms for the navigator's Staff Picks
     // The mod tool (hotel/moderation): using it at all, and what its parts show (ModeratorInit's flags).
     Access support_tool = Access::No;     // acc_supporttool: the mod tool, its lookups, sanctions and tickets
     Access modtool_ticket_q = Access::No;  // acc_modtool_ticket_q: the open tickets in ModeratorInit
@@ -95,12 +99,12 @@ inline constexpr Rank RANKS[] = {
     {.id = 6, .level = 6, .name = "Super Mod"},
     {.id = 7, .level = 7, .name = "Administrator", .badge = "ADM", .prefix = "ADM", .prefix_color = "#A1A1A1", .ambassador = Access::Yes,
      .infinite_friends = Access::Yes, .any_room_owner = Access::Yes, .enter_any_room = Access::Yes, .full_rooms = Access::Yes,
-     .chat_no_flood = Access::Yes, .chat_no_limit = Access::Yes, .no_mute = Access::Yes, .see_whispers = Access::Yes,
+     .chat_no_flood = Access::Yes, .chat_no_limit = Access::Yes, .chat_no_filter = Access::Yes, .no_mute = Access::Yes, .see_whispers = Access::Yes,
      .catalog_ids = Access::Yes, .infinite_credits = Access::Yes, .infinite_points = Access::Yes, .helper_use_guide_tool = Access::Yes,
      .helper_give_guide_tours = Access::Yes, .helper_judge_chat_reviews = Access::Yes, .floorplan_editor = Access::Yes,
      .camera = Access::Yes, .unkickable = Access::Yes, .mute_anyone = Access::Yes,
-     .move_rotate = Access::Yes, .place_furni = Access::Yes, .unlimited_pets = Access::Yes, .ads_background = Access::Yes, .any_chat_color = Access::Yes,
-     .guild_admin = Access::Yes, MOD_TOOL},
+     .move_rotate = Access::Yes, .place_furni = Access::Yes, .unlimited_pets = Access::Yes, .unlimited_bots = Access::Yes, .trade_anywhere = Access::Yes, .ads_background = Access::Yes, .any_chat_color = Access::Yes,
+     .guild_admin = Access::Yes, .staff_pick = Access::Yes, MOD_TOOL},
 };
 #undef MOD_TOOL
 

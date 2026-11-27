@@ -207,17 +207,24 @@ void user_changes_reach_friends() {
     CHECK(g.befriend(erin->id, frank->id) && g.set_relation(erin->id, frank->id, hotel::Relation::Heart));
     fake::sent.clear();
 
-    // Two changes in one event: Erin is told once, with both, and her own relation to Frank. Frank is told nothing.
+    // A new motto and clothes: nobody is told (Arcturus's Messenger.connectionChanged); friends see them when they next load the list.
     frank->set_motto("changed motto");
     frank->set_look("hd-180-1.ch-210-66");
+    fake::run_posted();
+    CHECK(fake::sent.empty());
+
+    // Going offline is told, once the event is done: to Erin, once, with Frank as he is now and her own relation to him.
+    hotel::on_closed(g_hotel, 48);
     CHECK(fake::sent.empty());  // not before the event is done
     fake::run_posted();
-    CHECK(headers_sent_to(47) == std::vector<uint16_t>{out::UPDATE_FRIEND} && headers_sent_to(48).empty());
+    CHECK(headers_sent_to(47) == std::vector<uint16_t>{out::UPDATE_FRIEND} && fake::sent.size() == 1);
     if (fake::sent.size() == 1) {
         const FriendUpdate u = read_friend_update(fake::sent[0]);
-        CHECK(u.action == 0 && u.id == frank->id && u.online && u.look == "hd-180-1.ch-210-66" && u.motto == "changed motto");
+        CHECK(u.action == 0 && u.id == frank->id && !u.online && u.look == "hd-180-1.ch-210-66" && u.motto == "changed motto");
         CHECK(u.relation == 1);  // Heart
     }
+    CHECK(login(48, token_for("frank")));
+    fake::run_posted();
 
     // Setting what is already there is no change; nor is a change nobody's friend can see, or one of a user with no friends.
     fake::sent.clear();

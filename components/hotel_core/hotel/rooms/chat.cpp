@@ -8,6 +8,7 @@
 
 #include "core/clock.hpp"
 #include "hotel/common/text.hpp"
+#include "hotel/rooms/settings.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/rooms/composers.hpp"
 #include "hotel/rooms/entry.hpp"
@@ -30,6 +31,14 @@ int64_t now_s() { return core::now_us() / core::US_PER_S; }
 
 
 // Arcturus's RoomChatMessage.checkEmotion: the first kind of face found, in this order.
+int32_t emotion_of(std::string_view m);
+
+}  // namespace
+
+int32_t chat_emotion(std::string_view message) { return emotion_of(message); }
+
+namespace {
+
 int32_t emotion_of(std::string_view m) {
     const auto has = [m](std::initializer_list<std::string_view> faces) {
         return std::ranges::any_of(faces, [m](std::string_view f) { return m.find(f) != std::string_view::npos; });
@@ -69,16 +78,27 @@ void send_chat(User& u, const Composer& p, const Composer* prefix, const Compose
 }
 
 // Arcturus's Room.talk, for a message as its RoomChatMessage left it.
-void talk(Room& room, RoomUnit& unit, std::string message, int32_t emotion, int32_t bubble, ChatType type, User* target) {
+void talk(Hotel& h, Room& room, RoomUnit& unit, std::string message, int32_t emotion, int32_t bubble, ChatType type, User* target) {
     User& u = *unit.user;
     un_idle(room, unit);
     send_room(room, RoomUnitValueComposer{packets::out::ROOM_USER_TYPING, unit.id, 0});
     if (message.empty()) return;
+    filter_room_chat(room, u, message);
     if (muted_in_room(room, u, now_s())) return;  // as Arcturus: after the user stops idling and typing
-    if (floods(room, u)) return flood_mute(u);
     // Trailing whitespace off, as Java's \s+$; nothing left is a single space.
     message.erase(message.find_last_not_of(" \t\n\v\f\r") + 1);
     if (message.empty()) message = " ";
+    // Said aloud, a wired trigger may hear it first (before the flood count, as Arcturus): the room then hears nothing, and the user
+    // alone sees what they said.
+    if (type != ChatType::Whisper) {
+        bool taken = false;
+        h.events.publish(h, UnitSaying{room, unit, message, taken});
+        if (taken) {
+            if (u.online()) send_to(u, RoomChatComposer{packets::out::ROOM_USER_WHISPER, unit.id, message, emotion, bubble});
+            return;
+        }
+    }
+    if (floods(room, u)) return flood_mute(u);
 
     // A ranked user's name shows the rank's prefix while their message does (room.chat.prefix.format).
     std::optional<RoomUserNameChangedComposer> prefix, clear_prefix;
@@ -148,7 +168,7 @@ bool on_chat(Hotel& h, Connection& c, Reader& r, ChatType type) {
         for (const std::string_view color : CHAT_COLORS) remove_all(message, color);
     if (text::chars(message) > CHAT_MAX_LENGTH) return true;  // Arcturus reports a scripter, and drops it
     if (type == ChatType::Whisper && !target) return true;
-    talk(*room, *unit, std::move(message), emotion, bubble, type, target);
+    talk(h, *room, *unit, std::move(message), emotion, bubble, type, target);
     // As Arcturus logs it: the text as the user wrote it, heard or not.
     h.events.publish(h, UserChatted{*room, u, text, target ? target->id : 0});
     return true;

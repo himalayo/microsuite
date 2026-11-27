@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -40,6 +41,7 @@ struct RoomUnit {
     int32_t id = 0;  // the room's own numbering, from 0 (Arcturus's unitCounter)
     User* user = nullptr;
     int32_t pet_id = 0;  // a pet's unit: its pet
+    int32_t bot_id = 0;  // a bot's unit: its bot (hotel/bots/)
     int32_t riding_pet = 0;  // a user's unit on a horse (hotel/pets/): the horse, which walks with it, a unit lower
     bool is_user() const { return user != nullptr; }
     int32_t x = 0, y = 0;
@@ -66,6 +68,8 @@ struct RoomUnit {
     bool status_changed = false;   // send a RoomUserStatus on the next tick (a turn of the head)
     int32_t idle_ticks = 0;        // room ticks since the user last did something; idle past IDLE_TICKS
     int32_t effect = 0;            // the avatar effect worn, 0 for none (give_effect)
+    int32_t hand_item = 0;         // what the user carries (a drink, ...), 0 for nothing (hotel/rooms/hand_items.hpp)
+    int64_t hand_item_since_s = 0;
     int64_t effect_until_s = 0;    // when it comes off, in seconds on core::now_us()'s clock
     // A pet's statuses (its posture, a gesture), written after the others in this order: what hotel/pets sets them to.
     std::vector<std::pair<std::string, std::string>> statuses;
@@ -114,11 +118,65 @@ struct Room {
     // The mood light's presets, as Arcturus's moodlight_data column: "enabled,id,background only,colour,intensity;" each, with
     // enabled and background only as 2 for yes, 1 for no (hotel/items/interactions/moodlight.cpp reads it). Presets 1 to 3.
     std::string moodlight = "2,1,1,#000000,255;2,3,1,#000000,255;2,3,1,#000000,255;";
+    // The jukebox's playlist and what it plays (Arcturus's TraxManager; hotel/items/interactions/jukebox.cpp): the disks taken out
+    // of their owners' inventories into it, saved with the room; what plays is not.
+    struct TraxDisk {
+        int32_t id = 0, owner_id = 0, definition_id = 0;
+        std::string extradata;
+        int32_t limited_number = 0, limited_stack = 0;
+        int32_t song_id = 0, length_s = 0;
+    };
+    struct Trax {
+        int32_t jukebox_id = 0;  // the jukebox they are in, 0 for none yet
+        std::vector<TraxDisk> disks;
+        int32_t playing = -1;  // the disk playing, -1 for none
+        int64_t started_s = 0, cycle_started_s = 0;
+        int32_t starter_id = 0;  // who started it, for MusicPlayer
+    };
+    Trax trax;
+    // What each wired box in the room is set to (hotel/wired/), by item id: saved with the room, forgotten when the box is picked up
+    // (Arcturus's onPickUp). Each kind reads its own: ints, text and items as its dialog sends them, and a delay in half seconds.
+    struct WiredBox {
+        std::vector<int32_t> ints;
+        std::string text;
+        std::vector<int32_t> items;
+        int32_t delay = 0;
+        int64_t cooldown_ms = INT64_MIN / 2;  // when it last went off, on the hotel's clock (not saved); long ago until then
+    };
+    std::map<int32_t, WiredBox> wired;
+    // Effects waiting for their delay, and what they go off for (not saved).
+    struct WiredPending {
+        int64_t due_ms = 0;
+        int32_t effect_id = 0, unit_id = 0;
+    };
+    std::vector<WiredPending> wired_pending;
+    // Users walking up to another to hand them what they carry (hotel/rooms/hand_items.hpp), by unit ids.
+    struct HandOver {
+        int32_t giver = 0, target = 0;
+        int32_t goal_x = 0, goal_y = 0;
+    };
+    std::vector<HandOver> hand_overs;
+    // Users walking up to a vending machine, and machines serving (hotel/items/interactions/vending.cpp), by unit and item ids.
+    struct VendingWalk {
+        int32_t unit = 0, item = 0;
+        int32_t goal_x = 0, goal_y = 0;
+    };
+    std::vector<VendingWalk> vending_walks;
+    struct VendingUse {
+        int32_t unit = 0, item = 0;
+        int32_t ticks = 0;  // room ticks left until it serves (then 1 more until it shows closed); -1 once served
+    };
+    std::vector<VendingUse> vending_uses;
     int32_t wall_thickness = 0;
     int32_t floor_thickness = 0;
     int32_t wall_height = -1;
     bool hide_wall = false;
     bool allow_pets = false;
+    bool allow_pets_eat = false;    // others' pets may eat the room's food (Arcturus's allow_other_pets_eat)
+    bool allow_walkthrough = true;  // users walk through each other
+    bool staff_pick = false;        // listed in the navigator's Staff Picks (Arcturus's is_staff_picked)
+    // The room's own word filter (Arcturus's room_wordfilter): each said is "bobba" in the room's chat, in the order added.
+    std::vector<std::string> word_filter;
     int32_t mute_option = 0, kick_option = 0, ban_option = 0;  // who_can_mute, who_can_kick, who_can_ban
     int32_t chat_mode = 0, chat_weight = 1, chat_speed = 1, chat_distance = 50, chat_protection = 2;
     std::vector<int32_t> rights;  // user ids with rights in the room (Arcturus's room_rights), in the order given

@@ -2,7 +2,8 @@
 // everyone, a whisper by its target and staff with acc_see_whispers. A ranked user's chat goes out between two RoomUserNameChanged,
 // the first with the rank's prefix. More than 5 messages lately (the room's chat protection, 2 by default) mutes for 30 seconds,
 // longer each time; one message is forgotten a second. Typing shows to everyone.
-// Not yet: chat commands, the word filter, ignoring users, muted rooms, tents, wired.
+// Something said aloud is heard first by the room's wired (UnitSaying), which may take it.
+// Not yet: chat commands, the word filter, ignoring users, muted rooms, tents.
 #pragma once
 
 #include <cstddef>
@@ -16,6 +17,9 @@ namespace hotel {
 
 constexpr size_t CHAT_MAX_LENGTH = 100;  // hotel.chat.max.length
 constexpr int32_t FLOOD_MUTE_S = 30;     // hotel.flood.mute.time
+
+// Arcturus's RoomChatMessage.checkEmotion: the face the message shows (0 for none).
+int32_t chat_emotion(std::string_view message);
 
 // [str message][int32 bubble], the bubble optional (Arcturus falls back to the normal one).
 bool on_talk(Hotel& h, Connection& c, Reader& r);

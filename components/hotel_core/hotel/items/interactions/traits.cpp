@@ -15,8 +15,7 @@ namespace {
 class SongDisk : public Flagged {
 public:
     SongDisk() : Flagged({.steps_on_click = false}) {}
-    int32_t floor_extra(const RoomItem& item, bool) const override {
-        const std::string_view data = item.extradata;
+    int32_t floor_extra(std::string_view data, bool) const override {
         const size_t nl = data.rfind('\n');
         const std::string_view last = nl == std::string_view::npos ? data : data.substr(nl + 1);
         int32_t id = 0;

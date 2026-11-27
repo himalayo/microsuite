@@ -34,16 +34,18 @@ public:
     Interaction& operator=(const Interaction&) = delete;
 
     // serializeExtradata: the int that tells the client how the data is laid out, plus limited (256 for a limited item, else 0),
-    // then the data. The limited numbers after it are the caller's. By default: a string, the extradata.
-    virtual void write_data(Writer& w, const RoomItem& item, int32_t limited) const;
+    // then the data. The limited numbers after it are the caller's. By default: a string, the extradata. From the extradata alone,
+    // so that an item is shown alike in a room and in an inventory.
+    virtual void write_data(Writer& w, std::string_view extradata, int32_t limited) const;
     // The data the wall item lists write (serializeWallData): the extradata by default.
     virtual std::string_view wall_data(const RoomItem& item) const;
     // isUsable: by default, more than one state.
     virtual bool usable(const RoomItem& item) const;
     // What the floor item lists write for it (2 for teleports, switches and the like); usable by default.
     virtual int32_t floor_usage(const RoomItem& item) const { return usable(item) ? 1 : 0; }
-    // The int the floor item data has before the data: a song disk's song; else 1, or 0 in an update.
-    virtual int32_t floor_extra(const RoomItem&, bool update) const { return update ? 0 : 1; }
+    // The int the floor item data has before the data: a song disk's song, a gift's wrapping; else 1, or 0 in an update. The
+    // inventory writes it too (the update's, never).
+    virtual int32_t floor_extra(std::string_view /*extradata*/, bool update) const { return update ? 0 : 1; }
     // Whether the floor data gives "1.0" as its height, whatever it is (trophies, crackables).
     virtual bool fixed_height_text() const { return false; }
     // Item.getCurrentHeight: the definition's height by default.

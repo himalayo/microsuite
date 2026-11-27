@@ -8,8 +8,12 @@
 
 namespace hotel::inventory {
 
+namespace {
+int32_t unsigned_id(int32_t id) { return id < 0 && id != INT32_MIN ? -id : id; }
+}  // namespace
+
 const Item* ItemsComponent::find(int32_t id) const {
-    const auto it = std::ranges::find(items_, id, &Item::id);
+    const auto it = std::ranges::find(items_, unsigned_id(id), &Item::id);
     return it == items_.end() ? nullptr : &*it;
 }
 
@@ -22,11 +26,16 @@ const Item* ItemsComponent::add(int32_t definition_id, std::string extradata, in
 }
 
 bool ItemsComponent::remove(int32_t id) {
-    const auto it = std::ranges::find(items_, id, &Item::id);
+    const auto it = std::ranges::find(items_, unsigned_id(id), &Item::id);
     if (it == items_.end()) return false;
     items_.erase(it);
     owner_.mark_saved();
     return true;
+}
+
+void ItemsComponent::mark_from_gift(int32_t id) {
+    const auto it = std::ranges::find(items_, unsigned_id(id), &Item::id);
+    if (it != items_.end()) it->from_gift = true;
 }
 
 bool ItemsComponent::restore(Item item) {

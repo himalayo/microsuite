@@ -17,7 +17,7 @@ namespace hotel {
 enum class TicketState : int32_t { Closed = 0, Open = 1, Picked = 2 };
 
 // Arcturus's ModToolTicketType: what was reported. Only these are made here.
-enum class TicketType : int32_t { Normal = 1, Automatic = 3, Im = 6, Room = 7, Discussion = 11, Photo = 14 };
+enum class TicketType : int32_t { Normal = 1, Automatic = 3, GuideSystem = 5, Im = 6, Room = 7, Guardian = 9, Discussion = 11, Photo = 14 };
 
 // A line of chat a report carried: from the messenger, as the reporter's client quoted it.
 struct TicketLine {

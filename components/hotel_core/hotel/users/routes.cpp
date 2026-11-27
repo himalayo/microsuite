@@ -6,8 +6,10 @@
 #include "hotel/protocol/packets.hpp"
 #include "hotel/protocol/router.hpp"
 #include "hotel/users/achievements.hpp"
+#include "hotel/users/activity.hpp"
 #include "hotel/users/appearance.hpp"
 #include "hotel/users/badges.hpp"
+#include "hotel/users/camera.hpp"
 #include "hotel/users/club.hpp"
 #include "hotel/users/composers.hpp"
 #include "hotel/users/effects.hpp"
@@ -15,6 +17,7 @@
 #include "hotel/users/naming.hpp"
 #include "hotel/users/profile.hpp"
 #include "hotel/users/settings.hpp"
+#include "hotel/users/talents.hpp"
 #include "hotel/users/tour.hpp"
 #include "hotel/users/wardrobe.hpp"
 
@@ -40,6 +43,15 @@ bool on_request_achievements(Hotel& h, Connection& c, Reader&) {
     return true;
 }
 
+// [int32 item][int32 view all]: Arcturus's RequestResolutionEvent, which answers the first view with NewYearResolutionComposer (66), a
+// fixed sample of two achievements to resolve. Nitro's parser never makes its list, so it throws on any entry and the packet does
+// nothing; an empty list it would read, and show a resolution Arcturus's never does. So nothing is sent, which Nitro sees the same.
+bool on_resolution(Hotel&, Connection&, Reader& r) {
+    r.i32();
+    r.i32();
+    return r.ok();
+}
+
 bool on_request_inventory_items(Hotel& h, Connection& c, Reader&) {
     send_inventory_items(h, *c.user);  // after a Redis round trip
     return true;
@@ -55,10 +67,20 @@ bool on_save_one_setting(Hotel&, Connection& c, Reader& r) {
 
 void route_users(Router& router) {
     router.add(in::USER_DATA_REQUEST, on_user_data);
+    router.add(in::REQUEST_CAMERA_CONFIGURATION, on_camera_configuration);
+    router.add(in::RENDER_ROOM, on_camera_render);
+    router.add(in::RENDER_ROOM_THUMBNAIL, on_camera_render);
+    router.add(in::GET_TALENT_TRACK, on_talent_track);
+    router.add(in::USER_ACTIVITY, on_user_activity);
+    router.add(in::GET_USER_TAGS, on_get_user_tags);
+    router.add(in::SET_HOME_ROOM, on_set_home_room);
+    router.add(in::GET_TALENT_TRACK_LEVEL, on_talent_track_level);
     router.add(in::REQUEST_CREDITS, on_user_credits);
     router.add(in::REQUEST_USER_CLUB, on_user_club);
     router.add(in::REQUEST_ACHIEVEMENTS, on_request_achievements);
+    router.add(in::ACHIEVEMENT_RESOLUTION, on_resolution);
     router.add(in::REQUEST_INVENTORY_ITEMS, on_request_inventory_items);
+    router.add(in::INVENTORY_OUTSIDE_ROOM, on_request_inventory_items);  // Arcturus answers both alike
     router.add(in::REQUEST_USER_WARDROBE, on_request_wardrobe);
     router.add(in::SAVE_WARDROBE, on_save_wardrobe);
     router.add(in::REQUEST_BADGES, on_request_badges);

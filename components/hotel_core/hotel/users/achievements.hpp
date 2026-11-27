@@ -6,6 +6,7 @@
 
 #include <charconv>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <optional>
@@ -97,6 +98,9 @@ inline bool read_achievements(const core::resp::Reply& reply, std::vector<Achiev
     return true;
 }
 
+// How much a progress adds, worked out once the achievement is there (from the user's progress in it, say): nothing when nullopt.
+using AchievementAmount = std::function<std::optional<int32_t>(const Achievement&, const User&)>;
+
 // The achievements the hotel progresses, kept in memory as Arcturus keeps all of them, so progress is made at once, in Arcturus's order
 // among the packets around it. Only those asked for are kept (keep, or progressed once): the rest are many, and only the lists
 // (InventoryAchievements, AchievementList) need them, from Redis. What is kept is refreshed from every login's InventoryAchievements
@@ -118,6 +122,18 @@ public:
     bool fetch(std::string name, std::function<void(bool ok)> done);
 
     size_t kept() const { return entries_.size(); }
+
+    // Each user's progress waiting for an achievement to be looked up, in the order it was made, so that it is made in that order
+    // (progress_achievement_named): what comes after one being looked up waits behind it, known or not.
+    struct Waiting {
+        std::string name;
+        AchievementAmount amount;
+    };
+    struct WaitingFor {
+        std::deque<Waiting> queue;
+        bool busy = false;  // being worked through, or a lookup for its first is under way
+    };
+    std::map<int32_t, WaitingFor> waiting;
 
 private:
     struct Entry {
@@ -173,8 +189,6 @@ enum class Progressed {
 // (Arcturus also shows a worn badge's new level in the room: badges are not worn here yet.)
 Progressed progress_achievement(Hotel& h, User& user, const Achievement& a, int32_t amount);
 
-// How much a progress adds, worked out once the achievement is there (from the user's progress in it, say): nothing when nullopt.
-using AchievementAmount = std::function<std::optional<int32_t>(const Achievement&, const User&)>;
 // amount, even 0 (which still tells the client the progress).
 AchievementAmount by(int32_t amount);
 // Up to total: the difference, when the user's progress is below it.
@@ -187,6 +201,15 @@ void progress_achievement_named(Hotel& h, User& user, std::string_view name, Ach
 inline void progress_achievement_named(Hotel& h, User& user, std::string_view name, int32_t amount) {
     progress_achievement_named(h, user, name, by(amount));
 }
+
+// While something the user did earlier still has achievements to progress once Redis answers (their login's), later progress waits
+// (hold); release makes first's progress, then what waited, in order.
+void hold_achievements(Hotel& h, const User& user);
+void release_achievements(Hotel& h, User& user, const std::function<void()>& first);
+
+// Arcturus's progressAchievement(int userId, ...): at once for a user online, otherwise kept for when their client next names them
+// (User::achievement_queue).
+void progress_achievement_later(Hotel& h, User& user, std::string_view name, int32_t amount);
 
 // Sends InventoryAchievements to the user's connection once Redis has answered, and refreshes the hotel's AchievementStore from the
 // same reply; then done, when given. When Redis cannot be reached, or its queue is full, it is sent empty (logged), and done runs all

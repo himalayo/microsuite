@@ -14,6 +14,11 @@
 #include "hotel/users/achievements.hpp"
 #include "hotel/users/clothing.hpp"
 #include "hotel/users/club.hpp"
+#include "hotel/common/text.hpp"
+#include "hotel/rooms/composers.hpp"
+#include "hotel/rooms/entry.hpp"
+#include "hotel/users/appearance.hpp"
+#include "hotel/users/composers.hpp"
 #include "hotel/users/users.hpp"
 
 namespace rcon {
@@ -166,6 +171,47 @@ void progress_achievement(hotel::Hotel& h, const cJSON* data) {
     if (!queued) done(reply_json(SYSTEM_ERROR, "Redis queue full"));
 }
 
+// {"user_id" or "username", "credits", "motto", "look", "currencies": [[type, amount or null], ...]}, each optional: sets them, as
+// an edit of the user's row in Arcturus's database does (a null amount: none of that currency). Arcturus has no such command: its
+// tools write the database, which this hotel does not have. An online user's client is told of new credits and points, and their
+// room of a new motto or look; the reply's message is "offline" for a user who is not online, as Arcturus's GiveCredits says.
+void set_user(hotel::Hotel& h, const cJSON* data) {
+    hotel::User* usr = find_user(h.users, data);
+    if (!usr) return reply(USER_NOT_FOUND, "user not found");
+    const cJSON* credits = cJSON_GetObjectItemCaseSensitive(data, "credits");
+    const cJSON* motto = cJSON_GetObjectItemCaseSensitive(data, "motto");
+    const cJSON* look = cJSON_GetObjectItemCaseSensitive(data, "look");
+    const cJSON* currencies = cJSON_GetObjectItemCaseSensitive(data, "currencies");
+    const auto is_int = [](const cJSON* n) { return cJSON_IsNumber(n) && n->valuedouble >= INT32_MIN && n->valuedouble <= INT32_MAX; };
+    if ((credits && !is_int(credits)) || (motto && !cJSON_IsString(motto)) || (look && !cJSON_IsString(look)) ||
+        (currencies && !cJSON_IsArray(currencies)))
+        return reply(ERROR, "credits must be a number, motto and look strings, currencies a list");
+    const cJSON* pair = nullptr;
+    cJSON_ArrayForEach(pair, currencies) {
+        const cJSON* type = cJSON_GetArrayItem(pair, 0);
+        const cJSON* amount = cJSON_GetArrayItem(pair, 1);
+        if (cJSON_GetArraySize(pair) != 2 || !is_int(type) || !(is_int(amount) || cJSON_IsNull(amount)))
+            return reply(ERROR, "each currency must be [type, amount or null]");
+    }
+    if (motto && hotel::text::chars(motto->valuestring) > hotel::MAX_MOTTO) return reply(ERROR, "motto too long");
+    if (credits) {
+        usr->set_credits(credits->valueint);
+        if (usr->online()) hotel::send_to(*usr, hotel::UserCreditsComposer{*usr});
+    }
+    cJSON_ArrayForEach(pair, currencies) {
+        const int32_t type = cJSON_GetArrayItem(pair, 0)->valueint;
+        const cJSON* amount = cJSON_GetArrayItem(pair, 1);
+        const int32_t before = usr->currency(type), now = cJSON_IsNull(amount) ? 0 : amount->valueint;
+        usr->set_currency(type, now);
+        if (usr->online()) hotel::send_to(*usr, hotel::UserPointsComposer{now, int32_t(int64_t(now) - before), type});
+    }
+    if (motto) usr->set_motto(motto->valuestring);
+    if (look) usr->set_look(look->valuestring);
+    if ((motto || look) && usr->online())
+        if (const hotel::RoomUnit* unit = usr->room ? usr->room->unit_of(*usr) : nullptr) hotel::send_room(*usr->room, hotel::RoomUserDataComposer{unit->id, *usr});
+    reply(OK, usr->online() ? "" : "offline");
+}
+
 struct Command {
     const char* key;
     void (*run)(hotel::Hotel& h, const cJSON* data);
@@ -176,6 +222,7 @@ constexpr Command COMMANDS[] = {
     {"giveitem", give_item},
     {"modifysubscription", modify_subscription},
     {"progressachievement", progress_achievement},
+    {"setuser", set_user},
 };
 
 }  // namespace

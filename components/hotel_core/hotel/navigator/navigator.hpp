@@ -113,6 +113,9 @@ bool on_can_create_room(Hotel& h, Connection& c, Reader& r);
 bool on_create_room(Hotel& h, Connection& c, Reader& r);
 // [int32 room id]: deletes the user's own room, unless it is their home room.
 bool on_delete_room(Hotel& h, Connection& c, Reader& r);
+// [int32 room]: staff (acc_staff_pick) pick a loaded room for the Staff Picks, or take it off; its owner, online, progresses Spr
+// when it is picked. The room's data comes back.
+bool on_toggle_staff_pick(Hotel& h, Connection& c, Reader& r);
 
 // At a user's first login, the navigator's default saved searches (DEFAULT_SAVED_SEARCHES), sent last of the login packets.
 void listen_navigator(Events& events);

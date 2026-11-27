@@ -2,13 +2,18 @@
 
 #include <algorithm>
 #include <string>
+#include <vector>
 
 #include "core/clock.hpp"
 #include "core/redis.hpp"
 #include "hotel/common/text.hpp"
+#include "hotel/inventory/composers.hpp"
 #include "hotel/navigator/composers.hpp"
+#include "hotel/rooms/composers.hpp"
 #include "hotel/rooms/entry.hpp"
+#include "hotel/rooms/furniture.hpp"
 #include "hotel/rooms/rooms.hpp"
+#include "hotel/users/achievements.hpp"
 #include "hotel/users/users.hpp"
 #include "platform/platform.hpp"
 
@@ -199,6 +204,8 @@ NavigatorResultList make_list(const User& u, std::string_view code, bool default
 // acc_anyroomowner, which no rank here has.
 bool listed(const Room& r) { return r.state != RoomState::Invisible; }
 
+constexpr std::string_view STAFF_PICKS = "Staff Picks";  // navigator_publiccats 1, hotel.navigator.staffpicks.categoryid
+
 void sort_rooms(std::vector<const Room*>& rooms, size_t max = SIZE_MAX) {
     std::ranges::sort(rooms, navigator_order);
     if (rooms.size() > max) rooms.resize(max);
@@ -384,6 +391,13 @@ bool on_navigator_search(Hotel& h, Connection& c, Reader& r) {
             lists = myworld_lists(h.rooms, u);
         } else if (view == "official_view") {
             lists.push_back(make_list(u, "official-root", true));  // public rooms: none
+            // The public categories with rooms: only the Staff Picks have any (navigator_publiccats' 1, a list).
+            NavigatorResultList picks = make_list(u, "", STAFF_PICKS, Action::None, STAFF_PICKS, false, STAFF_PICKS);
+            const bool all = u.rank().enter_any_room == Access::Yes || u.rank().any_room_owner == Access::Yes;
+            for (const Room& room : h.rooms.all())
+                if (room.staff_pick && (all || listed(room))) picks.rooms.push_back(&room);
+            sort_rooms(picks.rooms);
+            if (!picks.rooms.empty()) lists.push_back(std::move(picks));
         } else if (view == "roomads_view") {
             lists.push_back(make_list(u, "categories", "", Action::None, "categories", false, "official-root"));  // events: none
         } else {  // favorites
@@ -454,8 +468,29 @@ bool on_delete_room(Hotel& h, Connection& c, Reader& r) {
     }
     if (u.home_room() == id) return true;  // as Arcturus: a home room stays
     eject_all(h, *room);
+    // Arcturus's ejectUserFurni: the owner's furniture back to them, all told new at once (even none), then each picked up.
+    // Others' furniture goes with the room.
+    std::vector<int32_t> owned;
+    for (const RoomItem& item : room->items)
+        if (item.owner_id == room->owner_id) owned.push_back(item.id);
+    if (User* owner = h.users.find_by_id(room->owner_id); owner && owner->online())
+        send_to(*owner, AddHabboItemComposer{AddHabboItemComposer::CATEGORY_FURNI, owned});
+    for (const int32_t item_id : owned) pick_up(h, *room, item_id);
     h.rooms.remove(id);
     return true;
+}
+
+bool on_toggle_staff_pick(Hotel& h, Connection& c, Reader& r) {
+    const int32_t id = r.i32();
+    if (!r.ok()) return false;
+    const User& u = *c.user;
+    Room* room = u.rank().staff_pick == Access::Yes ? h.rooms.find_active(id) : nullptr;
+    if (!room) return true;
+    room->staff_pick = !room->staff_pick;
+    h.rooms.changed(*room);
+    if (User* owner = h.users.find_by_id(room->owner_id); room->staff_pick && owner && owner->online())
+        progress_achievement_named(h, *owner, "Spr", 1);
+    return send(c, RoomDataComposer{*room, u, true, false}), true;
 }
 
 void listen_navigator(Events& events) {

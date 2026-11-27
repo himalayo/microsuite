@@ -22,7 +22,11 @@
 #include "core/sessions.hpp"
 #include "hotel/events.hpp"
 #include "hotel/forums/forum.hpp"
+#include "hotel/bots/bot.hpp"
+#include "hotel/marketplace/market.hpp"
 #include "hotel/pets/pet.hpp"
+#include "hotel/trading/trading.hpp"
+#include "hotel/guides/guides.hpp"
 #include "hotel/groups/groups.hpp"
 #include "hotel/moderation/moderation.hpp"
 #include "hotel/items/definitions.hpp"
@@ -31,6 +35,7 @@
 #include "hotel/protocol/router.hpp"
 #include "hotel/rooms/rooms.hpp"
 #include "hotel/users/achievements.hpp"
+#include "hotel/users/talents.hpp"
 #include "hotel/users/users.hpp"
 
 namespace hotel {
@@ -61,8 +66,13 @@ struct Hotel {
     ForumStore forums;      // group forums' threads and posts (hotel/forums/forum.hpp)
     Moderation moderation;  // tickets and room chat logs (hotel/moderation/moderation.hpp)
     Pets pets;              // every pet, and the types of those in rooms (hotel/pets/pet.hpp)
+    BotStore bots;          // every bot (hotel/bots/bot.hpp)
+    Trades trades;          // the trades open (hotel/trading/trading.hpp)
+    Guides guides;          // the guide tool: who is on duty, and the requests for help (hotel/guides/guides.hpp)
+    MarketStore marketplace;  // the marketplace's offers (hotel/marketplace/market.hpp)
     items::DefinitionStore item_definitions;  // furniture definitions, from Redis (hotel/items/definitions.hpp)
     AchievementStore achievements;            // the achievements the hotel progresses (hotel/users/achievement_rules.hpp)
+    TalentStore talents;                      // the talent tracks, once read (hotel/users/talents.hpp)
     // The /hotel connections. Their slots never move, so a queued send can hold its Connection (see send).
     core::ClientTable<Connection> clients;
     Events events;  // hotel/events.hpp

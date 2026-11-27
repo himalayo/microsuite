@@ -23,4 +23,7 @@ bool on_save_ui_flags(Hotel& h, Connection& c, Reader& r);
 // [int32 bubble]: an unknown one is the normal bubble; the staff ones (23, 33, 34) need acc_anychatcolor, else nothing changes.
 bool on_save_chat_bubble(Hotel& h, Connection& c, Reader& r);
 
+// [int32 room]: the user's home room, any id they give (as Arcturus's SetHomeRoomEvent); NavigatorHomeRoom when it changes.
+bool on_set_home_room(Hotel& h, Connection& c, Reader& r);
+
 }  // namespace hotel

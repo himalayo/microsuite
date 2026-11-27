@@ -9,6 +9,10 @@
 namespace fake {
 
 extern int64_t now_us;
+// The wall clock less now_us: platform::wall_us() is now_us + wall_offset_us, so it moves only as the test moves it. A fixed day by
+// default (2026-01-01); stepping it is the wall clock being set.
+constexpr int64_t DEFAULT_WALL_OFFSET_US = 1'767'225'600'000'000;
+extern int64_t wall_offset_us;
 
 struct Sent {
     int conn;

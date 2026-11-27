@@ -28,8 +28,8 @@ constexpr int32_t MAP_DATA = 1, STRING_ARRAY = 2, INT_ARRAY = 5;
 class BackgroundToner : public Flagged {
 public:
     BackgroundToner() : Flagged({.usable = Usable::Always, .steps_on_click = false}) {}
-    void write_data(Writer& w, const RoomItem& item, int32_t limited) const override {
-        const auto bits = split(item.extradata, ':');
+    void write_data(Writer& w, std::string_view extradata, int32_t limited) const override {
+        const auto bits = split(extradata, ':');
         int32_t colours[4] = {0, 126, 126, 126};
         if (bits.size() == 4)
             for (size_t i = 0; i < 4; i++) parse_int(bits[i], colours[i]);
@@ -42,8 +42,8 @@ public:
 class Mannequin : public Flagged {
 public:
     Mannequin() : Flagged({.steps_on_click = false}) {}
-    void write_data(Writer& w, const RoomItem& item, int32_t limited) const override {
-        const auto bits = split(item.extradata, ':');
+    void write_data(Writer& w, std::string_view extradata, int32_t limited) const override {
+        const auto bits = split(extradata, ':');
         w.i32(MAP_DATA + limited).i32(3);
         if (bits.size() >= 2)
             w.str("GENDER").str(text::lowered(bits[0])).str("FIGURE").str(bits[1]).str("OUTFIT_NAME").str(bits.size() >= 3 ? bits[2] : "");
@@ -56,14 +56,14 @@ public:
 class FootballGate : public Flagged {
 public:
     FootballGate() : Flagged({.steps_on_click = false}) {}
-    void write_data(Writer& w, const RoomItem& item, int32_t limited) const override {
-        const auto bits = split(item.extradata, ';');
+    void write_data(Writer& w, std::string_view extradata, int32_t limited) const override {
+        const auto bits = split(extradata, ';');
         w.i32(limited).str((bits.size() > 0 ? bits[0] : "") + "," + (bits.size() > 1 ? bits[1] : ""));
     }
 };
 
 // InteractionRoomAds: its defaults, then key=value pairs from the extradata, split by ';'.
-std::vector<std::pair<std::string, std::string>> ad_values(const std::string& extradata) {
+std::vector<std::pair<std::string, std::string>> ad_values(std::string_view extradata) {
     std::vector<std::pair<std::string, std::string>> values = {
         {"clickUrl", ""}, {"imageUrl", ""}, {"offsetX", "0"}, {"offsetY", "0"}, {"offsetZ", "0"}};
     for (const std::string& pair : split(extradata, ';')) {
@@ -79,8 +79,8 @@ std::vector<std::pair<std::string, std::string>> ad_values(const std::string& ex
 class RoomAds : public Flagged {
 public:
     RoomAds() : Flagged({.steps_on_click = false}) {}
-    void write_data(Writer& w, const RoomItem& item, int32_t limited) const override {
-        const auto values = ad_values(item.extradata);
+    void write_data(Writer& w, std::string_view extradata, int32_t limited) const override {
+        const auto values = ad_values(extradata);
         w.i32(MAP_DATA + limited).i32(int32_t(values.size()));
         for (const auto& [k, v] : values) w.str(k).str(v);
     }
@@ -90,8 +90,8 @@ public:
 class LoveLock : public Flagged {
 public:
     LoveLock() : Flagged({.steps_on_click = false}) {}
-    void write_data(Writer& w, const RoomItem& item, int32_t limited) const override {
-        const auto bits = split(item.extradata, '\t');
+    void write_data(Writer& w, std::string_view extradata, int32_t limited) const override {
+        const auto bits = split(extradata, '\t');
         w.i32(STRING_ARRAY + limited).i32(6);
         if (bits.size() == 6) {
             w.str("1");
@@ -106,7 +106,7 @@ public:
 class Clothing : public Flagged {
 public:
     Clothing() : Flagged({.steps_on_click = false}) {}
-    void write_data(Writer& w, const RoomItem&, int32_t limited) const override { w.i32(STRING_ARRAY + limited).i32(1).str(""); }
+    void write_data(Writer& w, std::string_view, int32_t limited) const override { w.i32(STRING_ARRAY + limited).i32(1).str(""); }
 };
 
 // Arcturus writes some items' data back as it first sends them, when it was not what they expect.

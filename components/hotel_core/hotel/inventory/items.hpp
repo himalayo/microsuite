@@ -26,24 +26,29 @@ struct Item {
     // when limited_stack is 0.
     int32_t limited_number = 0;
     int32_t limited_stack = 0;
+    // Just out of a gift, shown by its negated id until it is placed (Arcturus's isFromGift). Not saved.
+    bool from_gift = false;
 
     bool limited() const { return limited_stack > 0; }
 };
 
 class ItemsComponent {
 public:
-    static constexpr size_t MAX_EXTRADATA = 512;  // longer is cut: an inventory packet holds many items
+    static constexpr size_t MAX_EXTRADATA = 1024;  // longer is cut: an inventory packet holds many items (a gift's is its contents)
 
     explicit ItemsComponent(User& owner) : owner_(owner) {}
 
-    // The item with this id, or nullptr. Valid until the next item is added or removed.
+    // The item with this id, or nullptr; a negated id is the same item (Arcturus's getHabboItem: one just out of a gift is shown by
+    // its negated id). Valid until the next item is added or removed.
     const Item* find(int32_t id) const;
 
     // A new item with the next free id; nullptr when the inventory already has core::MAX_INVENTORY_ITEMS (or the hotel has run out
     // of ids). An empty extradata is "0", as Arcturus has it. Valid until the next item is added or removed.
     const Item* add(int32_t definition_id, std::string extradata = "", int32_t limited_number = 0, int32_t limited_stack = 0);
-    // False when the user has no such item.
+    // False when the user has no such item (by its id or its negated id).
     bool remove(int32_t id);
+    // The item is shown by its negated id until it is placed: it has just come out of a gift.
+    void mark_from_gift(int32_t id);
 
     // In the order they were added.
     std::span<const Item> items() const { return items_; }

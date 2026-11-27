@@ -25,10 +25,19 @@ void route(Router& router) {
     router.add(in::POSTIT_DELETE, on_postit_delete);
     router.add(in::POSTIT_STICKY_POLE_SAVE, on_postit_sticky_pole_save);
     router.add(in::PLACE_PAINT, on_place_paint);
+    router.add(in::OPEN_PRESENT, on_open_present);
+    router.add(in::JUKEBOX_GET_PLAYLIST, on_jukebox_playlist);
+    router.add(in::JUKEBOX_GET_NOW_PLAYING, on_jukebox_playlist);
+    router.add(in::JUKEBOX_GET_USER_DISKS, on_jukebox_playlist);
+    router.add(in::JUKEBOX_SONG_INFO, on_jukebox_song_info);
+    router.add(in::JUKEBOX_SONG_ID, on_jukebox_song_id);
+    router.add(in::JUKEBOX_ADD_DISK, on_jukebox_add_disk);
+    router.add(in::JUKEBOX_REMOVE_DISK, on_jukebox_remove_disk);
     router.add(in::REDEEM_ITEM, on_redeem_item);
     router.add(in::REDEEM_CLOTHING, on_redeem_clothing);
     router.add(in::RENT_SPACE, on_rent_space);
     router.add(in::RENT_SPACE_CANCEL, on_rent_space_cancel);
+    router.add(in::YOUTUBE_GET_PLAYLISTS, on_youtube_playlists);
 }
 
 }  // namespace hotel::items

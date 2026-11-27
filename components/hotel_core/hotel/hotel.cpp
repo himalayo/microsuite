@@ -8,18 +8,28 @@
 #include "core/clients.hpp"
 #include "hotel/catalog/club_gifts.hpp"
 #include "hotel/catalog/routes.hpp"
-#include "hotel/groups/handlers.hpp"
+#include "hotel/crafting/crafting.hpp"
 #include "hotel/forums/forums.hpp"
 #include "hotel/forums/record.hpp"
-#include "hotel/pets/pets.hpp"
-#include "hotel/moderation/record.hpp"
+#include "hotel/groups/handlers.hpp"
+#include "hotel/handshake.hpp"
+#include "hotel/hotel_view/hotel_view.hpp"
 #include "hotel/inventory/record.hpp"
 #include "hotel/items/interactions/interactions.hpp"
 #include "hotel/login.hpp"
 #include "hotel/messenger/friends.hpp"
+#include "hotel/moderation/record.hpp"
 #include "hotel/navigator/navigator.hpp"
 #include "hotel/navigator/record.hpp"
 #include "hotel/navigator/routes.hpp"
+#include "hotel/bots/bots.hpp"
+#include "hotel/marketplace/marketplace.hpp"
+#include "hotel/pets/pets.hpp"
+#include "hotel/trading/trading.hpp"
+#include "hotel/guides/guides.hpp"
+#include "hotel/games/games.hpp"
+#include "hotel/wired/wired.hpp"
+#include "hotel/rooms/hand_items.hpp"
 #include "hotel/protocol/codec.hpp"
 #include "hotel/protocol/composer.hpp"
 #include "hotel/rooms/listeners.hpp"
@@ -27,9 +37,10 @@
 #include "hotel/rooms/routes.hpp"
 #include "hotel/users/achievement_rules.hpp"
 #include "hotel/users/badges.hpp"
-#include "hotel/users/record.hpp"
 #include "hotel/users/club.hpp"
+#include "hotel/users/record.hpp"
 #include "hotel/users/routes.hpp"
+#include "hotel/users/talents.hpp"
 #include "hotel/users/tour.hpp"
 #include "hotel/users/user_events.hpp"
 #include "platform/platform.hpp"
@@ -66,16 +77,24 @@ Hotel::Hotel(core::AccountStore& accounts, core::SessionStore& sessions)
               .on_post = [this](int32_t id) { events.publish(*this, ForumPostChanged{id}); },
               .on_views = [this](int32_t id) { events.publish(*this, ForumViewsChanged{id}); }}),
       moderation([this](int32_t id) { events.publish(*this, TicketChanged{id}); }),
-      pets([this](int32_t id) { events.publish(*this, PetChanged{id}); }) {
+      pets([this](int32_t id) { events.publish(*this, PetChanged{id}); }),
+      bots([this](int32_t id) { events.publish(*this, BotChanged{id}); }),
+      marketplace([this](int32_t id) { events.publish(*this, MarketOfferChanged{id}); }) {
     // The hotel's own listeners, in the order they are told: what a listener sends goes out in this order.
     listen_rooms(events);             // rooms follow the users in them (hotel/rooms/listeners.hpp)
     listen_messenger(events);         // friends told of a user's changes; a removed user's friendships gone
     listen_groups(*this);             // a group's rights and badges in its room; a removed user's or room's groups gone
     listen_forums(*this);             // a removed group's forum gone
+    listen_bots(*this);               // bots in their rooms, loaded before the pets, and their chat timers
     listen_pets(*this);               // pets in their rooms: loaded, shown, living on its ticks, put away
+    listen_wired(*this);
+    listen_hand_items(*this);
+    listen_guides(*this);             // logging out ends one's guide session
+    listen_trading(*this);            // a trade ends with its room; its cooldown starts at login
     listen_login(*this);              // a removed user logged out, after the others let go; the login follows a rename
     items::listen(events);            // what each kind of furniture does (hotel/items/interactions/)
     listen_achievement_rules(*this);  // what counts toward which achievement
+    listen_talents(events);           // talent tracks, which follow achievements
     listen_club_gifts(events);        // the monthly club gift's notice
     listen_badges(events);            // the staff badges a user may keep
     listen_tour(events);              // the new-user tour, from its first step at every login
@@ -91,6 +110,9 @@ Hotel::Hotel(core::AccountStore& accounts, core::SessionStore& sessions)
 
     // Each module's packets.
     route_login(router);
+    route_handshake(router);
+    route_hotel_view(router);
+    route_crafting(router);
     route_users(router);
     route_messenger(router);
     route_navigator(router);
@@ -100,6 +122,12 @@ Hotel::Hotel(core::AccountStore& accounts, core::SessionStore& sessions)
     route_groups(router);
     route_forums(router);
     route_pets(router);
+    route_bots(router);
+    route_trading(router);
+    route_guides(router);
+    route_wired(router);
+    route_games(router);
+    route_marketplace(router);
     route_moderation(router);
 }
 

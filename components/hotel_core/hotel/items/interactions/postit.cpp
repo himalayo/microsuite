@@ -6,6 +6,7 @@
 #include <string_view>
 #include <utility>
 
+#include "core/clock.hpp"
 #include "hotel/common/java.hpp"
 #include "hotel/common/text.hpp"
 #include "hotel/users/furniture.hpp"
@@ -68,7 +69,7 @@ void place_postit(Hotel& h, UserRef ref, int32_t item_id, const std::string& pos
 
 // Arcturus's hotel.room.stickypole.prefix, "%timestamp%, %username%:\r": the day (LocalDate) and who wrote it.
 std::string sticky_pole_prefix(std::string_view username) {
-    const std::time_t now = std::time(nullptr);
+    const std::time_t now = std::time_t(core::unix_now_s());
     std::tm local{};
     localtime_r(&now, &local);
     char day[16];

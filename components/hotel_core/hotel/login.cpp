@@ -60,7 +60,9 @@ bool on_secure_login(Hotel& h, Connection& c, Reader& r) {
     // Arcturus's SecureLoginEvent, in its order. What the user's parts add to it (effects, clothes, club, favourites) are composed
     // from them; what other modules do at login is theirs, on UserLoggedIn.
     send(c, SecureLoginOKComposer{});
-    send(c, UserHomeRoomComposer{u.home_room(), 0});
+    // The room to go to is the home room: so Arcturus's choice comes out with its data's retro.style.homeroom (on) and
+    // hotel.home.room (none), a home room of 0 being none to go to.
+    send(c, UserHomeRoomComposer{u.home_room(), u.home_room()});
     send(c, UserEffectsListComposer{u.inventory.effects.effects()});
     send_user_clothes(h, u);  // after a Redis round trip, unless the user owns no clothing
     send(c, NewUserIdentityComposer{});

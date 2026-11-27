@@ -48,6 +48,7 @@ void route_navigator(Router& router) {
     router.add(in::CAN_CREATE_ROOM, on_can_create_room);
     router.add(in::CREATE_ROOM, on_create_room);
     router.add(in::DELETE_ROOM, on_delete_room);
+    router.add(in::TOGGLE_STAFF_PICK, on_toggle_staff_pick);
 }
 
 }  // namespace hotel

@@ -22,8 +22,8 @@ namespace hotel {
 // A height as Arcturus sends it: Java's toString of a double, so 0 is "0.0".
 inline std::string height_string(double z) { return java::double_string(z); }
 
-// Answer to GetGuestRoom, and part of entering (Arcturus's RoomDataComposer). No room here is public, promoted or staff picked, so
-// their fields are never written; a room's group (hotel/groups/) is.
+// Answer to GetGuestRoom, and part of entering (Arcturus's RoomDataComposer). No room here is public or promoted, so their fields
+// are never written; a room's group (hotel/groups/) is.
 class RoomDataComposer : public Composer {
 public:
     RoomDataComposer(const Room& room, const User& viewer, bool room_forward, bool enter_room)
@@ -38,7 +38,7 @@ protected:
         w.i32((room_.group ? 2 : 0) | 8 | (room_.allow_pets ? 16 : 0));  // a guest room
         if (room_.group) w.i32(room_.group->id).str(room_.group->name).str(room_.group->badge);
         // staff picked, a member of its group (or one who asked to be, as Arcturus's getGuildMember), muted
-        w.boolean(forward_).boolean(false).boolean(room_.group && room_.group->member(viewer_.id)).boolean(room_.muted);
+        w.boolean(forward_).boolean(room_.staff_pick).boolean(room_.group && room_.group->member(viewer_.id)).boolean(room_.muted);
         w.i32(room_.mute_option).i32(room_.kick_option).i32(room_.ban_option);
         w.boolean(has_rights(room_, viewer_));  // the mute-all button
         w.i32(room_.chat_mode).i32(room_.chat_weight).i32(room_.chat_speed).i32(room_.chat_distance).i32(room_.chat_protection);

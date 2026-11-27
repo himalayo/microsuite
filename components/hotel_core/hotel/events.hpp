@@ -135,6 +135,16 @@ struct PetChanged {
     int32_t pet_id;
 };
 
+// A marketplace offer was made, changed or removed (hotel/marketplace/market.hpp).
+struct MarketOfferChanged {
+    int32_t offer_id;
+};
+
+// A bot was made, changed or removed (hotel/bots/bot.hpp's BotStore::changed).
+struct BotChanged {
+    int32_t bot_id;
+};
+
 // The room is loaded, for its first user to enter it since it was last unloaded (Arcturus's loadData): unit ids start again from 0,
 // and what lives in the room (its pets) takes its units, before any user. Its model may not be loaded yet.
 struct RoomStarted {
@@ -144,6 +154,13 @@ struct RoomStarted {
 // The room is unloaded (Arcturus's dispose): its units that were not users (pets) go, to come back when it is loaded again.
 struct RoomDisposed {
     Room& room;
+};
+
+// The user entering the room has been sent its users: its bots are sent now, as Arcturus sends them before the room's pane
+// (hotel/bots/).
+struct UsersShown {
+    Room& room;
+    User& user;
 };
 
 // The user entering the room has been sent its users and furniture: the units that are not users (pets) are sent now, as Arcturus
@@ -203,6 +220,12 @@ struct UserLoggedIn {
     User& user;
 };
 
+// The user's client named its user (Arcturus's UsernameEvent; Nitro sends it as it asks for whom the user ignores, once logged in):
+// when Arcturus counts the user's login for the login achievements, and makes the progress queued while they were offline.
+struct UserNamed {
+    User& user;
+};
+
 // The user's last connection has closed and they are offline (User::online is false): what they were doing ends, and what they own
 // may sleep. Not published for an older connection a newer login replaced.
 struct UserLoggedOut {
@@ -238,6 +261,13 @@ struct BadgesWorn {
     std::span<const inventory::Badge* const> worn;
 };
 
+// The user's progress in an achievement went up (and is not yet shown to them): Arcturus's talent tracks look at it then
+// (hotel/users/talents.hpp).
+struct AchievementProgressed {
+    User& user;
+    int32_t achievement_id;
+};
+
 // The user reached a new level of an achievement, its badge, score and reward theirs already.
 struct AchievementLevelledUp {
     User& user;
@@ -263,6 +293,12 @@ struct FriendshipMade {
 struct FurniturePlaced {
     Room& room;
     User& owner;
+    RoomItem& item;
+};
+
+// The item is about to be picked up into its owner's inventory, still in the room (Arcturus's onPickUp).
+struct FurniturePickingUp {
+    Room& room;
     RoomItem& item;
 };
 
@@ -298,6 +334,15 @@ struct UserMuted {
     User& by;
     User& target;
     int32_t minutes;
+};
+
+// The user is saying something aloud in the room (talk or a shout), after the room's mutes and before anyone hears it: taken, the
+// room hears nothing (a wired trigger heard it instead, and the user alone sees what they said).
+struct UnitSaying {
+    Room& room;
+    RoomUnit& unit;
+    std::string_view message;
+    bool& taken;
 };
 
 // The user said something in the room (Talk, Shout or Whisper; to: who a whisper was to, otherwise 0), as they wrote it, whether
@@ -369,12 +414,12 @@ struct RoomLoading {
 };
 
 using Events = core::EventBus<Hotel, UserChanged, UserRemoving, FriendsChanged, RoomChanged, FurnitureClicked, RoomTicked, UnitsStepped,
-                              RoomStarted, RoomDisposed, OtherUnitsShowing, StepsShown, PetChanged,
+                              RoomStarted, RoomDisposed, OtherUnitsShowing, UsersShown, StepsShown, PetChanged, BotChanged, MarketOfferChanged,
                               RoomItemsUnloading, FurnitureShown, UnitWalkedOff, UnitWalkedOn, UserLoggingIn, UserLoggedIn, UserLoggedOut,
-                              UnitEntered, RoomEntered, EffectChosen, BadgesWorn, AchievementLevelledUp, ClubJoined, FriendshipMade,
-                              FurniturePlaced, StickyPlaced, RoomPainted, VisitorLeft, UserKicked, UserMuted, RoomModerationSeen,
+                              UnitEntered, RoomEntered, EffectChosen, BadgesWorn, AchievementProgressed, AchievementLevelledUp, ClubJoined, FriendshipMade,
+                              FurniturePlaced, FurniturePickingUp, StickyPlaced, RoomPainted, VisitorLeft, UserKicked, UserMuted, RoomModerationSeen,
                               LookSaved, MottoSaved, RespectGiven, UserIgnored, UserRenamed, UserSaving, UserLoading, RoomSaving,
                               RoomLoading, GroupChanged, RightsFiguring, ProfileShowing, TicketChanged, ForumThreadChanged, ForumPostChanged, ForumViewsChanged, Housekeeping, LoginChecking,
-                              UserChatted>;
+                              UserChatted, UnitSaying, UserNamed>;
 
 }  // namespace hotel

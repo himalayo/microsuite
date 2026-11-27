@@ -6,7 +6,13 @@
 Writes furni:<id> as a hash with a field per column but id, values as the database has them, and furni:by_name as a hash
 item_name -> id (the lowest id, where a name is used twice), all in one MULTI, so the board never sees half a table. The hotel
 reads them as Arcturus reads its rows (hotel/items/definitions.hpp); a row Arcturus could not load (a number that does not parse,
-a short that does not fit) is left out, and named. Redis's address and password come from main/secrets.h. Standard library only."""
+a short that does not fit) is left out, and named.
+
+Also the soundtracks the jukebox plays (Arcturus's ItemManager loads them too): soundtrack:<id> as a hash code, name, author, track,
+length (seconds), and soundtrack:by_code as a hash code -> id (the last row's, as Arcturus's map keeps it). A row whose id or length
+is not an int is left out.
+
+Redis's address and password come from main/secrets.h. Standard library only."""
 import math, re, sys
 
 import hotel_secrets
@@ -124,12 +130,23 @@ def main():
     by_name = {}
     for i in sorted(good, reverse=True):
         by_name[good[i]["item_name"]] = i
+    tracks, by_code = {}, {}
+    for row in read_dump(sys.argv[1], "soundtracks"):
+        if DECIMAL.fullmatch(row.get("id") or "") and DECIMAL.fullmatch(row.get("length") or ""):
+            tracks[int(row["id"])] = row
+            by_code[row["code"]] = row["id"]
 
     cfg = hotel_secrets.read()
     r = Redis(cfg["REDIS_HOST"], cfg["REDIS_PORT"], cfg["REDIS_PASSWORD"])
     old, cursor = [], "0"
     while True:
         cursor, keys = r.call("SCAN", cursor, "MATCH", "furni:*", "COUNT", 1000)
+        old += keys
+        cursor = cursor.decode()
+        if cursor == "0":
+            break
+    while True:
+        cursor, keys = r.call("SCAN", cursor, "MATCH", "soundtrack:*", "COUNT", 1000)
         old += keys
         cursor = cursor.decode()
         if cursor == "0":
@@ -142,12 +159,16 @@ def main():
     names = sorted(by_name.items())
     for k in range(0, len(names), 500):
         commands.append(("HSET", "furni:by_name", *[x for pair in names[k:k + 500] for x in pair]))
+    for i, row in sorted(tracks.items()):
+        commands.append(("HSET", f"soundtrack:{i}", *[x for f in ("code", "name", "author", "track", "length") for x in (f, row[f] or "")]))
+    if by_code:
+        commands.append(("HSET", "soundtrack:by_code", *[x for pair in sorted(by_code.items()) for x in pair]))
     commands.append(("EXEC",))
     if r.pipeline(commands)[-1] is None:
         sys.exit("the transaction was aborted")
     for s in skipped:
         print(f"left out {TABLE} row {s}: Arcturus could not load it")
-    print(f"loaded {len(good)} furniture definitions into Redis at {cfg['REDIS_HOST']}:{cfg['REDIS_PORT']} "
+    print(f"loaded {len(good)} furniture definitions and {len(tracks)} soundtracks into Redis at {cfg['REDIS_HOST']}:{cfg['REDIS_PORT']} "
           f"(replaced {len(old)} keys)")
 
 

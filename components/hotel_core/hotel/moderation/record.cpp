@@ -26,8 +26,10 @@ TicketType ticket_type(int32_t v, TicketType fallback) {
     switch (TicketType(v)) {
         case TicketType::Normal:
         case TicketType::Automatic:
+        case TicketType::GuideSystem:
         case TicketType::Im:
         case TicketType::Room:
+        case TicketType::Guardian:
         case TicketType::Discussion:
         case TicketType::Photo: return TicketType(v);
     }

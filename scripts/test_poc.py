@@ -1261,6 +1261,9 @@ check("Sit: a status with sit 0.5 at once, the dance stopped first",
 h.frame(2, packet(PKT_DESKTOP_VIEW))
 frames_until(PKT_HOTEL_VIEW)
 h.frame(2, packet(PKT_DELETE_ROOM, struct.pack(">i", room_id or 0)))
+f = h.raw()
+check("  its owner's furniture back in their inventory, told even of none (Arcturus's ejectUserFurni): AddHabboItem, no items",
+      f is not None and header_of(f) == PKT_ADD_HABBO_ITEM and body_of(f) == struct.pack(">iii", 1, 1, 0), f)
 h.frame(2, packet(PKT_NAVIGATOR_SEARCH, pstr("hotel_view") + pstr("roomname:" + room_name)))
 res = search_results(h.raw())
 check("RequestDeleteRoom deletes it: the search finds nothing", res is not None and res[2] == [("query", [])], res)

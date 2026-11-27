@@ -5,6 +5,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/clock.hpp"
 #include "hotel/common/java.hpp"
 #include "hotel/items/interactions/common.hpp"
 #include "hotel/items/interactions/interactions.hpp"
@@ -18,11 +19,11 @@ using java::parse_int;
 
 struct Rent {
     int32_t renter = 0, end = 0;
-    bool rented() const { return int64_t(end) > int64_t(std::time(nullptr)); }
+    bool rented() const { return int64_t(end) > int64_t(core::unix_now_s()); }
 };
-Rent rent_of(const RoomItem& item) {
+Rent rent_of(std::string_view extradata) {
     Rent rent;
-    const auto bits = java::split(item.extradata, ':');
+    const auto bits = java::split(extradata, ':');
     if (bits.size() == 2 && parse_int(bits[0], rent.renter)) parse_int(bits[1], rent.end);
     return rent;
 }
@@ -31,8 +32,8 @@ class RentableSpace : public Flagged {
 public:
     RentableSpace() : Flagged({.steps_on_click = false}) {}
     // A map: the renter's id, while rented.
-    void write_data(Writer& w, const RoomItem& item, int32_t limited) const override {
-        const Rent rent = rent_of(item);
+    void write_data(Writer& w, std::string_view extradata, int32_t limited) const override {
+        const Rent rent = rent_of(extradata);
         w.i32(1 + limited);
         if (rent.rented()) w.i32(1).str("renterId").str(std::to_string(rent.renter));
         else w.i32(0);
@@ -56,8 +57,8 @@ public:
         : Composer(packets::out::RENTABLE_SPACE_INFO), item_(item), renter_name_(std::move(renter_name)), error_(error) {}
 protected:
     void body(Writer& w) const override {
-        const Rent rent = rent_of(item_);
-        w.boolean(rent.rented()).i32(error_).i32(rent.renter).str(renter_name_).i32(int32_t(rent.end - std::time(nullptr)));
+        const Rent rent = rent_of(item_.extradata);
+        w.boolean(rent.rented()).i32(error_).i32(rent.renter).str(renter_name_).i32(int32_t(rent.end - core::unix_now_s()));
         w.i32(rent_cost(item_));
     }
 private:
@@ -98,7 +99,7 @@ bool on_rent_space(Hotel& h, Connection& c, Reader& r) {
     if (!at.item) return true;
     // Arcturus's rent: refused when rented, when the user rents another, without the credits, or without Habbo Club: always.
     update_item(*at.room, *at.item);
-    const Rent rent = rent_of(*at.item);
+    const Rent rent = rent_of(at.item->extradata);
     int32_t error = 203;  // CANT_RENT_NO_HABBO_CLUB
     if (rent.rented() && rent.renter != u.id) error = 100;  // SPACE_ALREADY_RENTED
     std::string name = "Unknown";
@@ -116,7 +117,7 @@ bool on_rent_space_cancel(Hotel& h, Connection& c, Reader& r) {
     ItemInRoom at = item_of(*c.user, id, rentable_space());
     if (!at.item) return true;
     Room& room = *at.room;
-    const Rent rent = rent_of(*at.item);
+    const Rent rent = rent_of(at.item->extradata);
     const ItemRect rect = item_rect(*at.item);
     const double z = at.item->z;
     std::vector<int32_t> theirs;

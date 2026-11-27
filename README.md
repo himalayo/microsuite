@@ -79,6 +79,7 @@ into a line, so look for `RCON {` anywhere in it.
 | `giveclothing` | `user_id` or `username`, `clothing_id` (a `catalog_clothing` id) | adds it to the user's wardrobe (status 1 `already owned` if they have it); an online user gets `UserClothes` |
 | `giveitem` | `user_id` or `username`, `item_id` (an `items_base` id), `extradata` (optional) | one of that furniture in the user's inventory, as a purchase would put it there; not an Arcturus command (its `sendgift` wraps the item in a gift, and there are no gifts yet). Replies after a Redis round trip: status 1 `item not found` when Redis has no such definition, `inventory full` past the limit (50 on the board, 10,000 on Linux); an online user gets `AddHabboItem` and `InventoryRefresh` |
 | `modifysubscription` | `user_id` or `username`, `type` (`HABBO_CLUB`), `action` (`add`/`+`/`a` or `remove`/`-`/`r`), `duration` (seconds; for remove, optional, -1 or left out removes all of it) | extends the current Habbo Club period or starts one, or shortens it; an online user gets `UserClub` and `UserPermissions` |
+| `setuser` | `user_id` or `username`; any of `credits`, `motto`, `look`, `currencies` (`[[type, amount], ...]`, an amount of `null` removes that currency) | sets what is given outright, not by adding; an online user gets `UserCredits`, `UserPoints` and their room's `RoomUserData`; message `offline` when they are not on. What the conformance driver changes users with |
 | `progressachievement` | `user_id` or `username` (online only, as in Arcturus), `achievement_id`, `progress` (amount to add) | adds progress; the client gets `AchievementProgress`, and on a new level `AchievementUnlocked`, the level's badge, score and reward. Replies after a Redis round trip: message `level up`, or `already at the last level` |
 
 A user exists once they have logged in on `/hotel`. There is no authentication: anyone with the USB cable controls every user.
@@ -98,6 +99,8 @@ from a MySQL dump; the board only reads it.
     python3 scripts/load_catalog.py path/to/base_database.sql
     python3 scripts/load_group_parts.py path/to/base_database.sql
     python3 scripts/load_pets.py path/to/base_database.sql
+    python3 scripts/load_settings.py path/to/base_database.sql
+    python3 scripts/load_crafting.py path/to/base_database.sql
     scripts/build.sh && scripts/flash.sh /dev/ttyUSB0          # the board needs the new secrets.h
 
 Each script replaces its keys in one transaction, so run it again whenever the database changes; the board needs no
@@ -115,6 +118,8 @@ rebuild for that. `scripts/redis.sh` starts an empty Redis, so load again after 
 | `catalog:offer` | hash | `<page>:<offer>` to what buying it needs: the page's rank and layout, then the offer; `-1:<offer>` for those with an `offer_id` |
 | `catalog:featured`, `catalog:gifts` | string, hash | the front page's featured slots; the gift wrappers' and boxes' sprite ids |
 | `catalog:sold` | hash | limited editions sold, by offer id: counted by the hotel as it sells them, and kept when the catalog is loaded again |
+| `catalog:recycler` | list | the recycler's prizes, by rarity then furniture, one a tab-separated line: rarity, `items_base` id, `item_name`, type, sprite id |
+| `settings`, `texts` | hash | Arcturus's `emulator_settings` and `emulator_texts`, key to value, every row; read a few keys at a time when a packet needs them (`hotel/common/settings.hpp`), each read naming the base data's value as its fallback |
 | `group_parts:<type>` | hash | the badge editor's parts by type (`base`, `symbol`, `base_color`, `symbol_color`, `background_color`): id to `first\|second`, every row, as Arcturus loads them; read whole for the editor, and the symbol and background colours kept once there is a group, for the list of one's groups |
 | `pet_type:<type>` | hash | a pet type: its name, offspring, actions (random, happy, tired), what it can be taught (`commands`, `id:level,...`), its races (`races`, for the catalog's palettes and a new pet's race), breeding, and what it says (`vocal:<KIND>`, one a line: its own, then those for every type, as Arcturus's `generalPetVocals`); a type is kept only while a pet in a room holds it |
 | `pet_commands`, `pet_types` | hash, set | the commands' texts and costs; every type loaded |
@@ -160,15 +165,17 @@ as an ordinary Linux server on uWebSockets. Both serve the same endpoints and pa
 | `hotel/common/` | text helpers, ranks and permissions |
 | `hotel/users/` | users and their changes, appearance, names, settings, profiles, ignoring, the tour, clothing, club, achievements, call-for-help topics; the client's side of the inventory (effects, badges, wardrobe, the furniture list in `furniture.*`) |
 | `hotel/inventory/` | what a user owns, as data: badges, effects, wardrobe, club periods, furniture (`items.*`) |
-| `hotel/items/` | furniture definitions, from Redis (`definitions.*`) |
-| `hotel/catalog/` | the catalog, from Redis: reading what `load_catalog.py` writes and the layouts' and offers' serialization (`catalog.*`), the index and pages (`pages.*`), buying (`purchase.*`) |
+| `hotel/items/` | furniture definitions, from Redis (`definitions.*`); what kinds of furniture do (`interaction.*`, and `interactions/`: dice, gifts, the jukebox, vending machines, video TVs and the rest) |
+| `hotel/catalog/` | the catalog, from Redis: reading what `load_catalog.py` writes and the layouts' and offers' serialization (`catalog.*`), the index and pages (`pages.*`), buying (`purchase.*`), the recycler's prizes and recycling's checks (`recycler.*`; no prize box is given yet) |
 | `hotel/messenger/` | the friend graph and the friend list's packets |
 | `hotel/navigator/` | the navigator: its per-user state, searches, creating and deleting rooms |
 | `hotel/groups/` | groups: the data rooms and users see (`group.hpp`), the store (`groups.*`), who is in one (`membership.*`), its saved record (`record.*`), the badge editor's parts from Redis (`parts.*`), the packets (`handlers.*`), and what groups do about rights, profiles, entering rooms and removed users and rooms (`listeners.cpp`) |
 | `hotel/forums/` | group forums: threads and posts with the views of each forum (`forum.*`, saved, each post its own record), the packets (`handlers.cpp`, `composers.hpp`), their saved records (`record.*`), and a removed group's forum going with it (`listeners.cpp`). Who may read, post and moderate is the group's own setting; reporting a thread or a post is moderation's |
 | `hotel/moderation/` | the mod tool and calls for help: the fixed data (`support.hpp`: presets, issue categories, the sanctions ladder), what is kept of a user (`user.hpp`), tickets (`tickets.*`, saved), room chat logs from `UserChatted` (`chatlog.*`, RAM only), sanctions and bans (`sanctions.cpp`), the mod tool's lookups and actions (`tool.cpp`), working through tickets (`issues.cpp`), reporting (`reports.cpp`), and what moderation does at login, on removals and on housekeeping (`listeners.cpp`) |
 | `hotel/pets/` | pets: the pet and its store (`pet.*`, saved), what horses, monster plants and gnomes are besides (`kinds.*`), the types from Redis (`types.*`), the packets (`handlers.cpp`, `composers.hpp`), their life in a room (`rooms.cpp`: loaded with it, shown after the furniture, Arcturus's `Pet.cycle` on each tick, respected), riding and dressing horses (`horses.cpp`), monster plants growing, dying, bred and composted (`plants.cpp`), and pet packages and breeding nests (`packages.cpp`). Not kept yet: buying pets, food, drinks and toys, pets walking into a nest and their offspring, and chat commands |
-| `hotel/rooms/` | the room store, models, entering and leaving, pathfinding and walking, the 500 ms room tick (`cycle.*`), chat, expressions; `listeners.*` what rooms do about users' logins, clothes, effects and badges |
+| `hotel/wired/` | wired: each box's saved settings (with the room), stacks going off, and the kinds that do something so far (`wf_trg_says_something`, `wf_cnd_has_furni_on`, `wf_act_show_message`); every other kind opens its dialog and saves |
+| `hotel/games/` | the game center's answers, Arcturus's fixed ones; no game is played |
+| `hotel/rooms/` | the room store, models, entering and leaving, pathfinding and walking, the 500 ms room tick (`cycle.*`), chat, expressions, hand items (`hand_items.*`: held, handed over, dropped, gone after 100 s); `listeners.*` what rooms do about users' logins, clothes, effects and badges |
 | `components/hotel_core/rcon/` | the RCON commands |
 | `main/main.cpp` | ESP32: Wi-Fi, server start-up, the once-a-second housekeeping timer and the room tick's timer |
 | `main/esp/` | ESP32: the platform (`platform_esp.cpp`), the endpoints on esp_http_server (`endpoints.cpp`), RCON on the serial port, the LED |

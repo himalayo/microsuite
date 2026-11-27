@@ -11,6 +11,7 @@
 #include "hotel/common/text.hpp"
 #include "hotel/messenger/composers.hpp"
 #include "hotel/messenger/friend_graph.hpp"
+#include "hotel/messenger/rooms.hpp"
 #include "hotel/protocol/packets.hpp"
 #include "hotel/protocol/router.hpp"
 #include "platform/platform.hpp"
@@ -128,7 +129,7 @@ bool on_friend_private_message(Hotel& h, Connection& c, Reader& r) {
     if (!r.ok()) return false;
     User& me = *c.user;
     const int64_t now_us = core::now_us();
-    if (now_us - me.last_private_message_us < PRIVATE_MESSAGE_INTERVAL_US) return true;
+    if (me.last_private_message_us != INT64_MIN && now_us - me.last_private_message_us < PRIVATE_MESSAGE_INTERVAL_US) return true;
     me.last_private_message_us = now_us;
     if (!h.friends.are_friends(me.id, id)) return true;
     const User* to = h.users.find_by_id(id);
@@ -137,8 +138,9 @@ bool on_friend_private_message(Hotel& h, Connection& c, Reader& r) {
 }
 
 void friends_on_user_changed(Hotel& h, const UserChanged& e) {
-    constexpr uint32_t SEEN_BY_FRIENDS =
-        changed::ONLINE | changed::IN_ROOM | changed::LOOK | changed::MOTTO | changed::GENDER | changed::USERNAME;
+    // As Arcturus's Messenger.connectionChanged: coming online or going, entering a room or leaving it, and a new name. New clothes
+    // or a motto the friends see when they next load their list.
+    constexpr uint32_t SEEN_BY_FRIENDS = changed::ONLINE | changed::IN_ROOM | changed::USERNAME;
     if (!(e.what & SEEN_BY_FRIENDS)) return;
     const User& user = e.user;
     for (const FriendRef f : h.friends.friends_of(user.id)) tell(h.friends, f.user(), user, UpdateFriendComposer::Action::Updated);
@@ -239,6 +241,9 @@ void route_messenger(Router& router) {
     router.add(in::CHANGE_RELATION, on_change_relation);
     router.add(in::SEARCH_USER, on_search_user);
     router.add(in::FRIEND_PRIVATE_MESSAGE, on_friend_private_message);
+    router.add(in::SEND_ROOM_INVITE, on_send_room_invite);
+    router.add(in::FOLLOW_FRIEND, on_follow_friend);
+    router.add(in::FIND_NEW_FRIENDS, on_find_new_friends);
 }
 
 }  // namespace hotel

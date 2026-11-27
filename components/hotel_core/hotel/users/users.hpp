@@ -74,6 +74,7 @@ struct User {
     bool online() const { return online_; }  // true while the user has a /hotel connection
     // Logging in or out is also when the user was last online (Arcturus's last_online), which is saved.
     void set_online(bool v) {
+        if (v && !online_) online_before_s = last_online_s;
         last_online_s = core::now_us() / core::US_PER_S;
         set(online_, v, changed::ONLINE);
         mark_saved();
@@ -177,6 +178,16 @@ struct User {
     // lobby offer (Arcturus's nuxStep and nuxReward, which it loads at every login). Not saved.
     int32_t nux_step = 1;
     bool nux_reward = false;
+    // Where the user stands on each talent track (hotel/users/talents.hpp), by TalentTrack: the last level reached, -1 before the
+    // first (Arcturus's users_settings.talent_track_citizenship_level and talent_track_helpers_level). Saved: mark_saved().
+    int32_t talent_levels[2] = {-1, -1};
+    // The secret crafting recipes this user has crafted, by id (Arcturus's users_recipes): shown at the altars from then on. Saved.
+    std::vector<int32_t> crafting_recipes;
+    // The rooms this user has liked, by id (Arcturus's room_votes): once each. Saved.
+    std::vector<int32_t> voted_rooms;
+    bool voted_for(int32_t room_id) const { return std::ranges::find(voted_rooms, room_id) != voted_rooms.end(); }
+    int64_t last_trade_s = 0;  // when the user last opened a trade, or logged in (Arcturus's lastTradeTimestamp); not saved
+    bool perk_trade = false;  // the TRADE perk, from the citizenship track (Arcturus's perk_trade), for hotel.trading.requires.perk
     // What the client keeps for the user (hotel/users/settings.hpp), as Arcturus's users_settings columns of the same names.
     struct ClientSettings {
         int32_t volume_system = 100, volume_furni = 100, volume_trax = 100;
@@ -188,12 +199,19 @@ struct User {
     // run): Arcturus's account_created and last_online, for profiles.
     int64_t created_s = 0;
     int64_t last_online_s = 0;
+    int64_t online_before_s = 0;  // last_online_s as this login found it (not saved): for the login streak
+    // Arcturus's login_streak: days in a row the user has logged in, for the Login achievement (hotel/users/achievement_rules.cpp).
+    int32_t login_streak = 0;
+    // Achievement progress made while the user was offline, by achievement name (Arcturus's users_achievements_queue): made once
+    // their client names them (UserNamed). Saved; changes call mark_saved.
+    std::vector<std::pair<std::string, int32_t>> achievement_queue;
     std::string name_checked;  // the last name found free for the user to change to (Arcturus's changeNameChecked); not saved
     // The users this one ignores, by id, in the order ignored (Arcturus's users_ignored): their room chat is not sent to this user.
     std::vector<int32_t> ignored;
     bool ignores(const User& other) const { return std::ranges::find(ignored, other.id) != ignored.end(); }
     int64_t club_message_last_modified_s = 0;  // when UserClub was last sent, for its "minutes since last modified"
-    int64_t last_private_message_us = 0;       // FriendPrivateMessage's flood limit, as Arcturus's lastChat
+    // FriendPrivateMessage's flood limit, as Arcturus's lastChat; INT64_MIN until the first, as core::now_us() counts from the start
+    int64_t last_private_message_us = INT64_MIN;
     UserCatalog catalog;       // hotel/catalog/state.hpp
     UserGroups groups;         // hotel/groups/group.hpp
     // Where the user is (hotel/rooms/entry.hpp), with a unit in room->units; nullptr when in no room. What else rooms keep of the

@@ -10,7 +10,7 @@
 
 namespace hotel::items {
 
-void Interaction::write_data(Writer& w, const RoomItem& item, int32_t limited) const { w.i32(limited).str(item.extradata); }
+void Interaction::write_data(Writer& w, std::string_view extradata, int32_t limited) const { w.i32(limited).str(extradata); }
 
 std::string_view Interaction::wall_data(const RoomItem& item) const { return item.extradata; }
 
@@ -35,7 +35,7 @@ namespace {
 constexpr Flagged ORDINARY{{}};
 // Its own class, not InteractionDefault, with nothing the room sees: clicking does nothing here.
 constexpr Flagged OTHER{{.steps_on_click = false}};
-constexpr Flagged ALWAYS_USABLE{{.usable = Usable::Always}};                                // wired
+constexpr Flagged ALWAYS_USABLE{{.usable = Usable::Always, .steps_on_click = false}};  // wired (hotel/wired/ opens them)
 constexpr Flagged ALWAYS_USABLE_OTHER{{.usable = Usable::Always, .steps_on_click = false}};  // gates, cannons, ...
 constexpr Flagged NEVER_USABLE{{.usable = Usable::Never}};                                  // effect tiles
 constexpr Flagged NEVER_USABLE_OTHER{{.usable = Usable::Never, .steps_on_click = false}};    // pyramids
@@ -66,6 +66,11 @@ std::vector<Entry> build_table() {
         {"postit", &interactions::postit()},
         {"rentable_space", &interactions::rentable_space()},
         {"musicdisc", &interactions::song_disk()},
+        {"gift", &interactions::gift()},
+        {"jukebox", &interactions::jukebox()},
+        {"vendingmachine", &interactions::vending_machine()},
+        {"vendingmachine_no_sides", &interactions::vending_machine_no_sides()},
+        {"youtube", &interactions::youtube_tv()},
         // only flags
         {"gate", &ALWAYS_USABLE_OTHER},
         {"cannon", &ALWAYS_USABLE_OTHER},
@@ -73,8 +78,6 @@ std::vector<Entry> build_table() {
         {"wf_highscore", &ALWAYS_USABLE_OTHER},
         {"teleport", &TELEPORT_LIKE},
         {"teleporttile", &TELEPORT_LIKE},
-        {"vendingmachine", &TELEPORT_LIKE},
-        {"vendingmachine_no_sides", &TELEPORT_LIKE},
         {"switch", &SWITCH_LIKE},
         {"switch_remote_control", &SWITCH_LIKE},
         {"information_terminal", &USAGE_TWO_OTHER},
@@ -87,9 +90,9 @@ std::vector<Entry> build_table() {
     };
     // Arcturus's own classes that the room sees as ordinary but for their clicks.
     for (const std::string_view name :
-         {"badge_display", "crackable_master", "nest", "breeding_nest", "obstacle", "monsterplant_seed", "gift", "hopper",
+         {"badge_display", "crackable_master", "nest", "breeding_nest", "obstacle", "monsterplant_seed", "hopper",
           "costume_hopper", "club_hopper", "club_teleporttile", "onewaygate", "roller", "water_item", "tile_fxprovider_nfs",
-          "mutearea", "buildarea", "external_image", "youtube", "jukebox", "blackhole", "effect_vendingmachine",
+          "mutearea", "buildarea", "external_image", "blackhole", "effect_vendingmachine",
           "effect_vendingmachine_no_sides", "snowboard_slope", "crackable_subscription_box", "game_timer", "vote_counter"})
         t.emplace_back(name, &OTHER);
     std::ranges::sort(t, {}, &Entry::first);
@@ -125,6 +128,9 @@ void listen(Events& events) {
     interactions::listen_dice(events);
     interactions::listen_decor(events);
     interactions::listen_rentable(events);
+    interactions::listen_gifts(events);
+    interactions::listen_jukebox(events);
+    interactions::listen_vending(events);
 }
 
 }  // namespace hotel::items

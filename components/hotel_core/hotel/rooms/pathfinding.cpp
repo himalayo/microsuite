@@ -139,7 +139,7 @@ std::vector<uint16_t> search(const Room& room, const RoomUnit& unit, int32_t gx,
 std::vector<uint16_t> find_path(const Room& room, const RoomUnit& unit, int32_t x, int32_t y) {
     if (!room.model_data || (x == unit.x && y == unit.y)) return {};
     std::vector<uint16_t> path = search(room, unit, x, y, false);
-    if (path.empty()) path = search(room, unit, x, y, true);  // the room's allow_walkthrough, on by default
+    if (path.empty() && room.allow_walkthrough) path = search(room, unit, x, y, true);
     return path;
 }
 

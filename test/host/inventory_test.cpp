@@ -69,7 +69,7 @@ void items_component() {
     const Item* a = items.add(30);
     CHECK(a && a->definition_id == 30 && a->extradata == "0" && !a->limited());
     const int32_t first = a->id;
-    const Item* b = items.add(1, std::string(600, 'x'), 7, 50);
+    const Item* b = items.add(1, std::string(hotel::inventory::ItemsComponent::MAX_EXTRADATA + 100, 'x'), 7, 50);
     CHECK(b && b->id == first + 1 && b->extradata.size() == hotel::inventory::ItemsComponent::MAX_EXTRADATA);  // cut
     CHECK(b && b->limited() && b->limited_number == 7 && b->limited_stack == 50);
     CHECK(items.find(first) && items.find(first)->definition_id == 30 && !items.find(first + 99));

@@ -4,8 +4,10 @@
 // are counted, so two hotels on one Redis never sell the same number.
 //
 // Not sold here, as the hotel has nothing to give for them: club and VIP (club_buy, vip_buy), rooms (room_bundle), bots, pets, music
-// discs, group furniture, and the recent purchases page. Buying one is a SERVER_ERROR, logged. Gifts (CatalogBuyItemAsGift) are not
-// handled at all yet.
+// discs, group furniture, and the recent purchases page. Buying one is a SERVER_ERROR, logged.
+//
+// Gifts (CatalogBuyItemAsGiftEvent): one product, one of it, wrapped as hotel/items/gifts.hpp has it and handed to the receiver
+// (online or not: every user is in RAM); badges go to the receiver straight away. The wrapping's item is catalog:gifts's.
 #pragma once
 
 #include <cstddef>
@@ -27,5 +29,7 @@ inline constexpr size_t TROPHY_TEXT_MAX = 300;     // hotel.trophies.length.max
 int64_t discounted_price(int32_t price, int32_t count, bool bulk);
 
 bool on_catalog_buy(Hotel& h, Connection& c, Reader& r);
+// [int32 page][int32 offer][str extradata][str receiver][str message][int32 wrapping sprite][int32 box][int32 ribbon][bool show sender]
+bool on_catalog_buy_gift(Hotel& h, Connection& c, Reader& r);
 
 }  // namespace hotel

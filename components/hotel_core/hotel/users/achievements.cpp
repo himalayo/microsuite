@@ -61,6 +61,7 @@ Progressed progress_achievement(Hotel& h, User& user, const Achievement& a, int3
     if (old_level && old_level->level == before.level_count && current >= old_level->progress) return Progressed::AlreadyDone;
 
     user.set_achievement_progress(a.id, current + amount);
+    h.events.publish(h, AchievementProgressed{user, a.id});
     const std::optional<AchievementLevel> new_level = achievement_state(a, current + amount).current;
     if (!new_level || (old_level && old_level->level == new_level->level && new_level->level < before.level_count)) {
         if (c) send(*c, AchievementProgressComposer{user, a});
@@ -180,15 +181,80 @@ void progress_now(Hotel& h, User& user, std::string_view name, const Achievement
 
 }  // namespace
 
-void progress_achievement_named(Hotel& h, User& user, std::string_view name, AchievementAmount amount) {
-    if (h.achievements.known(name)) return progress_now(h, user, name, amount);
-    const bool queued = h.achievements.fetch(std::string(name), [&h, ref = user.ref(), name = std::string(name), amount](bool ok) {
+namespace {
+
+// Makes the user's waiting progress, in order, while the achievements are known; at the first that is not, looks it up and carries on
+// once Redis has answered. A name Redis cannot give is dropped (logged).
+void work_through(Hotel& h, UserRef ref, int32_t user_id) {
+    AchievementStore& store = h.achievements;
+    for (;;) {
+        auto it = store.waiting.find(user_id);
+        if (it == store.waiting.end()) return;
         User* u = h.users.find(ref);
-        if (!u) return;
-        if (!ok) return LOGW(TAG, "Redis unavailable: %s not progressed for user %ld", name.c_str(), long(u->id));
-        progress_now(h, *u, name, amount);
-    });
-    if (!queued) LOGW(TAG, "Redis queue full: %.*s not progressed for user %ld", int(name.size()), name.data(), long(user.id));
+        if (!u || it->second.queue.empty()) return void(store.waiting.erase(it));
+        it->second.busy = true;
+        AchievementStore::Waiting& next = it->second.queue.front();
+        if (store.known(next.name)) {
+            AchievementStore::Waiting w = std::move(next);
+            it->second.queue.pop_front();
+            progress_now(h, *u, w.name, w.amount);  // which may queue more, behind
+            continue;
+        }
+        const bool queued = store.fetch(next.name, [&h, ref, user_id](bool ok) {
+            auto it = h.achievements.waiting.find(user_id);
+            if (it == h.achievements.waiting.end() || it->second.queue.empty()) return;
+            if (!ok) {
+                LOGW(TAG, "Redis unavailable: %s not progressed for user %ld", it->second.queue.front().name.c_str(), long(user_id));
+                it->second.queue.pop_front();
+            }
+            work_through(h, ref, user_id);
+        });
+        if (queued) return;
+        LOGW(TAG, "Redis queue full: %s not progressed for user %ld", next.name.c_str(), long(user_id));
+        it->second.queue.pop_front();
+    }
+}
+
+}  // namespace
+
+void progress_achievement_named(Hotel& h, User& user, std::string_view name, AchievementAmount amount) {
+    auto it = h.achievements.waiting.find(user.id);
+    if (it == h.achievements.waiting.end() && h.achievements.known(name)) return progress_now(h, user, name, amount);
+    AchievementStore::WaitingFor& w = h.achievements.waiting[user.id];
+    w.queue.push_back({std::string(name), std::move(amount)});
+    if (!w.busy) work_through(h, user.ref(), user.id);
+}
+
+void hold_achievements(Hotel& h, const User& user) {
+    AchievementStore::WaitingFor& w = h.achievements.waiting[user.id];
+    w.queue.clear();  // what a login before this one left, never released
+    w.busy = true;
+}
+
+void release_achievements(Hotel& h, User& user, const std::function<void()>& first) {
+    auto it = h.achievements.waiting.find(user.id);
+    std::deque<AchievementStore::Waiting> waited;
+    if (it != h.achievements.waiting.end()) {
+        waited = std::move(it->second.queue);
+        h.achievements.waiting.erase(it);
+    }
+    first();
+    if (waited.empty()) return;
+    AchievementStore::WaitingFor& w = h.achievements.waiting[user.id];
+    for (AchievementStore::Waiting& x : waited) w.queue.push_back(std::move(x));
+    if (!w.busy) work_through(h, user.ref(), user.id);
+}
+
+void progress_achievement_later(Hotel& h, User& user, std::string_view name, int32_t amount) {
+    if (user.online()) return progress_achievement_named(h, user, name, amount);
+    for (auto& [queued, total] : user.achievement_queue)
+        if (queued == name) {
+            total = int32_t(std::clamp<int64_t>(int64_t(total) + amount, INT32_MIN, INT32_MAX));
+            return user.mark_saved();
+        }
+    if (user.achievement_queue.size() >= 64) return;
+    user.achievement_queue.emplace_back(std::string(name), amount);
+    user.mark_saved();
 }
 
 }  // namespace hotel

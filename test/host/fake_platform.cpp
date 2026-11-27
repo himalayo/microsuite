@@ -13,6 +13,7 @@
 
 namespace fake {
 int64_t now_us = 0;
+int64_t wall_offset_us = DEFAULT_WALL_OFFSET_US;
 std::vector<Sent> sent;
 std::vector<int> closed;
 bool send_fails = false;
@@ -38,6 +39,7 @@ int run_posted() {
 
 void reset() {
     now_us = 0;
+    wall_offset_us = DEFAULT_WALL_OFFSET_US;
     sent.clear();
     closed.clear();
     send_fails = false;
@@ -49,6 +51,8 @@ void reset() {
 namespace platform {
 
 int64_t now_us() { return fake::now_us; }
+
+int64_t wall_us() { return fake::now_us + fake::wall_offset_us; }
 
 void random_bytes(std::span<uint8_t> out) {
     static uint8_t next = 0;

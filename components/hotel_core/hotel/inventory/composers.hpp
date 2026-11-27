@@ -15,9 +15,14 @@
 #include "hotel/inventory/effects.hpp"
 #include "hotel/inventory/items.hpp"
 #include "hotel/items/definitions.hpp"
+#include "hotel/items/interaction.hpp"
 #include "hotel/protocol/composer.hpp"
 #include "hotel/protocol/packets.hpp"
 #include "hotel/users/users.hpp"
+
+namespace hotel::items::interactions {
+const Interaction& song_disk();  // hotel/items/interactions/interactions.hpp
+}
 
 namespace hotel {
 
@@ -123,6 +128,12 @@ public:
     InventoryRefreshComposer() : Composer(packets::out::INVENTORY_REFRESH) {}
 };
 
+// Arcturus's serializeExtradata of an item out of a room: its interaction's data, then a limited item's numbers.
+inline void write_item_data(Writer& w, const inventory::Item& item, const items::ItemDefinition& d) {
+    d.interaction_traits().write_data(w, item.extradata, item.limited() ? 256 : 0);
+    if (item.limited()) w.i32(item.limited_number).i32(item.limited_stack);
+}
+
 // One item of the inventory, with its definition.
 struct InventoryEntry {
     const inventory::Item* item;
@@ -150,7 +161,7 @@ private:
     static void write(Writer& w, const inventory::Item& item, const items::ItemDefinition& d) {
         const std::string& name = d.name();
         const char type = char(d.type());  // the letter: "S", "I"...
-        w.i32(item.id).str(std::string_view(&type, 1)).i32(item.id).i32(d.sprite_id());
+        w.i32(item.from_gift ? -item.id : item.id).str(std::string_view(&type, 1)).i32(item.id).i32(d.sprite_id());
         // Wallpaper, floors, landscapes, posters and song disks: a category, then their state as a plain string.
         int32_t category = 0;
         if (name == "landscape") category = 4;
@@ -161,25 +172,18 @@ private:
         if (category) {
             w.i32(category).i32(0).str(item.extradata);
         } else {
-            w.i32(name == "gnome_box" ? 13 : 1);
-            w.i32(item.limited() ? 256 : 0).str(item.extradata);  // InteractionDefault's serializeExtradata
-            if (item.limited()) w.i32(item.limited_number).i32(item.limited_stack);
+            // A gift's first int is its wrapping (Arcturus's colour * 1000 + ribbon), as the floor's int after the data is.
+            w.i32(name == "gnome_box" ? 13 : d.interaction_traits().floor_extra(item.extradata, false));
+            write_item_data(w, item, d);
         }
         w.boolean(d.allow_recycle()).boolean(d.allow_trade()).boolean(!item.limited() && d.allow_inventory_stack());
         w.boolean(d.allow_marketplace()).i32(-1).boolean(true).i32(-1);
         if (d.type() == items::FurnitureType::Floor) {
             w.str("");
-            w.i32(name == "song_disk" ? song_id(item.extradata) : 1);
+            // A song_disk's song (Arcturus goes by the name: its extradata's last line), a gift's wrapping, else 1.
+            const items::Interaction& traits = name == "song_disk" ? items::interactions::song_disk() : d.interaction_traits();
+            w.i32(traits.floor_extra(item.extradata, false));
         }
-    }
-
-    // A song disk's extradata ends with its song's id, on a line of its own. Arcturus fails the whole packet when it does not.
-    static int32_t song_id(std::string_view extradata) {
-        const size_t nl = extradata.rfind('\n');
-        const std::string_view last = nl == std::string_view::npos ? extradata : extradata.substr(nl + 1);
-        int32_t id = 0;
-        const auto [end, ec] = std::from_chars(last.data(), last.data() + last.size(), id);
-        return ec == std::errc{} && end == last.data() + last.size() ? id : 0;
     }
 
     int32_t total_;

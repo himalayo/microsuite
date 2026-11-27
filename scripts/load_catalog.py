@@ -16,9 +16,16 @@ that page in RAM:
     catalog:offer         hash: "<page>:<offer>" -> what buying it from that page needs: the page's rank and layout, then the offer;
                           "-1:<offer>" for those with an offer_id, which the client may buy without saying from where
     catalog:featured      the front page's featured slots, one a line
-    catalog:gifts         hash: wrappers and boxes, the sprite ids of gift_wrappers, comma-separated
+    catalog:gifts         hash: wrappers and boxes, the sprite ids of gift_wrappers, comma-separated; and each sprite id, the
+                          item (items_base id) a gift wrapped in it is
     catalog:club_gifts    list: the offers of the club_gift page Arcturus's getCatalogPageByLayout finds (visible, enabled, rank
                           below 2; the lowest id of several), as catalog:offers:<id> has them
+    catalog:offer_ids     hash: offer_id -> the id of the offer that has it (the last loaded, as Arcturus's offerDefs), for those
+                          above 0: what catalog:offer has under "-1:<id>"
+    catalog:club_offers   list: the enabled catalog_club_offers, by id, one a line: id, name, days, credits, points, points_type,
+                          vip (1 for type VIP), deal (0 or 1)
+    catalog:recycler      list: the recycler's prizes (recycler_prizes whose furniture there is), by rarity then furniture, one a
+                          line: rarity, definition (items_base id), item_name, type (s or i), sprite_id
     catalog:sold          hash: offer id -> limited editions sold; set from limited_sells only where it has no count yet, so the
                           hotel's sales survive loading the catalog again. Never deleted here.
 
@@ -173,6 +180,7 @@ def main():
 
     offers = {}  # page id -> {offer id: (order_number, line)}
     offer_ids = {}  # page id -> its offers' offer_ids, as page.addOfferId
+    offer_defs = {}  # offer_id -> offer id, as Arcturus's offerDefs
     for item in sorted(items_rows, key=lambda r: as_int(r["id"]) or 0):
         if item["item_ids"] == "0" or "HABBO_CLUB_" in (item["catalog_name"] or ""):
             continue  # Arcturus's club offers are its club_buy page's, which the hotel does not sell
@@ -185,6 +193,8 @@ def main():
             continue
         if int(item["id"]) not in offers.get(page, {}) and int(item["offer_id"]) != -1:
             offer_ids.setdefault(page, []).append(item["offer_id"])
+            if int(item["offer_id"]) > 0:
+                offer_defs[int(item["offer_id"])] = int(item["id"])
         offers.setdefault(page, {})[int(item["id"])] = (int(item["order_number"]), line)  # a repeated id: its last row
     own = {i: dict(o) for i, o in offers.items()}
     for i, p in pages.items():  # includes: the other pages' offers too, as Arcturus's putAll
@@ -214,10 +224,14 @@ def main():
                                    row["expire_timestamp"]]))
     # As Arcturus's loadGiftWrappers reads them: rows of another type, and ids that are not ints, are left out. By sprite id.
     gifts = {"wrappers": [], "boxes": []}
+    gift_items = {}  # giftWrappers and giftFurnis by sprite: a wrapper's wins, as Arcturus looks there first
     for row in sorted(read_dump(None, "gift_wrappers", text), key=lambda r: as_int(r["sprite_id"]) or 0):
         kind = {"wrapper": "wrappers", "gift": "boxes"}.get(row["type"])
-        if kind and as_int(row["sprite_id"]) is not None:
-            gifts[kind].append(str(as_int(row["sprite_id"])))
+        sprite, item = as_int(row["sprite_id"]), as_int(row["item_id"])
+        if kind and sprite is not None:
+            gifts[kind].append(str(sprite))
+            if item is not None and (kind == "wrappers" or str(sprite) not in gift_items):
+                gift_items[str(sprite)] = str(item)
 
     cfg = hotel_secrets.read()
     r = Redis(cfg["REDIS_HOST"], cfg["REDIS_PORT"], cfg["REDIS_PASSWORD"])
@@ -253,7 +267,41 @@ def main():
         commands.append(("RPUSH", "catalog:club_gifts", *chunks(sorted_lines(offers[club_gift[0]]))))
     if featured:
         commands.append(("SET", "catalog:featured", "\n".join(featured) + "\n"))
-    commands.append(("HSET", "catalog:gifts", "wrappers", ",".join(gifts["wrappers"]), "boxes", ",".join(gifts["boxes"])))
+    # The marketplace lists only furniture the catalog sells, by its catalog_items rows (Arcturus joins catalog_items.item_ids to the
+    # definition's id as MySQL compares a string to a number: by its leading digits), each row once: their catalog names.
+    market = {}
+    for item in items_rows:
+        m = re.match(r"\s*[+-]?\d+", item["item_ids"] or "")
+        if m and int(m.group()) > 0:
+            market.setdefault(int(m.group()), []).append((item["catalog_name"] or "").replace("\t", " ").replace("\n", " "))
+    fields = sorted(market.items())
+    for k in range(0, len(fields), 500):
+        commands.append(("HSET", "catalog:market", *[x for d, names in fields[k:k + 500] for x in (str(d), "\t".join(names))]))
+    if offer_defs:
+        commands.append(("HSET", "catalog:offer_ids", *[str(x) for pair in sorted(offer_defs.items()) for x in pair]))
+    club = []
+    for row in sorted(read_dump(None, "catalog_club_offers", text), key=lambda r: as_int(r["id"]) or 0):
+        numbers = [as_int(row[k]) for k in ("id", "days", "credits", "points", "points_type")]
+        if None in numbers or not clean(row["name"]):
+            skipped.append(f"catalog_club_offers row {row['id']} (a number that does not parse, or a tab or newline in its name)")
+        elif flag(row["enabled"]):
+            i, days, credits, points, points_type = numbers
+            club.append("\t".join(map(str, [i, row["name"], days, credits, points, points_type,
+                                             1 if row["type"].upper() == "VIP" else 0, 1 if flag(row["deal"]) else 0])))
+    if club:
+        commands.append(("RPUSH", "catalog:club_offers", *club))
+    prizes = set()
+    for row in read_dump(None, "recycler_prizes", text):
+        rarity, definition = as_int(row.get("rarity")), as_int(row.get("item_id"))
+        if rarity is None or definition is None or definition not in furniture:
+            skipped.append(f"recycler_prizes row {row.get('id')} (a number that does not parse, or no such furniture)")
+            continue
+        prizes.add((rarity, definition))  # each once in its rarity, as Arcturus's sets hold them
+    if prizes:
+        commands.append(("RPUSH", "catalog:recycler", *["\t".join(map(str, [rarity, d, furniture[d]["item_name"], furniture[d]["type"].lower(),
+                                                                          furniture[d]["sprite_id"]])) for rarity, d in sorted(prizes)]))
+    commands.append(("HSET", "catalog:gifts", "wrappers", ",".join(gifts["wrappers"]), "boxes", ",".join(gifts["boxes"]),
+                     *[x for kv in gift_items.items() for x in kv]))
     for item in items_rows:
         if as_int(item["limited_stack"]) and as_int(item["limited_stack"]) > 0 and as_int(item["limited_sells"]) is not None:
             commands.append(("HSETNX", "catalog:sold", item["id"], item["limited_sells"]))
@@ -263,7 +311,7 @@ def main():
     for s in skipped:
         print(f"left out {s}")
     print(f"loaded {len(pages)} catalog pages ({len(index)} in the index), {sum(map(len, own.values()))} offers, "
-          f"{len(featured)} featured slots into Redis at {cfg['REDIS_HOST']}:{cfg['REDIS_PORT']} (replaced {len(old)} keys)")
+          f"{len(featured)} featured slots, {len(club)} club offers into Redis at {cfg['REDIS_HOST']}:{cfg['REDIS_PORT']} (replaced {len(old)} keys)")
 
 
 if __name__ == "__main__":

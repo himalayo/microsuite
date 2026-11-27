@@ -13,8 +13,11 @@
 #include "hotel/catalog/composers.hpp"
 #include "hotel/common/text.hpp"
 #include "hotel/hotel.hpp"
+#include "hotel/common/java.hpp"
 #include "hotel/inventory/composers.hpp"
+#include "hotel/items/gifts.hpp"
 #include "hotel/protocol/codec.hpp"
+#include "hotel/users/achievements.hpp"
 #include "hotel/users/composers.hpp"
 #include "hotel/users/users.hpp"
 #include "platform/platform.hpp"
@@ -119,7 +122,7 @@ void unavailable(Connection& c, int32_t code) { send(c, AlertPurchaseUnavailable
 
 // "name<TAB>day-month-year<TAB>text": a trophy's inscription, as Arcturus writes it, without its word filter.
 std::string inscription(const User& u, std::string_view text) {
-    const std::time_t t = std::time(nullptr);
+    const std::time_t t = std::time_t(core::unix_now_s());
     std::tm tm{};
     localtime_r(&t, &tm);
     std::string body(text::cut_chars(text, TROPHY_TEXT_MAX));
@@ -290,6 +293,142 @@ void purchase(Hotel& h, User& u, Connection& c, std::shared_ptr<Pending> p) {
     }
 }
 
+// ---- gifts: Arcturus's CatalogBuyItemAsGiftEvent ----
+
+// What buying as a gift was asked for, until Redis answers.
+struct GiftOrder {
+    int32_t page_id = 0, sprite_id = 0, color = 0, ribbon = 0;
+    std::string extradata, username, message;
+    bool show_sender = false;
+};
+
+constexpr const char* GIFT_IMAGE = "${image.library.url}notifications/gift.gif";
+constexpr const char* GIFT_RECEIVED = "%username% gave you a gift!";  // generic.gift.received
+constexpr const char* GIFT_RECEIVED_ANONYMOUS = "You've received a gift!";
+
+template <size_t N>
+bool one_of(const int32_t (&list)[N], int32_t v) { return std::ranges::find(list, v) != std::end(list); }
+
+// The gift made and handed over, the buyer paying: the rest of the event, once everything is known to be possible. number: the
+// limited edition's, or 0.
+void complete_gift(Hotel& h, User& u, Connection& c, Pending& p, const GiftOrder& order, int32_t gift_definition, int32_t number) {
+    const Offer& o = p.entry.offer;
+    User* to = h.users.find_by_username(order.username);
+    if (!to || (p.credits > 0 && u.credits() < p.credits) || (p.points > 0 && u.currency(o.points_type) < p.points)) {
+        if (number) LOGW(TAG, "limited edition %ld of offer %ld sold to nobody", long(number), long(o.id));
+        return fail(c, AlertPurchaseFailedComposer::SERVER_ERROR);
+    }
+    items::Gift gift{.color = order.color, .ribbon = order.ribbon, .show_sender = order.show_sender, .message = order.message,
+                     .sender = std::string(u.username()), .look = u.look()};
+
+    for (const Product& pr : o.products) {
+        switch (gives(pr)) {
+            case Gives::Badge:  // to the receiver, not in the gift
+                if (!to->inventory.badges.find(pr.name)) {
+                    const inventory::Badge& b = to->inventory.badges.add(std::string(pr.name));
+                    if (to->online()) send_to(*to, AddUserBadgeComposer{b});
+
+                }
+                break;
+            case Gives::Trophy: {
+                std::string_view text = p.extradata;
+                if (pr.interaction == "badge_display" && !u.inventory.badges.find(p.extradata)) text = "UMAD";
+                gift.items.push_back({0, pr.definition_id, inscription(u, text), number, number ? o.limited_stack : 0});
+                break;
+            }
+            case Gives::Teleports: gift.items.push_back({0, pr.definition_id, p.extradata, number, number ? o.limited_stack : 0}); [[fallthrough]];
+            case Gives::Furniture: gift.items.push_back({0, pr.definition_id, p.extradata, number, number ? o.limited_stack : 0}); break;
+            case Gives::Effect:
+            case Gives::Unsupported: break;  // refused before
+        }
+    }
+    // The items' ids first, then the gift's, as Arcturus makes them.
+    bool ids = !to->inventory.items.full();
+    for (items::WrappedItem& w : gift.items) ids = ids && (w.id = inventory::ItemsComponent::take_id()) != 0;
+    std::string data = gift.to_extradata();
+    const inventory::Item* item = ids && data.size() <= inventory::ItemsComponent::MAX_EXTRADATA
+                                      ? to->inventory.items.add(gift_definition, std::move(data))
+                                      : nullptr;
+    if (!item) {
+        LOGW(TAG, "user %ld's gift to user %ld not made: their inventory is full, or it holds too much", long(u.id), long(to->id));
+        if (number) LOGW(TAG, "limited edition %ld of offer %ld sold to nobody", long(number), long(o.id));
+        return fail(c, AlertPurchaseFailedComposer::SERVER_ERROR);
+    }
+    const int32_t gift_id = item->id;
+    if (u.id != to->id) progress_achievement_named(h, u, "GiftGiver", 1);
+    if (to->online()) {
+        send_to(*to, AddHabboItemComposer{AddHabboItemComposer::CATEGORY_FURNI, gift_id});
+        send_to(*to, InventoryRefreshComposer{});
+        const std::string message =
+            order.show_sender ? replace_all(GIFT_RECEIVED, "%username%", u.username()) : std::string(GIFT_RECEIVED_ANONYMOUS);
+        const BubbleAlertComposer::Value values[] = {{"display", "BUBBLE"}, {"image", GIFT_IMAGE}, {"message", message}};
+        send_to(*to, BubbleAlertComposer{"received.badge", values});
+    }
+    // Offline, it waits for the receiver's next login (Arcturus's users_achievements_queue).
+    if (u.id != to->id) progress_achievement_later(h, *to, "GiftReceiver", 1);
+    if (p.credits > 0 && !allowed(u.rank().infinite_credits, false)) {
+        u.set_credits(int32_t(u.credits() - p.credits));
+        send(c, UserCreditsComposer{u});
+    }
+    if (p.points > 0 && !allowed(u.rank().infinite_points, false)) {
+        const int32_t balance = u.add_currency(o.points_type, int32_t(-p.points));
+        send(c, UserPointsComposer{balance, int32_t(-p.points), o.points_type});
+    }
+    send(c, PurchaseOKComposer{o, 0});
+}
+
+// The checks of the event once Redis has given the offer and what the wrapping is.
+void purchase_gift(Hotel& h, User& u, Connection& c, std::shared_ptr<Pending> p, std::shared_ptr<GiftOrder> order,
+                   int32_t gift_definition) {
+    const Offer& o = p->entry.offer;
+    const int64_t now_s = core::now_us() / core::US_PER_S;
+    if (p->entry.page_min_rank > u.rank().id) return unavailable(c, AlertPurchaseUnavailableComposer::ILLEGAL);
+    if (o.club_only && !u.inventory.club.active(now_s)) return unavailable(c, AlertPurchaseUnavailableComposer::REQUIRES_CLUB);
+    if (!o.allow_gift) return unavailable(c, AlertPurchaseUnavailableComposer::ILLEGAL);
+    p->credits = o.credits, p->points = o.points;
+    if (p->credits > u.credits() || p->points > u.currency(o.points_type)) return unavailable(c, AlertPurchaseUnavailableComposer::ILLEGAL);
+    User* to = h.users.find_by_username(order->username);
+    if (!to) return (void)send(c, GiftReceiverNotFoundComposer{});
+    for (const Product& pr : o.products)
+        if (gives(pr) == Gives::Badge && to->inventory.badges.find(pr.name))
+            return fail(c, AlertPurchaseFailedComposer::ALREADY_HAVE_BADGE);
+    if (o.amount > 1 || o.products.size() > 1) return fail(c, AlertPurchaseFailedComposer::SERVER_ERROR);
+    for (const Product& pr : o.products) {
+        if (pr.amount > 1) return fail(c, AlertPurchaseFailedComposer::SERVER_ERROR);
+        if (pr.amount < 1) continue;
+        if (pr.name.find("avatar_effect") != std::string_view::npos || gives(pr) == Gives::Effect) {
+            fail(c, AlertPurchaseFailedComposer::SERVER_ERROR);
+            return (void)send(c, GenericAlertComposer{"Sorry! This item cannot be bought yet!"});  // error.catalog.buy.not_yet
+        }
+        if (gives(pr) == Gives::Unsupported) return fail(c, AlertPurchaseFailedComposer::SERVER_ERROR);
+    }
+    if (!o.limited()) return complete_gift(h, u, c, *p, *order, gift_definition, 0);
+    const std::string token = "catalog:sale:" + sale_token();
+    u.catalog.purchasing = true;
+    const bool queued = query_for(h, u, {{"EVAL", SELL_LIMITED, "2", catalog::SOLD_KEY, token, std::to_string(o.id),
+                                          std::to_string(o.limited_stack)}},
+                                  [p, order, gift_definition](Hotel& h, User& u, core::redis::Result& res) {
+                                      u.catalog.purchasing = false;
+                                      Connection* c = connection_of(u);
+                                      const Reply* n = res.ok ? &res.replies[0] : nullptr;
+                                      if (!n || n->type != Reply::Type::Integer || n->integer < 0 || n->integer > INT32_MAX) {
+                                          if (c) fail(*c, AlertPurchaseFailedComposer::SERVER_ERROR);
+                                          return;
+                                      }
+                                      if (!c) {
+                                          if (n->integer) LOGW(TAG, "limited edition %ld of offer %ld sold to nobody: gone offline",
+                                                               long(n->integer), long(p->entry.offer.id));
+                                          return;
+                                      }
+                                      if (n->integer == 0) return (void)send(*c, AlertLimitedSoldOutComposer{});
+                                      complete_gift(h, u, *c, *p, *order, gift_definition, int32_t(n->integer));
+                                  });
+    if (!queued) {
+        u.catalog.purchasing = false;
+        fail(c, AlertPurchaseFailedComposer::SERVER_ERROR);
+    }
+}
+
 }  // namespace
 
 int64_t discounted_price(int32_t price, int32_t count, bool bulk) {
@@ -360,6 +499,60 @@ bool on_catalog_buy(Hotel& h, Connection& c, Reader& r) {
             return fail(*c, AlertPurchaseFailedComposer::SERVER_ERROR);
         }
         purchase(h, u, *c, std::move(p));
+    });
+    if (!queued) {
+        u.catalog.purchasing = false;
+        fail(c, AlertPurchaseFailedComposer::SERVER_ERROR);
+    }
+    return true;
+}
+
+bool on_catalog_buy_gift(Hotel& h, Connection& c, Reader& r) {
+    auto order = std::make_shared<GiftOrder>();
+    order->page_id = r.i32();
+    const int32_t offer_id = r.i32();
+    order->extradata = std::string(r.str());
+    order->username = std::string(r.str());
+    order->message = std::string(r.str());
+    order->sprite_id = r.i32(), order->color = r.i32(), order->ribbon = r.i32();
+    order->show_sender = r.boolean();
+    if (!r.ok()) return true;
+    User& u = *c.user;
+    const int64_t now_s = core::now_us() / core::US_PER_S;
+    if (now_s - u.catalog.last_gift_s < PURCHASE_COOLDOWN_S && u.catalog.last_gift_s != 0) {
+        fail(c, AlertPurchaseFailedComposer::SERVER_ERROR);
+        return true;
+    }
+    u.catalog.last_gift_s = now_s;
+    if (u.catalog.purchasing) {
+        fail(c, AlertPurchaseFailedComposer::SERVER_ERROR);
+        return true;
+    }
+    order->message = std::string(text::cut_chars(order->message, items::GIFT_MESSAGE_MAX));
+    std::erase(order->message, '\t');
+    const std::string field = std::to_string(order->page_id) + ":" + std::to_string(offer_id);
+    u.catalog.purchasing = true;
+    const bool queued = query_for(h, u, {{"HGET", catalog::GIFTS_KEY, std::to_string(order->sprite_id)}, {"HGET", catalog::OFFER_KEY, field}},
+                                  [order](Hotel& h, User& u, core::redis::Result& res) {
+        u.catalog.purchasing = false;
+        Connection* c = connection_of(u);
+        if (!c) return;
+        if (!res.ok) return fail(*c, AlertPurchaseFailedComposer::SERVER_ERROR);
+        // The wrapping first: a sprite of gift_wrappers, and a box and ribbon the configuration offers.
+        int32_t gift_definition = 0;
+        if (!res.replies[0].is_bulk() || !java::parse_int(res.replies[0].str, gift_definition))
+            return fail(*c, AlertPurchaseFailedComposer::SERVER_ERROR);
+        if (!one_of(GiftConfigurationComposer::BOX_TYPES, order->color) || !one_of(GiftConfigurationComposer::RIBBON_TYPES, order->ribbon))
+            return fail(*c, AlertPurchaseFailedComposer::SERVER_ERROR);
+        if (!h.users.find_by_username(order->username)) return (void)send(*c, GiftReceiverNotFoundComposer{});
+        if (!res.replies[1].is_bulk()) return fail(*c, AlertPurchaseFailedComposer::SERVER_ERROR);  // not on that page
+        auto p = std::make_shared<Pending>();
+        p->value = std::move(res.replies[1].str);
+        std::optional<catalog::PurchaseEntry> entry = catalog::PurchaseEntry::parse(p->value);
+        if (!entry) return fail(*c, AlertPurchaseFailedComposer::SERVER_ERROR);
+        p->entry = std::move(*entry);
+        p->extradata = order->extradata;
+        purchase_gift(h, u, *c, std::move(p), order, gift_definition);
     });
     if (!queued) {
         u.catalog.purchasing = false;

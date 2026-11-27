@@ -169,4 +169,38 @@ private:
     Error error_;
 };
 
+// An invitation to the sender's room (Arcturus's RoomInviteComposer).
+class RoomInviteComposer : public Composer {
+public:
+    RoomInviteComposer(int32_t from_id, std::string_view message)
+        : Composer(packets::out::ROOM_INVITE), from_id_(from_id), message_(message) {}
+protected:
+    void body(Writer& w) const override { w.i32(from_id_).str(message_); }
+private:
+    int32_t from_id_;
+    std::string_view message_;
+};
+
+// Why a friend could not be followed (Arcturus's StalkErrorComposer).
+class FollowFriendFailedComposer : public Composer {
+public:
+    enum class Error : int32_t { NotInFriendList = 0, FriendOffline = 1, FriendNotInRoom = 2, FriendBlockedFollowing = 3 };
+    explicit FollowFriendFailedComposer(Error e) : Composer(packets::out::FOLLOW_FRIEND_FAILED), error_(e) {}
+protected:
+    void body(Writer& w) const override { w.i32(int32_t(error_)); }
+private:
+    Error error_;
+};
+
+// Whether a room to make friends in was found (Arcturus's FriendFindingRoomComposer, which writes it as an int Nitro reads the
+// first byte of).
+class FindFriendsProcessResultComposer : public Composer {
+public:
+    explicit FindFriendsProcessResultComposer(bool found) : Composer(packets::out::FIND_FRIENDS_PROCESS_RESULT), found_(found) {}
+protected:
+    void body(Writer& w) const override { w.boolean(found_); }
+private:
+    bool found_;
+};
+
 }  // namespace hotel

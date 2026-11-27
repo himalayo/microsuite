@@ -35,8 +35,22 @@ void save(Hotel&, const UserSaving& e) {
     add_pairs(o, "achievements", u.achievements(), &User::AchievementProgress::achievement_id, &User::AchievementProgress::progress);
     add_pairs(o, "currencies", u.currencies(), &Currency::type, &Currency::amount);
     add_bool(o, "nux", u.nux);
+    add(o, "talent_citizenship", u.talent_levels[0]);
+    add(o, "talent_helper", u.talent_levels[1]);
+    add_bool(o, "perk_trade", u.perk_trade);
     add_time(o, "created", u.created_s);
     add_time(o, "last_online", u.last_online_s);
+    if (u.login_streak) add(o, "login_streak", u.login_streak);
+    if (!u.achievement_queue.empty()) {
+        cJSON* q = cJSON_CreateArray();
+        for (const auto& [name, amount] : u.achievement_queue) {
+            cJSON* x = cJSON_CreateObject();
+            add(x, "name", name);
+            add(x, "amount", amount);
+            cJSON_AddItemToArray(q, x);
+        }
+        cJSON_AddItemToObject(o, "achievement_queue", q);
+    }
     cJSON* st = cJSON_CreateObject();
     add(st, "volume_system", u.settings.volume_system);
     add(st, "volume_furni", u.settings.volume_furni);
@@ -48,6 +62,8 @@ void save(Hotel&, const UserSaving& e) {
     add(st, "chat_color", u.settings.chat_color);
     cJSON_AddItemToObject(o, "settings", st);
     add_ids(o, "ignored", u.ignored);
+    add_ids(o, "crafting_recipes", u.crafting_recipes);
+    add_ids(o, "voted_rooms", u.voted_rooms);
 }
 
 void load(Hotel&, const UserLoading& e) {
@@ -70,6 +86,17 @@ void load(Hotel&, const UserLoading& e) {
     each_pair(o, "achievements", [&u](int32_t id, int32_t progress) { u.set_achievement_progress(id, progress); });
     each_pair(o, "currencies", [&u](int32_t type, int32_t amount) { u.set_currency(type, amount); });
     u.nux = boolean(o, "nux", u.nux);
+    u.talent_levels[0] = int32(o, "talent_citizenship", u.talent_levels[0]);
+    u.talent_levels[1] = int32(o, "talent_helper", u.talent_levels[1]);
+    u.perk_trade = boolean(o, "perk_trade", u.perk_trade);
+    u.login_streak = int32(o, "login_streak", 0);
+    u.achievement_queue.clear();
+    const cJSON* queued = nullptr;
+    cJSON_ArrayForEach(queued, item(o, "achievement_queue")) {
+        std::string name = string(queued, "name");
+        if (!name.empty() && name.size() <= 64 && u.achievement_queue.size() < 64)
+            u.achievement_queue.emplace_back(std::move(name), int32(queued, "amount", 0));
+    }
     u.created_s = time_s(o, "created", u.created_s);
     u.last_online_s = time_s(o, "last_online", u.last_online_s);
     if (const cJSON* st = item(o, "settings"); cJSON_IsObject(st)) {
@@ -83,6 +110,14 @@ void load(Hotel&, const UserLoading& e) {
         c.ui_flags = int32(st, "ui_flags", c.ui_flags);
         c.chat_color = int32(st, "chat_color", c.chat_color);
     }
+    u.voted_rooms.clear();
+    each_id(o, "voted_rooms", [&u](int32_t id) {
+        if (!u.voted_for(id)) u.voted_rooms.push_back(id);
+    });
+    u.crafting_recipes.clear();
+    each_id(o, "crafting_recipes", [&u](int32_t id) {
+        if (std::ranges::find(u.crafting_recipes, id) == u.crafting_recipes.end()) u.crafting_recipes.push_back(id);
+    });
     u.ignored.clear();
     each_id(o, "ignored", [&u](int32_t id) {
         if (std::ranges::find(u.ignored, id) == u.ignored.end()) u.ignored.push_back(id);

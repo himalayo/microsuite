@@ -26,16 +26,6 @@ namespace hotel {
 
 int64_t pet_now_s() { return core::now_us() / core::US_PER_S; }
 
-std::pair<int32_t, int32_t> tile_in_front(int32_t x, int32_t y, int32_t rotation) {
-    constexpr int32_t DX[] = {0, 1, 1, 1, 0, -1, -1, -1}, DY[] = {-1, -1, 0, 1, 1, 1, 0, -1};
-    const int32_t r = ((rotation % 8) + 8) % 8;
-    return {x + DX[r], y + DY[r]};
-}
-
-bool open_tile(const Room& room, int32_t x, int32_t y) {
-    return room.model_data && is_tile(*room.model_data, x, y) && tile_state(room, x, y) == TileState::Open;
-}
-
 PetInRoom pet_in_room(Hotel& h, Room& room, int32_t pet_id) {
     RoomUnit* unit = room.pet_unit(pet_id);
     Pet* pet = unit ? h.pets.store.find(pet_id) : nullptr;
@@ -122,7 +112,7 @@ bool on_place_pet(Hotel& h, Connection& c, Reader& r) {
         return send(c, PetIntComposer{packets::out::PET_PLACING_ERROR, PetIntComposer::FORBIDDEN_IN_FLAT}), true;
     Pet* pet = h.pets.store.find(pet_id);
     if (!pet || pet->owner_id != u.id || pet->room_id != 0) return true;
-    const auto pets = std::ranges::count_if(room->units, [](const RoomUnit& x) { return !x.is_user(); });
+    const auto pets = std::ranges::count_if(room->units, [](const RoomUnit& x) { return x.pet_id != 0; });
     if (pets >= MAX_PETS_IN_ROOM && u.rank().unlimited_pets != Access::Yes)
         return send(c, PetIntComposer{packets::out::PET_PLACING_ERROR, PetIntComposer::MAX_PETS}), true;
     int32_t tx = x, ty = y;
@@ -237,18 +227,7 @@ bool on_respect_pet(Hotel& h, Connection& c, Reader& r) {
     const auto [pet, unit] = pet_in_room(h, *room, pet_id);
     User& u = *c.user;
     if (!pet || u.pet_respect_points_to_give() == 0) return true;
-    // Arcturus's getClosestAdjacentTile: of the open tiles around the pet, with no user on them but this one, the nearest.
-    constexpr int32_t AROUND[] = {4, 0, 2, 6, 1, 7, 3, 5};
-    std::optional<std::pair<int32_t, int32_t>> goal;
-    double best = 0;
-    for (const int32_t rotation : AROUND) {
-        const auto [tx, ty] = tile_in_front(unit->x, unit->y, rotation);
-        if (!open_tile(*room, tx, ty)) continue;
-        const bool mine = me->x == tx && me->y == ty;
-        if (!mine && std::ranges::any_of(room->users(), [&](const RoomUnit& x) { return x.x == tx && x.y == ty; })) continue;
-        const double d = std::hypot(double(tx - me->x), double(ty - me->y));
-        if (!goal || d < best) goal = {tx, ty}, best = d;
-    }
+    const std::optional<std::pair<int32_t, int32_t>> goal = closest_adjacent_tile(*room, *me, unit->x, unit->y);
     if (!goal) return true;
     walk_to(*room, *me, goal->first, goal->second);
     if (me->x == goal->first && me->y == goal->second) return respect_pet(h, *room, u, *pet), true;

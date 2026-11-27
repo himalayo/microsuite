@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "core/accounts.hpp"
+#include "core/clock.hpp"
 #include "helpers.hpp"
 #include "hotel/forums/forum.hpp"
 #include "hotel/groups/group.hpp"
@@ -464,14 +465,15 @@ void unix_offset_steady() {
         fake::now_us = base + us;
         CHECK(core::unix_offset_s() == first);
     }
-    fake::now_us = base + 3600 * core::US_PER_S;  // the clock an hour on, the wall clock not: a step, taken again
-    CHECK(core::unix_offset_s() == first - 3600);
     fake::now_us = base;
+    fake::wall_offset_us -= 3600 * core::US_PER_S;  // the wall clock set an hour back (SNTP): a step, taken again
+    CHECK(core::unix_offset_s() == first - 3600);
+    fake::wall_offset_us += 3600 * core::US_PER_S;
     CHECK(core::unix_offset_s() == first);
 }
 
 void times_saved_as_unix() {
-    const int64_t unix_now = int64_t(std::time(nullptr));
+    const int64_t unix_now = core::unix_now_s();
     const int64_t now_s = core::now_us() / core::US_PER_S;
     hotel::User u;
     const std::string saved = R"({"club": [{"start": )" + std::to_string(unix_now - 3600) + R"(, "duration": 864000, "active": true},

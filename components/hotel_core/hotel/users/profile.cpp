@@ -15,11 +15,22 @@
 #include "hotel/protocol/codec.hpp"
 #include "hotel/protocol/composer.hpp"
 #include "hotel/protocol/packets.hpp"
+#include "hotel/rooms/rooms.hpp"
 #include "hotel/users/users.hpp"
 
 namespace hotel {
 
 namespace {
+
+// A user's tags (Arcturus's RoomUserTagsComposer): the one every user has here.
+class UserTagsComposer : public Composer {
+public:
+    explicit UserTagsComposer(int32_t unit_id) : Composer(packets::out::USER_TAGS), unit_(unit_id) {}
+protected:
+    void body(Writer& w) const override { w.i32(unit_).i32(1).str("Arcturus Emulator"); }
+private:
+    int32_t unit_;
+};
 
 int64_t now_s() { return core::now_us() / core::US_PER_S; }
 
@@ -115,6 +126,14 @@ bool on_get_relationships(Hotel& h, Connection& c, Reader& r) {
     const User* user = h.users.find_by_id(id);
     if (!user) return true;
     return send(c, RelationshipsComposer{*user, h.friends});
+}
+
+bool on_get_user_tags(Hotel&, Connection& c, Reader& r) {
+    const int32_t unit_id = r.i32();
+    if (!r.ok()) return false;
+    const RoomUnit* unit = c.user->room ? c.user->room->unit_by_id(unit_id) : nullptr;
+    if (unit && unit->is_user()) send(c, UserTagsComposer{unit_id});
+    return true;
 }
 
 }  // namespace hotel

@@ -10,6 +10,7 @@
 #include "hotel/rooms/expressions.hpp"
 #include "hotel/rooms/furniture.hpp"
 #include "hotel/rooms/rights.hpp"
+#include "hotel/rooms/settings.hpp"
 #include "hotel/users/composers.hpp"
 #include "hotel/users/users.hpp"
 #include "platform/platform.hpp"
@@ -105,7 +106,7 @@ void send_room_open(Hotel& h, User& u, Room& room) {
     if (room.paper_floor != "0.0") send_to(u, RoomPaintComposer{"floor", room.paper_floor});
     send_to(u, RoomPaintComposer{"landscape", room.paper_landscape});
     send_rights(h, u, room);
-    send_to(u, RoomScoreComposer{room.score, room.owner_id != u.id});  // no votes yet: anyone but the owner may vote
+    send_to(u, RoomScoreComposer{room.score, may_vote(room, u)});
     send_to(u, RoomEventComposer{});
     // Arcturus progresses RoomEntry here for a room of another's the user has not visited, but with hotel.room.enter.logs on (the
     // base data's setting) its logEnter has already marked the room visited by then, so it never does: neither does this.
@@ -206,7 +207,7 @@ void enter_room(Hotel& h, User& u, Room& room) {
     send_to(u, RoomUserStatusComposer{room.units, RoomUserStatusComposer::USERS});
     for (RoomUnit& x : room.users()) status_sent(x);
     h.events.publish(h, UnitEntered{room, room.units.back()});  // what the unit wears (hotel/rooms/listeners.hpp)
-    send_to(u, RoomUsersComposer{{}});  // bots
+    h.events.publish(h, UsersShown{room, u});  // its bots (hotel/bots/)
     send_to(u, RoomPaneComposer{room.id, is_room_owner(room, u)});
     send_to(u, RoomThicknessComposer{room});
     send_to(u, RoomDataComposer{room, u, false, true});
@@ -214,10 +215,11 @@ void enter_room(Hotel& h, User& u, Room& room) {
     send_to(u, RoomFloorItemsComposer{room, h.users});
     h.events.publish(h, FurnitureShown{room});
     h.events.publish(h, OtherUnitsShowing{room, u});  // its pets (hotel/pets/)
-    // What everyone in the room, the newcomer too, is doing: dancing, wearing an effect, idle. And who ignores whom, both ways, so
+    // What everyone in the room, the newcomer too, is doing: dancing, carrying something, wearing an effect, idle. And who ignores whom, both ways, so
     // each client knows whose chat it will not get.
     for (const RoomUnit& x : room.users()) {
         if (x.dance > 0) send_to(u, RoomUnitValueComposer{packets::out::ROOM_USER_DANCE, x.id, x.dance});
+        if (x.hand_item > 0) send_to(u, RoomUnitValueComposer{packets::out::ROOM_USER_HAND_ITEM, x.id, x.hand_item});
         if (x.effect > 0) send_to(u, RoomUserEffectComposer{x.id, x.effect});
         if (is_idle(x)) send_to(u, RoomUnitIdleComposer{x.id, true});
         if (x.user->ignores(u)) send_to(*x.user, IgnoreResultComposer{IgnoreResultComposer::IGNORED, u.username()});

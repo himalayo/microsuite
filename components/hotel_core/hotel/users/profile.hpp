@@ -17,4 +17,8 @@ bool on_get_profile(Hotel& h, Connection& c, Reader& r);
 // [int32 user id]: Relationships, the user's friends counted by the relation the user picked for them, each with one of them.
 bool on_get_relationships(Hotel& h, Connection& c, Reader& r);
 
+// [int32 unit]: UserTags, the tags of the user that unit is in the user's room: "Arcturus Emulator" for everyone, the base data's
+// users_settings.tags default, as nothing sets them.
+bool on_get_user_tags(Hotel& h, Connection& c, Reader& r);
+
 }  // namespace hotel

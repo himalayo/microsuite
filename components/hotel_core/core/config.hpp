@@ -71,6 +71,12 @@ constexpr int SESSION_TTL_MIN_S = 5;  // shortest lifetime a client may request
 #ifndef HOTEL_MAX_PETS
 #define HOTEL_MAX_PETS 32  // pets kept, in rooms and inventories (hotel/pets/pet.hpp); more are not loaded
 #endif
+#ifndef HOTEL_MAX_BOTS
+#define HOTEL_MAX_BOTS 32  // bots kept, in rooms and inventories (hotel/bots/bot.hpp); more are not loaded
+#endif
+#ifndef HOTEL_MAX_MARKET_OFFERS
+#define HOTEL_MAX_MARKET_OFFERS 64  // marketplace offers kept, sold ones included (hotel/marketplace/market.hpp)
+#endif
 #ifndef HOTEL_MAX_SOCKETS
 #define HOTEL_MAX_SOCKETS 7  // the ESP32's httpd max_open_sockets, shared by every endpoint
 #endif
@@ -93,6 +99,8 @@ constexpr size_t MAX_FORUM_THREADS = HOTEL_MAX_FORUM_THREADS;
 constexpr size_t MAX_FORUM_POSTS = HOTEL_MAX_FORUM_POSTS;
 constexpr size_t MAX_FORUM_TEXT = HOTEL_MAX_FORUM_TEXT;
 constexpr size_t MAX_PETS = HOTEL_MAX_PETS;
+constexpr size_t MAX_BOTS = HOTEL_MAX_BOTS;
+constexpr size_t MAX_MARKET_OFFERS = HOTEL_MAX_MARKET_OFFERS;
 constexpr size_t MAX_SOCKETS = HOTEL_MAX_SOCKETS;  // the most WebSockets open at once on each endpoint
 constexpr int64_t AUTH_TIMEOUT_US = 5 * US_PER_S;  // a new WebSocket must authenticate within this
 

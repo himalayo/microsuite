@@ -61,6 +61,12 @@ void save_room(Hotel&, const RoomSaving& e) {
     add(o, "wall_height", r.wall_height);
     add_bool(o, "hide_wall", r.hide_wall);
     add_bool(o, "allow_pets", r.allow_pets);
+    add_bool(o, "allow_pets_eat", r.allow_pets_eat);
+    add_bool(o, "allow_walkthrough", r.allow_walkthrough);
+    add_bool(o, "staff_pick", r.staff_pick);
+    cJSON* words = cJSON_CreateArray();
+    for (const std::string& w : r.word_filter) cJSON_AddItemToArray(words, cJSON_CreateString(w.c_str()));
+    cJSON_AddItemToObject(o, "word_filter", words);
     add(o, "mute_option", r.mute_option);
     add(o, "kick_option", r.kick_option);
     add(o, "ban_option", r.ban_option);
@@ -124,6 +130,15 @@ void load_room(Hotel&, const RoomLoading& e) {
     r.wall_height = int32(o, "wall_height", r.wall_height);
     r.hide_wall = boolean(o, "hide_wall", r.hide_wall);
     r.allow_pets = boolean(o, "allow_pets", r.allow_pets);
+    r.allow_pets_eat = boolean(o, "allow_pets_eat", r.allow_pets_eat);
+    r.allow_walkthrough = boolean(o, "allow_walkthrough", r.allow_walkthrough);
+    r.staff_pick = boolean(o, "staff_pick", r.staff_pick);
+    r.word_filter.clear();
+    if (const cJSON* words = item(o, "word_filter"); cJSON_IsArray(words)) {
+        const cJSON* w = nullptr;
+        cJSON_ArrayForEach(w, words) if (cJSON_IsString(w) && std::ranges::find(r.word_filter, w->valuestring) == r.word_filter.end())
+            r.word_filter.emplace_back(w->valuestring);
+    }
     r.mute_option = int32(o, "mute_option", r.mute_option);
     r.kick_option = int32(o, "kick_option", r.kick_option);
     r.ban_option = int32(o, "ban_option", r.ban_option);
