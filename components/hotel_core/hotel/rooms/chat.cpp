@@ -95,7 +95,7 @@ void talk(Room& room, RoomUnit& unit, std::string message, int32_t emotion, int3
         const RoomChatComposer whisper{packets::out::ROOM_USER_WHISPER, unit.id, message, emotion, bubble};
         const std::string staff_text = "To " + std::string(target->username()) + ": " + message;
         const RoomChatComposer staff{packets::out::ROOM_USER_WHISPER, unit.id, staff_text, emotion, bubble};
-        for (RoomUnit& other : room.units) {
+        for (RoomUnit& other : room.users()) {
             User& h = *other.user;
             if (&h == target || &h == &u) {
                 if (!h.ignores(u)) send_chat(h, whisper, before, after);
@@ -110,7 +110,7 @@ void talk(Room& room, RoomUnit& unit, std::string message, int32_t emotion, int3
                                 bubble};
     const bool no_limit = u.rank().chat_no_limit == Access::Yes;
     const int64_t reach = room.chat_distance;
-    for (RoomUnit& other : room.units) {
+    for (RoomUnit& other : room.users()) {
         const int64_t dx = other.x - unit.x, dy = other.y - unit.y;
         const bool hears = shout || &other == &unit || no_limit || has_rights(room, *other.user) ||
                            (reach >= 0 && dx * dx + dy * dy <= reach * reach);
@@ -137,7 +137,7 @@ bool on_chat(Hotel& h, Connection& c, Reader& r, ChatType type) {
         if (space == std::string_view::npos) return true;
         const std::string_view name = text.substr(0, space);
         text.remove_prefix(space + 1);
-        for (RoomUnit& other : room->units)
+        for (RoomUnit& other : room->users())
             if (text::iequals(other.user->username(), name)) target = other.user;
     }
     if (bubble < 0 || bubble > BUBBLE_LAST || (bubble == BUBBLE_AMBASSADOR && u.rank().ambassador != Access::Yes))

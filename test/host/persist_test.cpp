@@ -14,6 +14,7 @@
 #include "hotel/forums/forum.hpp"
 #include "hotel/groups/group.hpp"
 #include "hotel/navigator/navigator.hpp"
+#include "hotel/pets/pet.hpp"
 #include "hotel/persist/persist.hpp"
 #include "platform/platform.hpp"
 
@@ -269,6 +270,45 @@ void forums_saved_and_loaded() {
     fake::run_posted();
 }
 
+// A pet in a room and one in its owner's inventory, saved and loaded; one whose room is gone back in the inventory, and one whose
+// owner is gone not loaded.
+void pets_saved_and_loaded() {
+    begin();
+    FakeRedis db;
+    auto a = std::make_unique<Saved>(db);
+    hotel::User* ann = a->h.users.add("Ann");
+    hotel::Room* room = a->h.rooms.create(ann->id, "Ann", "Kennel", "", "model_a", 1, 10, 0);
+    hotel::Pet* rex = a->h.pets.store.restore(3);
+    hotel::Pet* tom = a->h.pets.store.restore(4);
+    rex->owner_id = tom->owner_id = ann->id;
+    rex->room_id = room->id;
+    rex->name = "Rex";
+    rex->x = 2;
+    rex->respect = 5;
+    tom->name = "Tom";
+    tom->type = 1;
+    a->h.pets.store.changed(*rex);
+    a->h.pets.store.changed(*tom);
+    fake::run_posted();
+    CHECK(a->saver.idle() && db.hashes["hotel:pets"].size() == 2);
+
+    Saved b(db);
+    CHECK(b.loaded);
+    const hotel::Pet* rex2 = b.h.pets.store.find(3);
+    const hotel::Pet* tom2 = b.h.pets.store.find(4);
+    CHECK(rex2 && rex2->name == "Rex" && rex2->room_id == room->id && rex2->x == 2 && rex2->respect == 5 && rex2->owner_id == ann->id);
+    CHECK(tom2 && tom2->name == "Tom" && tom2->type == 1 && tom2->room_id == 0);
+    CHECK(b.h.pets.store.next_id() == 5 && b.saver.idle() && b.saver.transactions() == 0);
+
+    // The room gone: its pet in the inventory, when next loaded too.
+    CHECK(b.h.rooms.remove(room->id));
+    fake::run_posted();
+    CHECK(b.h.pets.store.find(3)->room_id == 0);
+    Saved c(db);
+    CHECK(c.loaded && c.h.pets.store.find(3) && c.h.pets.store.find(3)->room_id == 0);
+    fake::run_posted();
+}
+
 void removed_and_ids_not_reused() {
     begin();
     Saved a(g_db);
@@ -475,6 +515,7 @@ void times_saved_as_unix() {
 
 int main() {
     return run_tests({{"saves_and_loads", saves_and_loads}, {"forums_saved_and_loaded", forums_saved_and_loaded},
+                      {"pets_saved_and_loaded", pets_saved_and_loaded},
                       {"removed_and_ids_not_reused", removed_and_ids_not_reused},
                       {"one_transaction_at_a_time", one_transaction_at_a_time},
                       {"failed_transaction_tried_again", failed_transaction_tried_again},

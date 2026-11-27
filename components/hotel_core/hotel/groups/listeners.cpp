@@ -34,7 +34,7 @@ void profile_groups(Hotel& h, const ProfileShowing& e) {
 // The badges of the groups worn in the room, to who just came in (Arcturus's RoomManager, after the units).
 void badges_worn(Hotel&, const RoomEntered& e) {
     std::vector<const Group*> worn;
-    for (const RoomUnit& unit : e.room.units)
+    for (const RoomUnit& unit : e.room.users())
         if (const Group* g = unit.user->groups.favourite; g && std::ranges::find(worn, g) == worn.end()) worn.push_back(g);
     send_to(e.user, RoomUsersGuildBadgesComposer{std::move(worn)});
 }

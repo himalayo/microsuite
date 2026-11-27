@@ -205,6 +205,26 @@ constexpr uint16_t CALL_FOR_HELP_FROM_IM = 2950;
 constexpr uint16_t PENDING_CALLS_FOR_HELP = 3267;  // Arcturus's RequestReportRoomEvent
 constexpr uint16_t GUIDE_REPORTING_STATUS = 3786;  // Arcturus's RequestReportUserBullyingEvent
 constexpr uint16_t SANCTION_STATUS = 2746;         // Nitro's GET_CFH_STATUS, Arcturus's MySanctionStatusEvent
+// pets (hotel/pets/)
+constexpr uint16_t PETS_INVENTORY = 3095;     // Nitro's USER_PETS
+constexpr uint16_t PET_PLACE = 2647;
+constexpr uint16_t PET_PICKUP = 1581;
+constexpr uint16_t PET_MOVE = 3449;
+constexpr uint16_t PET_INFO = 2934;
+constexpr uint16_t PET_TRAINING_PANEL = 2161;  // Nitro's GET_PET_TRAINING_PANEL
+constexpr uint16_t PET_RESPECT = 3202;         // Arcturus's ScratchPetEvent
+constexpr uint16_t PET_PALETTES = 1756;        // Nitro's CATALOG_REQUESET_PET_BREEDS, GetSellablePetPalettes
+constexpr uint16_t PET_NAME_CHECK = 2109;      // Nitro's APPROVE_NAME, Arcturus's CheckPetNameEvent
+constexpr uint16_t PET_RIDE_SETTINGS = 1472;   // Nitro's TOGGLE_PET_RIDING, Arcturus's HorseRideSettingsEvent
+constexpr uint16_t PET_RIDE = 1036;            // Nitro's PET_RIDE (PetMountComposer), Arcturus's HorseRideEvent
+constexpr uint16_t PET_REMOVE_SADDLE = 186;    // Nitro's REMOVE_PET_SADDLE, Arcturus's HorseRemoveSaddleEvent
+constexpr uint16_t PET_USE_PRODUCT = 1328;     // Nitro's USE_PET_PRODUCT, PetUseItemEvent
+constexpr uint16_t PET_TOGGLE_BREEDING = 3379; // Nitro's TOGGLE_PET_BREEDING, ToggleMonsterplantBreedableEvent
+constexpr uint16_t PET_BREED = 1638;           // Nitro's PETS_BREED, Arcturus's BreedMonsterplantsEvent
+constexpr uint16_t PET_COMPOST = 3835;         // Nitro's COMPOST_PLANT, CompostMonsterplantEvent
+constexpr uint16_t PET_PACKAGE_OPEN = 3698;    // Nitro's PET_OPEN_PACKAGE, Arcturus's PetPackageNameEvent
+constexpr uint16_t PET_BREEDING_CONFIRM = 3382;  // Nitro's PET_CONFIRM_BREEDING, ConfirmPetBreedingEvent
+constexpr uint16_t PET_BREEDING_CANCEL = 2713;   // Nitro's PET_CANCEL_BREEDING, StopBreedingEvent
 }
 
 // server -> client
@@ -391,6 +411,21 @@ constexpr uint16_t PENDING_CALLS_FOR_HELP = 1121;    // Arcturus's ReportRoomFor
 constexpr uint16_t GUIDE_REPORTING_STATUS = 3463;    // Arcturus's BullyReportRequestComposer
 constexpr uint16_t SANCTION_STATUS = 2221;           // Arcturus's ModToolSanctionInfoComposer
 constexpr uint16_t CALL_FOR_HELP_DISABLED = 1651;    // Arcturus's HelperRequestDisabledComposer
+// pets (hotel/pets/)
+constexpr uint16_t PETS_INVENTORY = 3522;      // Nitro's USER_PETS
+constexpr uint16_t PET_ADDED = 2101;           // Nitro's USER_PET_ADD
+constexpr uint16_t PET_REMOVED = 3253;         // Nitro's USER_PET_REMOVE
+constexpr uint16_t PET_PLACING_ERROR = 2913;   // Arcturus's PetErrorComposer
+constexpr uint16_t PET_INFO = 2901;
+constexpr uint16_t PET_TRAINING_PANEL = 1164;
+constexpr uint16_t PET_RESPECTED = 2788;       // Arcturus's RoomPetRespectComposer
+constexpr uint16_t PET_EXPERIENCE = 2156;
+constexpr uint16_t PET_LEVEL_UPDATE = 2824;    // Arcturus's PetLevelUpdatedComposer
+constexpr uint16_t PET_PALETTES = 3331;        // Nitro's CATALOG_RECEIVE_PET_BREEDS, Arcturus's PetBreedsComposer
+constexpr uint16_t PET_NAME_RESULT = 1503;     // Nitro's CATALOG_APPROVE_NAME_RESULT, Arcturus's PetNameErrorComposer
+constexpr uint16_t PET_FIGURE_UPDATE = 1924;   // Nitro's PET_FIGURE_UPDATE, Arcturus's RoomPetHorseFigureComposer
+constexpr uint16_t PET_STATUS_UPDATE = 1907;   // Nitro's PET_STATUS, Arcturus's PetStatusUpdateComposer
+constexpr uint16_t PET_PACKAGE_RESULT = 546;   // Nitro's PET_OPEN_PACKAGE_RESULT, PetPackageNameValidationComposer
 }  // namespace out
 
 }  // namespace hotel::packets

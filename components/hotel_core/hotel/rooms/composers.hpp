@@ -273,24 +273,27 @@ inline void write_room_user(Writer& w, const RoomUnit& u) {
 // From the tile the unit is stepping from, with "mv" to where it is going (Arcturus's RoomUserStatusComposer).
 inline void write_unit_status(Writer& w, const RoomUnit& u) {
     w.i32(u.id).i32(u.prev_x).i32(u.prev_y).str(height_string(u.prev_z)).i32(u.head_rotation).i32(u.body_rotation);
-    std::string status = "/flatctrl " + std::to_string(u.rights_level) + "/";
+    std::string status = u.is_user() ? "/flatctrl " + std::to_string(u.rights_level) + "/" : "/";
     if (u.furni_sit) status += "sit " + height_string(*u.furni_sit) + "/";
     else if (u.sitting) status += "sit 0.5/";
     if (u.furni_lay) status += "lay " + height_string(*u.furni_lay) + "/";
     if (u.moving) status += "mv " + std::to_string(u.x) + "," + std::to_string(u.y) + "," + height_string(u.z) + "/";
     if (u.sign) status += "sign " + std::to_string(*u.sign) + "/";
+    for (const auto& [key, value] : u.statuses) status += key + " " + value + "/";
     w.str(status);
 }
 }  // namespace detail
 
-// Users in the room (Arcturus's RoomUsersComposer): the given units, or none (the room's bots, of which there are none).
+// Users in the room (Arcturus's RoomUsersComposer): those of the given units who are users, or none (the room's bots, of which
+// there are none). Pets are hotel/pets' to show.
 class RoomUsersComposer : public Composer {
 public:
     explicit RoomUsersComposer(std::span<const RoomUnit> units) : Composer(packets::out::ROOM_USERS), units_(units) {}
 protected:
     void body(Writer& w) const override {
-        w.i32(int32_t(units_.size()));
-        for (const RoomUnit& u : units_) detail::write_room_user(w, u);
+        w.i32(int32_t(std::ranges::count_if(units_, &RoomUnit::is_user)));
+        for (const RoomUnit& u : units_)
+            if (u.is_user()) detail::write_room_user(w, u);
     }
 private:
     std::span<const RoomUnit> units_;
@@ -307,11 +310,22 @@ inline void status_sent(RoomUnit& u) {
 class RoomUserStatusComposer : public Composer {
 public:
     explicit RoomUserStatusComposer(std::span<const RoomUnit> units) : Composer(packets::out::ROOM_USER_STATUS), units_(units) {}
+    // Those of the units who are users (a newcomer is sent everyone's but the pets', which come after the furniture).
+    struct Users {};
+    static constexpr Users USERS{};
+    RoomUserStatusComposer(std::span<const RoomUnit> units, Users)
+        : Composer(packets::out::ROOM_USER_STATUS), units_(units), users_only_(true) {}
     // Only the units at these indices of units: a tick's updated ones.
     RoomUserStatusComposer(std::span<const RoomUnit> units, std::span<const uint16_t> only)
         : Composer(packets::out::ROOM_USER_STATUS), units_(units), only_(only), filtered_(true) {}
 protected:
     void body(Writer& w) const override {
+        if (users_only_) {
+            w.i32(int32_t(std::ranges::count_if(units_, &RoomUnit::is_user)));
+            for (const RoomUnit& u : units_)
+                if (u.is_user()) detail::write_unit_status(w, u);
+            return;
+        }
         if (!filtered_) {
             w.i32(int32_t(units_.size()));
             for (const RoomUnit& u : units_) detail::write_unit_status(w, u);
@@ -324,6 +338,7 @@ private:
     std::span<const RoomUnit> units_;
     std::span<const uint16_t> only_;
     bool filtered_ = false;
+    bool users_only_ = false;
 };
 
 class RoomUserRemoveComposer : public Composer {

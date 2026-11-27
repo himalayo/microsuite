@@ -109,6 +109,9 @@ void update_item(Room& room, const RoomItem& item);
 void update_item_state(Room& room, const RoomItem& item);
 // A new wall item into the room, shown to everyone with its owner's name; the room's item is returned.
 RoomItem& put_on_wall(Hotel& h, Room& room, RoomItem item, std::string_view owner_name);
+// A new floor item into the room where it says, shown to everyone with its owner's name (Arcturus's addHabboItem and
+// AddFloorItemComposer); the tiles are not updated. The room's item is returned.
+RoomItem& put_on_floor(Hotel& h, Room& room, RoomItem item, std::string_view owner_name);
 // The item out of the room, for good, nobody told; it must be there.
 RoomItem take_item(Hotel& h, Room& room, int32_t id);
 // Arcturus's pickUpItem: out of the room, into its owner's inventory (whose client, when online, is told).

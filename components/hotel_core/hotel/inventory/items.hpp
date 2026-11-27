@@ -59,6 +59,8 @@ public:
     }
     // The id the next new item gets: one hotel-wide sequence, saved so an item's id is never reused (hotel/persist).
     static int32_t next_id() { return next_id_; }
+    // An id for a new item that is not in an inventory (made straight into a room); 0 when they have run out.
+    static int32_t take_id() { return next_id_ == INT32_MAX ? 0 : next_id_++; }
 
 private:
     inline static int32_t next_id_ = 1;  // game thread only

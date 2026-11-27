@@ -31,7 +31,7 @@ bool has_rights(const Room& room, const User& u) {
 }
 
 void send_room(Room& room, const Composer& p) {
-    for (RoomUnit& unit : room.units)
+    for (RoomUnit& unit : room.users())
         if (Connection* c = connection_of(*unit.user)) send(*c, p);
 }
 
@@ -42,7 +42,7 @@ const char* TAG = "rooms";
 // Drops the room's model when nobody is in it or entering it, to keep memory free; Arcturus keeps a room loaded until its owner goes
 // offline (see unload_room), so unit ids go on.
 void release_model_if_unused(Hotel& h, Room& room) {
-    if (!room.units.empty()) return;
+    if (room.has_users()) return;
     for (const User& u : h.users)
         if (u.id > 0 && u.room_state.loading_room == room.id) return;
     room.model_data.reset();
@@ -50,9 +50,12 @@ void release_model_if_unused(Hotel& h, Room& room) {
 }
 
 // Arcturus's Room.dispose: unloaded, its mutes forgotten; the next to enter loads it again, with unit ids from 0.
-void unload_room(Room& room) {
-    room.loaded = false;
+void unload_room(Hotel& h, Room& room) {
+    if (!std::exchange(room.loaded, false)) return;
     room.mutes.clear();
+    h.events.publish(h, RoomDisposed{room});  // its pets' units go (hotel/pets/)
+    std::erase_if(room.units, [](const RoomUnit& u) { return !u.is_user(); });
+    room.pet_owners_shown.clear();
 }
 
 // Out, again, of the room a ban took the user from (User::removed_from): the room is told their unit left. Unless they are entering
@@ -192,16 +195,16 @@ void enter_room(Hotel& h, User& u, Room& room) {
     // Arcturus builds the newcomer's status once for each of them, and each build moves its previous position to where it is: the
     // first sees where it came from, the rest where it is.
     const std::span<const RoomUnit> one{&room.units.back(), 1};
-    for (RoomUnit& other : room.units) {
+    for (RoomUnit& other : room.users()) {
         Connection* c = connection_of(*other.user);
         if (!c) continue;
         send(*c, RoomUsersComposer{one});
         send(*c, RoomUserStatusComposer{one});
         status_sent(room.units.back());
     }
-    send_to(u, RoomUsersComposer{room.units});
-    send_to(u, RoomUserStatusComposer{room.units});
-    for (RoomUnit& x : room.units) status_sent(x);
+    send_to(u, RoomUsersComposer{room.units});  // their users
+    send_to(u, RoomUserStatusComposer{room.units, RoomUserStatusComposer::USERS});
+    for (RoomUnit& x : room.users()) status_sent(x);
     h.events.publish(h, UnitEntered{room, room.units.back()});  // what the unit wears (hotel/rooms/listeners.hpp)
     send_to(u, RoomUsersComposer{{}});  // bots
     send_to(u, RoomPaneComposer{room.id, is_room_owner(room, u)});
@@ -210,9 +213,10 @@ void enter_room(Hotel& h, User& u, Room& room) {
     send_to(u, RoomWallItemsComposer{room, h.users});
     send_to(u, RoomFloorItemsComposer{room, h.users});
     h.events.publish(h, FurnitureShown{room});
+    h.events.publish(h, OtherUnitsShowing{room, u});  // its pets (hotel/pets/)
     // What everyone in the room, the newcomer too, is doing: dancing, wearing an effect, idle. And who ignores whom, both ways, so
     // each client knows whose chat it will not get.
-    for (const RoomUnit& x : room.units) {
+    for (const RoomUnit& x : room.users()) {
         if (x.dance > 0) send_to(u, RoomUnitValueComposer{packets::out::ROOM_USER_DANCE, x.id, x.dance});
         if (x.effect > 0) send_to(u, RoomUserEffectComposer{x.id, x.effect});
         if (is_idle(x)) send_to(u, RoomUnitIdleComposer{x.id, true});
@@ -278,7 +282,7 @@ void load_rooms_of(Hotel& h, const User& u) {
 void unload_rooms_of(Hotel& h, const User& u) {
     for (Room& r : h.rooms.all())
         if (r.owner_id == u.id && r.user_count() == 0) {
-            unload_room(r);
+            unload_room(h, r);
             r.active = false;
         }
 }
@@ -299,7 +303,7 @@ void enter_room_past_checks(Hotel& h, User& u, Room& room) {
 }
 
 void eject_all(Hotel& h, Room& room) {
-    while (!room.units.empty()) leave_room(h, *room.units.back().user, true);
+    while (room.has_users()) leave_room(h, *room.users().begin()->user, true);
     for (User& u : h.users)
         if (u.id > 0 && u.room_state.loading_room == room.id) to_hotel_view(h, u);
 }
@@ -325,9 +329,10 @@ bool on_room_enter(Hotel& h, Connection& c, Reader& r) {
     leave_removed_room(h, u, Again::Entering);
     Room* room = h.rooms.load(id);
     if (!room) return true;
-    if (!room->loaded) {  // Arcturus's loadData: unit ids from 0
+    if (!room->loaded) {  // Arcturus's loadData: unit ids from 0, its pets' first
         room->loaded = true;
         room->next_unit_id = 0;
+        h.events.publish(h, RoomStarted{*room});
     }
     if (banned_from(*room, u)) {
         send(c, RoomEnterErrorComposer{RoomEnterErrorComposer::BANNED});
@@ -341,7 +346,7 @@ bool on_room_enter(Hotel& h, Connection& c, Reader& r) {
     } else if (room->state == RoomState::Locked) {
         // The doorbell rings for everyone in the room with rights; with nobody to answer, the door stays shut.
         bool rang = false;
-        for (RoomUnit& unit : room->units)
+        for (RoomUnit& unit : room->users())
             if (has_rights(*room, *unit.user)) {
                 send_to(*unit.user, DoorbellComposer{u.username()});
                 rang = true;

@@ -11,6 +11,7 @@
 #include "hotel/groups/handlers.hpp"
 #include "hotel/forums/forums.hpp"
 #include "hotel/forums/record.hpp"
+#include "hotel/pets/pets.hpp"
 #include "hotel/moderation/record.hpp"
 #include "hotel/inventory/record.hpp"
 #include "hotel/items/interactions/interactions.hpp"
@@ -64,12 +65,14 @@ Hotel::Hotel(core::AccountStore& accounts, core::SessionStore& sessions)
       forums({.on_thread = [this](int32_t id) { events.publish(*this, ForumThreadChanged{id}); },
               .on_post = [this](int32_t id) { events.publish(*this, ForumPostChanged{id}); },
               .on_views = [this](int32_t id) { events.publish(*this, ForumViewsChanged{id}); }}),
-      moderation([this](int32_t id) { events.publish(*this, TicketChanged{id}); }) {
+      moderation([this](int32_t id) { events.publish(*this, TicketChanged{id}); }),
+      pets([this](int32_t id) { events.publish(*this, PetChanged{id}); }) {
     // The hotel's own listeners, in the order they are told: what a listener sends goes out in this order.
     listen_rooms(events);             // rooms follow the users in them (hotel/rooms/listeners.hpp)
     listen_messenger(events);         // friends told of a user's changes; a removed user's friendships gone
     listen_groups(*this);             // a group's rights and badges in its room; a removed user's or room's groups gone
     listen_forums(*this);             // a removed group's forum gone
+    listen_pets(*this);               // pets in their rooms: loaded, shown, living on its ticks, put away
     listen_login(*this);              // a removed user logged out, after the others let go; the login follows a rename
     items::listen(events);            // what each kind of furniture does (hotel/items/interactions/)
     listen_achievement_rules(*this);  // what counts toward which achievement
@@ -96,6 +99,7 @@ Hotel::Hotel(core::AccountStore& accounts, core::SessionStore& sessions)
     route_catalog(router);
     route_groups(router);
     route_forums(router);
+    route_pets(router);
     route_moderation(router);
 }
 

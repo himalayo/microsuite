@@ -86,8 +86,8 @@ A user exists once they have logged in on `/hotel`. There is no authentication: 
 ## Redis: data from outside the board
 
 Data the board does not own, so far the clothing definitions (`catalog_clothing`), the furniture definitions (`items_base`), the
-catalog (`catalog_pages`, `catalog_items` and the rest), the achievements (`achievements`), the room categories, the room models
-and the group badge editor's parts (`guilds_elements`), comes from a Redis on this computer. Scripts load it there
+catalog (`catalog_pages`, `catalog_items` and the rest), the achievements (`achievements`), the room categories, the room models,
+the group badge editor's parts (`guilds_elements`) and the pet types (`pet_actions`, `pet_commands`, `pet_vocals` and the rest), comes from a Redis on this computer. Scripts load it there
 from a MySQL dump; the board only reads it.
 
     python3 scripts/setup_secrets.py --redis 192.168.1.10     # this computer's address on the board's network; port 6380, new password
@@ -97,6 +97,7 @@ from a MySQL dump; the board only reads it.
     python3 scripts/load_furniture.py path/to/base_database.sql
     python3 scripts/load_catalog.py path/to/base_database.sql
     python3 scripts/load_group_parts.py path/to/base_database.sql
+    python3 scripts/load_pets.py path/to/base_database.sql
     scripts/build.sh && scripts/flash.sh /dev/ttyUSB0          # the board needs the new secrets.h
 
 Each script replaces its keys in one transaction, so run it again whenever the database changes; the board needs no
@@ -115,6 +116,8 @@ rebuild for that. `scripts/redis.sh` starts an empty Redis, so load again after 
 | `catalog:featured`, `catalog:gifts` | string, hash | the front page's featured slots; the gift wrappers' and boxes' sprite ids |
 | `catalog:sold` | hash | limited editions sold, by offer id: counted by the hotel as it sells them, and kept when the catalog is loaded again |
 | `group_parts:<type>` | hash | the badge editor's parts by type (`base`, `symbol`, `base_color`, `symbol_color`, `background_color`): id to `first\|second`, every row, as Arcturus loads them; read whole for the editor, and the symbol and background colours kept once there is a group, for the list of one's groups |
+| `pet_type:<type>` | hash | a pet type: its name, offspring, actions (random, happy, tired), what it can be taught (`commands`, `id:level,...`), its races (`races`, for the catalog's palettes and a new pet's race), breeding, and what it says (`vocal:<KIND>`, one a line: its own, then those for every type, as Arcturus's `generalPetVocals`); a type is kept only while a pet in a room holds it |
+| `pet_commands`, `pet_types` | hash, set | the commands' texts and costs; every type loaded |
 | `achievements` | hash | name to `id\|category\|level:progress_needed:reward_amount:reward_type:points,...`, levels in ascending order; sent whole as `InventoryAchievements` at login, and as `AchievementList`, with the user's progress, when the client asks |
 
 The catalog is too big for the board's RAM (Arcturus holds all of it: about 770 pages and 11,000 offers), so `load_catalog.py`
@@ -123,7 +126,7 @@ request needs: the tree for the index, one page's offers to show that page, one 
 round trip, a page one more (two when it has limited editions), a purchase one (two for a limited edition, whose number Redis
 gives). A list is read up to what fits a packet (`HOTEL_MAX_OUT_PACKET`, 48 KB on the board, 1 MB on Linux): the base database's
 page 698 ("All In One (LAGGY)", 1,216 offers once its includes are merged) is shown cut on the board, and logged. Not sold yet,
-as the hotel has nothing to give for them: club and VIP, room bundles, bots, pets, music discs and group furniture (a
+as the hotel has nothing to give for them: club and VIP, room bundles, bots, pets (which are kept, but not bought yet), music discs and group furniture (a
 SERVER_ERROR, logged), and gifts. A group is bought through its own packets, not the catalog.
 
 The board talks to Redis from its own thread (`core/redis` in hotel_core), so a slow or missing Redis never stalls the server. Login sends
@@ -164,6 +167,7 @@ as an ordinary Linux server on uWebSockets. Both serve the same endpoints and pa
 | `hotel/groups/` | groups: the data rooms and users see (`group.hpp`), the store (`groups.*`), who is in one (`membership.*`), its saved record (`record.*`), the badge editor's parts from Redis (`parts.*`), the packets (`handlers.*`), and what groups do about rights, profiles, entering rooms and removed users and rooms (`listeners.cpp`) |
 | `hotel/forums/` | group forums: threads and posts with the views of each forum (`forum.*`, saved, each post its own record), the packets (`handlers.cpp`, `composers.hpp`), their saved records (`record.*`), and a removed group's forum going with it (`listeners.cpp`). Who may read, post and moderate is the group's own setting; reporting a thread or a post is moderation's |
 | `hotel/moderation/` | the mod tool and calls for help: the fixed data (`support.hpp`: presets, issue categories, the sanctions ladder), what is kept of a user (`user.hpp`), tickets (`tickets.*`, saved), room chat logs from `UserChatted` (`chatlog.*`, RAM only), sanctions and bans (`sanctions.cpp`), the mod tool's lookups and actions (`tool.cpp`), working through tickets (`issues.cpp`), reporting (`reports.cpp`), and what moderation does at login, on removals and on housekeeping (`listeners.cpp`) |
+| `hotel/pets/` | pets: the pet and its store (`pet.*`, saved), what horses, monster plants and gnomes are besides (`kinds.*`), the types from Redis (`types.*`), the packets (`handlers.cpp`, `composers.hpp`), their life in a room (`rooms.cpp`: loaded with it, shown after the furniture, Arcturus's `Pet.cycle` on each tick, respected), riding and dressing horses (`horses.cpp`), monster plants growing, dying, bred and composted (`plants.cpp`), and pet packages and breeding nests (`packages.cpp`). Not kept yet: buying pets, food, drinks and toys, pets walking into a nest and their offspring, and chat commands |
 | `hotel/rooms/` | the room store, models, entering and leaving, pathfinding and walking, the 500 ms room tick (`cycle.*`), chat, expressions; `listeners.*` what rooms do about users' logins, clothes, effects and badges |
 | `components/hotel_core/rcon/` | the RCON commands |
 | `main/main.cpp` | ESP32: Wi-Fi, server start-up, the once-a-second housekeeping timer and the room tick's timer |
@@ -193,7 +197,7 @@ batched per event; logging in and out; entering a room; what a user changes that
 which each module lets go of in turn; and saving and loading, where each module writes and reads its own part of a user's or a
 room's record. A lower module that needs an answer from a higher one asks with an event that carries what to fill in: rooms
 publish `RightsFiguring` with the level they worked out, which groups change in a group's room, and the profile publishes
-`ProfileShowing` for the groups to list, so rooms and users never include groups' code. Moderation hears of chat (`UserChatted`), logins (`LoginChecking`, which a ban refuses, and `UserLoggedIn`) and the clock (`Housekeeping`) the same way. The forums hear of a group removed (`GroupChanged`) and take its forum with it. Each module keeps what it needs of a user in a struct of its own on `User` (`navigator`, `catalog`, `room_state`, `moderation`, `forums`).
+`ProfileShowing` for the groups to list, so rooms and users never include groups' code. Moderation hears of chat (`UserChatted`), logins (`LoginChecking`, which a ban refuses, and `UserLoggedIn`) and the clock (`Housekeeping`) the same way. The forums hear of a group removed (`GroupChanged`) and take its forum with it. Pets live in rooms through the rooms' events: a room started (`RoomStarted`) loads its pets' units first, one entered shows them after its furniture (`OtherUnitsShowing`), each tick's steps (`UnitsStepped`) carry riders' horses and the pets' own doings into its status packet, what follows it (`StepsShown`) has those walking up to a pet respect or ride it, and a room unloaded (`RoomDisposed`) or removed (`RoomChanged`) puts its pets away. Each module keeps what it needs of a user in a struct of its own on `User` (`navigator`, `catalog`, `room_state`, `moderation`, `forums`).
 
 ## Build, flash, test
 

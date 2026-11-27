@@ -72,6 +72,8 @@ void write_owners(Writer& w, const Room& room, const UserStore& users) {
     std::vector<int32_t> owners;
     for (const RoomItem& item : room.items)
         if (item.definition && std::ranges::find(owners, item.owner_id) == owners.end()) owners.push_back(item.owner_id);
+    for (const int32_t id : room.pet_owners_shown)  // the owners of the pets it loaded with, as Arcturus adds them too
+        if (std::ranges::find(owners, id) == owners.end()) owners.push_back(id);
     std::vector<std::pair<int32_t, std::string_view>> named;
     for (const int32_t id : owners)
         if (const User* u = users.find_by_id(id)) named.emplace_back(id, u->username());
@@ -745,6 +747,13 @@ RoomItem& put_on_wall(Hotel& h, Room& room, RoomItem item, std::string_view owne
     room.items.push_back(std::move(item));
     h.rooms.changed(room);
     send_room(room, WallItemComposer{packets::out::WALL_ITEM_ADD, room.items.back(), std::string(owner_name)});
+    return room.items.back();
+}
+
+RoomItem& put_on_floor(Hotel& h, Room& room, RoomItem item, std::string_view owner_name) {
+    room.items.push_back(std::move(item));
+    h.rooms.changed(room);
+    send_room(room, floor_added(room.items.back(), owner_name));
     return room.items.back();
 }
 

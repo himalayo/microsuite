@@ -20,16 +20,19 @@ bool on_walk(Hotel&, Connection& c, Reader& r) {
     if (x == unit->x && y == unit->y) return true;
     if (!is_tile(*room->model_data, x, y)) return true;
     if (is_idle(*unit)) un_idle(*room, *unit);
-    // Arcturus's setGoalLocation: a new path from here; with none, the goal is where the unit stands.
-    unit->path = find_path(*room, *unit, x, y);
-    if (unit->path.empty()) {
-        unit->goal_x = unit->x;
-        unit->goal_y = unit->y;
-    } else {
-        unit->goal_x = x;
-        unit->goal_y = y;
-    }
+    walk_to(*room, *unit, x, y);
     return true;
+}
+
+void walk_to(Room& room, RoomUnit& unit, int32_t x, int32_t y) {
+    unit.path = find_path(room, unit, x, y);
+    if (unit.path.empty()) {
+        unit.goal_x = unit.x;
+        unit.goal_y = unit.y;
+    } else {
+        unit.goal_x = x;
+        unit.goal_y = y;
+    }
 }
 
 bool step_unit(Hotel& h, Room& room, RoomUnit& unit) {
@@ -77,12 +80,13 @@ bool step_unit(Hotel& h, Room& room, RoomUnit& unit) {
     unit.z = item ? item->z + (item->definition->allow_sit() || item->definition->allow_lay() ? 0 : item_height(*item))
                   : double(height_at(m, nx, ny));
     if (const RoomItem* magic = magic_tile_at(room, nx, ny)) unit.z = magic->z;
+    if (unit.riding_pet) unit.z += 1;  // on its horse
     unit.moving = true;
     unit.sitting = false;  // standing up to walk
     unit.furni_sit.reset();
     unit.furni_lay.reset();
     unit.idle_ticks = 0;   // as Arcturus's RoomUnit.cycle, without telling anyone
-    if (m.is_door(nx, ny)) {  // Arcturus kicks a user who walks onto the door, 500 ms later
+    if (unit.is_user() && m.is_door(nx, ny)) {  // Arcturus kicks a user who walks onto the door, 500 ms later
         unit.leaving_by_door = true;
         unit.path.clear();
     }

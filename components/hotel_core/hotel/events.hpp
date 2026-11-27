@@ -117,6 +117,42 @@ struct RoomTicked {
     Room& room;
 };
 
+// The tick's steps are taken: a unit that is not a user (a pet) does its part (hotel/pets/), and adds its index in room.units to
+// updated when its status changed, for the tick's RoomUserStatus.
+struct UnitsStepped {
+    Room& room;
+    std::vector<uint16_t>& updated;
+};
+
+// The tick's steps are taken and shown: a unit that walked up to something may act on it now, as Arcturus's walk tasks do as soon
+// as they find the unit there.
+struct StepsShown {
+    Room& room;
+};
+
+// A pet was made, changed or removed (hotel/pets/pet.hpp's PetStore::changed). Published at once; the pet may be gone.
+struct PetChanged {
+    int32_t pet_id;
+};
+
+// The room is loaded, for its first user to enter it since it was last unloaded (Arcturus's loadData): unit ids start again from 0,
+// and what lives in the room (its pets) takes its units, before any user. Its model may not be loaded yet.
+struct RoomStarted {
+    Room& room;
+};
+
+// The room is unloaded (Arcturus's dispose): its units that were not users (pets) go, to come back when it is loaded again.
+struct RoomDisposed {
+    Room& room;
+};
+
+// The user entering the room has been sent its users and furniture: the units that are not users (pets) are sent now, as Arcturus
+// sends them after the floor items.
+struct OtherUnitsShowing {
+    Room& room;
+    User& user;
+};
+
 // The room is empty, and its items are about to let their definitions go (hotel/rooms/furniture.hpp): what is under way ends now.
 struct RoomItemsUnloading {
     Room& room;
@@ -332,7 +368,8 @@ struct RoomLoading {
     const cJSON* record;
 };
 
-using Events = core::EventBus<Hotel, UserChanged, UserRemoving, FriendsChanged, RoomChanged, FurnitureClicked, RoomTicked,
+using Events = core::EventBus<Hotel, UserChanged, UserRemoving, FriendsChanged, RoomChanged, FurnitureClicked, RoomTicked, UnitsStepped,
+                              RoomStarted, RoomDisposed, OtherUnitsShowing, StepsShown, PetChanged,
                               RoomItemsUnloading, FurnitureShown, UnitWalkedOff, UnitWalkedOn, UserLoggingIn, UserLoggedIn, UserLoggedOut,
                               UnitEntered, RoomEntered, EffectChosen, BadgesWorn, AchievementLevelledUp, ClubJoined, FriendshipMade,
                               FurniturePlaced, StickyPlaced, RoomPainted, VisitorLeft, UserKicked, UserMuted, RoomModerationSeen,

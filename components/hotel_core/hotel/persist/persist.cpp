@@ -20,6 +20,7 @@
 #include "hotel/forums/record.hpp"
 #include "hotel/groups/record.hpp"
 #include "hotel/moderation/record.hpp"
+#include "hotel/pets/record.hpp"
 #include "hotel/persist/record.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/users/user_events.hpp"
@@ -270,9 +271,24 @@ struct Saved<ForumViews> {
     }
 };
 
+template <>
+struct Saved<Pet> {
+    static constexpr const char* KEY = "pets";
+    static constexpr const char* SKIPPED = "unreadable, its id taken, or its owner gone";
+    static const Pet* find(Hotel& h, int32_t id) { return h.pets.store.find(id); }
+    static void write(Hotel&, const Pet& p, cJSON* o) { pet_to_record(p, o); }
+    static Pet* restore(Hotel& h, int32_t id, const cJSON* o) {
+        return h.users.find_by_id(int32(o, "owner", 0)) ? h.pets.store.restore(id) : nullptr;
+    }
+    static void read(Hotel& h, const cJSON* o, Pet& p) { pet_from_record(h, o, p); }
+    static void listen(Hotel& h, auto mark) {
+        h.events.listen<PetChanged>([mark](Hotel&, const PetChanged& e) { mark(e.pet_id); });
+    }
+};
+
 // Every kind kept by id, in the order they are loaded: what a record links to is loaded before it (a group's room and members, a
 // ticket's moderator, a forum's group, a post's thread).
-using Kept = std::tuple<User, Room, Group, Ticket, ForumThread, ForumPost, ForumViews>;
+using Kept = std::tuple<User, Room, Group, Ticket, ForumThread, ForumPost, ForumViews, Pet>;
 constexpr size_t KEPT = std::tuple_size_v<Kept>;
 
 // T's place in Kept.
@@ -317,6 +333,7 @@ constexpr Counter COUNTERS[] = {
      [](Hotel& h, int32_t n) { h.forums.reserve_thread_ids(n); }},
     {"next_forum_post", [](const Hotel& h) { return int64_t(h.forums.next_post_id()); },
      [](Hotel& h, int32_t n) { h.forums.reserve_post_ids(n); }},
+    {"next_pet", [](const Hotel& h) { return int64_t(h.pets.store.next_id()); }, [](Hotel& h, int32_t n) { h.pets.store.reserve_ids(n); }},
     {"next_saved_search", [](const Hotel& h) { return int64_t(h.next_saved_search_id); },
      [](Hotel& h, int32_t n) { h.next_saved_search_id = std::max(h.next_saved_search_id, n); }},
     // Items and badges number themselves from the last id given.

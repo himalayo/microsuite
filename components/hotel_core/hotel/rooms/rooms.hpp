@@ -34,10 +34,14 @@ constexpr size_t ROOM_NAME_MIN_CHARS = 3;   // trimmed
 constexpr size_t ROOM_NAME_MAX_CHARS = 25;
 constexpr size_t ROOM_DESCRIPTION_MAX_CHARS = 128;
 
-// A user in a room (Arcturus's RoomUnit, for users only).
+// Someone in a room (Arcturus's RoomUnit): a user, or a pet (hotel/pets/), which has no user. Both walk, block tiles and take ids
+// alike; what only a user has (rights, chat, idling, effects) is a user's unit's alone, and Room::users() lists just those.
 struct RoomUnit {
     int32_t id = 0;  // the room's own numbering, from 0 (Arcturus's unitCounter)
     User* user = nullptr;
+    int32_t pet_id = 0;  // a pet's unit: its pet
+    int32_t riding_pet = 0;  // a user's unit on a horse (hotel/pets/): the horse, which walks with it, a unit lower
+    bool is_user() const { return user != nullptr; }
     int32_t x = 0, y = 0;
     double z = 0;  // what it stands on: the tile, or furniture (hotel/rooms/furniture.hpp)
     int32_t head_rotation = 0, body_rotation = 0;
@@ -63,6 +67,8 @@ struct RoomUnit {
     int32_t idle_ticks = 0;        // room ticks since the user last did something; idle past IDLE_TICKS
     int32_t effect = 0;            // the avatar effect worn, 0 for none (give_effect)
     int64_t effect_until_s = 0;    // when it comes off, in seconds on core::now_us()'s clock
+    // A pet's statuses (its posture, a gesture), written after the others in this order: what hotel/pets sets them to.
+    std::vector<std::pair<std::string, std::string>> statuses;
 };
 
 // Furniture placed in a room (Arcturus's items rows with a room_id): saved with the room. Its definition is held only while the room
@@ -144,7 +150,24 @@ struct Room {
     int32_t next_unit_id = 0;
     std::shared_ptr<const RoomModel> model_data;  // the model, while it is in use: see release_model_if_unused
 
-    int32_t user_count() const { return int32_t(units.size()); }
+    // The units of users, without pets: who is in the room.
+    auto users() { return units | std::views::filter(&RoomUnit::is_user); }
+    auto users() const { return units | std::views::filter(&RoomUnit::is_user); }
+    int32_t user_count() const { return int32_t(std::ranges::count_if(units, &RoomUnit::is_user)); }
+    bool has_users() const { return std::ranges::any_of(units, &RoomUnit::is_user); }
+    RoomUnit* unit_by_id(int32_t id) {
+        for (RoomUnit& unit : units)
+            if (unit.id == id) return &unit;
+        return nullptr;
+    }
+    RoomUnit* pet_unit(int32_t pet_id) {
+        for (RoomUnit& unit : units)
+            if (unit.pet_id == pet_id && !unit.is_user()) return &unit;
+        return nullptr;
+    }
+    // Who own a pet the room loaded with (Arcturus's furniOwnerNames, which loading the pets fills too): listed with the
+    // furniture's owners, though they own none of it. Until the room is unloaded.
+    std::vector<int32_t> pet_owners_shown;
     RoomUnit* unit_of(const User& u) {
         for (RoomUnit& unit : units)
             if (unit.user == &u) return &unit;

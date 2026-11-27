@@ -30,7 +30,7 @@ constexpr struct {
 
 // The user in the room with this id (Arcturus's room.getHabbo(id)), or nullptr.
 User* user_in_room(Room& room, int32_t user_id) {
-    for (RoomUnit& unit : room.units)
+    for (RoomUnit& unit : room.users())
         if (unit.user->id == user_id) return unit.user;
     return nullptr;
 }
@@ -116,7 +116,7 @@ void remove_all_rights(Hotel& h, Room& room) {
         room.rights.clear();
         h.rooms.changed(room);
     }
-    for (RoomUnit& unit : room.units) send_rights(h, *unit.user, room);
+    for (RoomUnit& unit : room.users()) send_rights(h, *unit.user, room);
 }
 
 bool is_banned(Room& room, const User& u, int64_t now_s) {

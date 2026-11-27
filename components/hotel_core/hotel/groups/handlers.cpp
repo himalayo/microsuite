@@ -66,7 +66,7 @@ bool in_group_room(const User& u, const Group& g) { return u.room && u.room->id 
 // Arcturus's Room.refreshGuildRightsInRoom: the level of everyone in the room but its owner and staff who own or arrange every room.
 // cleared: their level from before is forgotten first, as it was the group's (has_rights counts it).
 void refresh_rights(Hotel& h, Room& room, bool cleared = false) {
-    for (RoomUnit& unit : room.units) {
+    for (RoomUnit& unit : room.users()) {
         User& u = *unit.user;
         if (u.id == room.owner_id || u.rank().any_room_owner == Access::Yes || u.rank().move_rotate == Access::Yes) continue;
         if (cleared) unit.rights_level = RIGHTS_NONE;
@@ -78,7 +78,7 @@ void refresh_rights(Hotel& h, Room& room, bool cleared = false) {
 void refresh_in_room(Hotel& h, const Group& g) {
     Room* room = h.rooms.find(g.room_id);
     if (!room) return;
-    for (RoomUnit& unit : room->units)
+    for (RoomUnit& unit : room->users())
         if (g.member(unit.user->id)) send_information(h, *unit.user, g);
     refresh_rights(h, *room);
 }
@@ -332,7 +332,7 @@ bool on_group_buy(Hotel& h, Connection& c, Reader& r) {
     remove_all_rights(h, *room);
     send(c, PurchaseOKNothingComposer{});
     send(c, GroupIntsComposer{out::GROUP_PURCHASED, room->id, g.id});
-    for (RoomUnit& unit : room->units) send_information(h, *unit.user, g);
+    for (RoomUnit& unit : room->users()) send_information(h, *unit.user, g);
     refresh_in_room(h, g);
     return true;
 }

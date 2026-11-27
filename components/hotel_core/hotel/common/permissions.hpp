@@ -60,6 +60,7 @@ struct Rank {
     Access mute_anyone = Access::No;                // cmd_mute: mutes in any room, as if with rights there
     Access move_rotate = Access::No;                // acc_moverotate: moves and turns furniture in any room
     Access place_furni = Access::No;                // acc_placefurni: moves wall furniture in any room
+    Access unlimited_pets = Access::No;             // acc_unlimited_pets: past the limits of pets in a room and an inventory
     Access ads_background = Access::No;             // acc_ads_background: sets an ad background's image
     Access any_chat_color = Access::No;             // acc_anychatcolor: chooses the staff chat bubbles too
     Access guild_admin = Access::No;                // acc_guild_admin: runs any group as its owner
@@ -98,7 +99,7 @@ inline constexpr Rank RANKS[] = {
      .catalog_ids = Access::Yes, .infinite_credits = Access::Yes, .infinite_points = Access::Yes, .helper_use_guide_tool = Access::Yes,
      .helper_give_guide_tours = Access::Yes, .helper_judge_chat_reviews = Access::Yes, .floorplan_editor = Access::Yes,
      .camera = Access::Yes, .unkickable = Access::Yes, .mute_anyone = Access::Yes,
-     .move_rotate = Access::Yes, .place_furni = Access::Yes, .ads_background = Access::Yes, .any_chat_color = Access::Yes,
+     .move_rotate = Access::Yes, .place_furni = Access::Yes, .unlimited_pets = Access::Yes, .ads_background = Access::Yes, .any_chat_color = Access::Yes,
      .guild_admin = Access::Yes, MOD_TOOL},
 };
 #undef MOD_TOOL

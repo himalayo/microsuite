@@ -66,7 +66,7 @@ bool on_mod_room_info(Hotel& h, Connection& c, Reader& r) {
     const Room* room = moderator(c) ? h.rooms.find_active(id) : nullptr;
     if (!room) return true;
     bool owner_in = false;
-    for (const RoomUnit& unit : room->units) owner_in = owner_in || unit.user->id == room->owner_id;
+    for (const RoomUnit& unit : room->users()) owner_in = owner_in || unit.user->id == room->owner_id;
     send(c, ModeratorRoomInfoComposer{{room->id, room->user_count(), owner_in, room->owner_id, room->owner_name, room->name,
                                        room->description, room->tags}});
     return true;
@@ -157,7 +157,7 @@ bool on_mod_moderate_room(Hotel& h, Connection& c, Reader& r) {
     if (rename || lock) h.rooms.changed(*room);
     if (kick) {
         std::vector<User*> out;
-        for (RoomUnit& unit : room->units) {
+        for (RoomUnit& unit : room->users()) {
             User& u = *unit.user;
             if (u.rank().unkickable != Access::Yes && !may_moderate(u) && u.id != room->owner_id) out.push_back(&u);
         }
