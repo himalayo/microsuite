@@ -51,7 +51,8 @@ FURNITURE = [
     ("lock", "love_lock", "floor", {}),
     ("outfit", "clothing", "inventory", {"customparams": "1"}),
     ("space", "rentable_space", "floor", {"width": "2", "length": "2"}),
-    ("present", "gift", "inventory", {}),
+    ("present", "gift", "floor", {}),
+    ("CF_10", "default", "floor", {}),
     ("jukebox", "jukebox", "floor", {}),
     ("disc", "musicdisc", "inventory", {"type": "s"}),
     ("fridge", "vendingmachine", "floor", {"vending_ids": "4,19"}),
@@ -117,6 +118,11 @@ DEFINITION["altar"] = 100 + len(WORLD_FURNI)
 WORLD_FURNI.append((DEFINITION["altar"], "altar", {"interaction_type": "default"}))
 FURNITURE.append(("altar", "default", "floor", {}))
 
+# Placed in Alice's room: what the seeds below use, and the wired. The board holds HOTEL_MAX_ROOM_ITEMS a room and loads no more
+# (the rest of a saved room is dropped), so the others start in her inventory, and some room is left for placing them.
+MAX_ROOM_ITEMS = int(re.search(r"#define HOTEL_MAX_ROOM_ITEMS (\d+)", (ROOT / "components/hotel_core/core/config.hpp").read_text()).group(1))
+IN_THE_ROOM = {"chair", "bed", "rug", "dice", "wheel", "helper", "lift", "toner", "dummy", "space", "jukebox", "fridge", "tap", "tv", "present", "CF_10",
+               "gate", "pad", "lamp", "egg", "trophy", "roller", "gflag", "fxtile", "altar", "note", "dimmer", "image"}
 floor_items, wall_items, inventory_items, wired_boxes = [], [], [], []
 ITEM = {}  # item_name -> the placed (or, for inventory furniture, the kept) item's id
 tiles = [(x, y) for y in range(12) for x in range(12) if (x, y) not in ((0, 5), (3, 3), (4, 3)) and not (x >= 8 and y >= 8)]
@@ -124,7 +130,13 @@ for n, (name, interaction, where, changes) in enumerate(FURNITURE):
     item_id = 1000 + n
     ITEM[name] = item_id
     extradata = {"trophy": "Alice\t1-1-2026\tgg", "badges": "ACH_Test1\tAlice\t1-1-2026", "dummy": "M;hd-180-1;Dummy",
-                 "note": "FFFF33 hello", "dimmer": "2,1,2,#000000,255", "lamp": "1"}.get(name, "0")
+                 "note": "FFFF33 hello", "dimmer": "2,1,2,#000000,255", "lamp": "1",
+                 # a gift from Bob holding a chair, as hotel/items/interactions/gift.cpp writes one
+                 "present": json.dumps({"color": 1, "ribbon": 2, "show_sender": True, "message": "for you", "sender": 2,
+                                        "look": "hd-180-1", "items": [{"id": 1900, "definition": 100, "extradata": "0"}]},
+                                       separators=(",", ":"))}.get(name, "0")
+    if where != "inventory" and name not in IN_THE_ROOM:
+        where = "inventory"
     if where == "floor":
         x, y = tiles[n]
         floor_items.append({"id": item_id, "owner": 1, "definition": DEFINITION[name], "x": x, "y": y, "z": 0, "rotation": 2,
@@ -140,8 +152,10 @@ for n, (name, ints, text, picks) in enumerate(WIRED):
     floor_items.append({"id": item_id, "owner": 1, "definition": DEFINITION[name], "x": WIRED_TILE[0], "y": WIRED_TILE[1],
                         "z": float(n), "rotation": 0, "extradata": "0"})
     wired_boxes.append({"id": item_id, "ints": ints, "text": text, "items": [ITEM[p] for p in picks]})
+assert len(floor_items) + len(wall_items) + 6 <= MAX_ROOM_ITEMS, "the world's room holds more than the board loads"
 for n, (_, definition, _) in enumerate(WORLD_FURNI):  # and one of each in Alice's inventory, to place, trade, sell or recycle
     inventory_items.append({"id": 3000 + n, "definition": definition, "extradata": "0"})
+inventory_items.append({"id": 3900, "definition": DEFINITION["chair"], "extradata": "0"})  # a second: the recipe takes two
 
 account = {"salt": "00" * 16, "hash": "11" * 32, "iterations": 1024}
 world_user = {"look": "hd-180-1.ch-210-66", "motto": "", "gender": "F", "home_room": 0, "credits": 5000, "pixels": 500,
@@ -568,17 +582,21 @@ hotel.update({
         pkt("PLACE_ITEM", s(f"{INV['chair']} 1 10 2")), SETTLE, pkt("MOVE_FLOOR_ITEM", i32(INV["chair"], 2, 10, 4)),
         pkt("PLACE_ITEM", s(f"{INV['note']} :w=0,5 l=12,30 r")), SETTLE, pkt("PICKUP_ITEM", i32(2, INV["chair"])),
         pkt("WALK", i32(*tiles[0])), TICK * 6, pkt("SIT", i32(1)), pkt("WALK", i32(*tiles[ [f[0] for f in FURNITURE].index("roller")])),
-        TICK * 8, pkt("REDEEM_ITEM", i32(I["trophy"])), pkt("GIVE_HAND_ITEM", i32(2)), pkt("DROP_HAND_ITEM", bob=True),
+        TICK * 8, pkt("REDEEM_ITEM", i32(I["trophy"])),
+        pkt("WALK", i32(*tiles[[f[0] for f in FURNITURE].index("CF_10")])), TICK * 6,
+        pkt("REDEEM_ITEM", i32(I["CF_10"])), pkt("OPEN_PRESENT", i32(I["present"])), TICK * 4, SETTLE,
+        pkt("POSTIT_PLACE", i32(INV["note"]) + s(":w=0,6 l=14,30 r")), SETTLE, pkt("POSTIT_DELETE", i32(INV["note"])),
+        pkt("TOGGLE_FLOOR_ITEM", i32(I["fridge"], 0), bob=True), TICK * 12, pkt("TOGGLE_FLOOR_ITEM", i32(I["tap"], 0), bob=True),
+        TICK * 12, pkt("GIVE_HAND_ITEM", i32(2)), pkt("DROP_HAND_ITEM", bob=True),
         pkt("YOUTUBE_GET_PLAYLISTS", i32(I["tv"])), pkt("GET_OCCUPIED_TILES"), pkt("GET_ROOM_ENTRY_TILE"), HOUSEKEEPING,
     ]),
     "world_jukebox_crafting_recycler": IN_ROOM + b"".join([
         pkt("JUKEBOX_GET_USER_DISKS"), SETTLE, pkt("JUKEBOX_ADD_DISK", i32(INV["disc"], 0)), SETTLE, pkt("JUKEBOX_GET_PLAYLIST"),
         SETTLE, pkt("TOGGLE_FLOOR_ITEM", i32(I["jukebox"], 0)), SETTLE, pkt("JUKEBOX_GET_NOW_PLAYING"),
         pkt("JUKEBOX_SONG_INFO", i32(1, 1)), SETTLE, pkt("JUKEBOX_SONG_ID", s("track_one") + i32(0)), SETTLE, TICK * 4,
-        pkt("JUKEBOX_REMOVE_DISK", i32(0)), pkt("PLACE_ITEM", s(f"{INV['altar']} 3 10 0")), SETTLE,
-        pkt("GET_CRAFTABLE_PRODUCTS", i32(INV["altar"])), SETTLE, pkt("GET_CRAFTING_RECIPE", s("lamp_recipe")), SETTLE,
-        pkt("GET_CRAFTING_RECIPES_AVAILABLE", i32(INV["altar"], 2, INV["chair"], INV["rug"])), SETTLE,
-        pkt("CRAFT", i32(INV["altar"]) + s("lamp_recipe")), SETTLE, pkt("CRAFT_SECRET", i32(INV["altar"], 2, INV["chair"], INV["rug"])),
+        pkt("JUKEBOX_REMOVE_DISK", i32(0)), pkt("GET_CRAFTABLE_PRODUCTS", i32(I["altar"])), SETTLE, pkt("GET_CRAFTING_RECIPE", s("lamp_recipe")), SETTLE,
+        pkt("GET_CRAFTING_RECIPES_AVAILABLE", i32(I["altar"], 3, INV["chair"], 3900, INV["rug"])), SETTLE,
+        pkt("CRAFT_SECRET", i32(I["altar"], 3, INV["chair"], 3900, INV["rug"])), SETTLE, pkt("CRAFT", i32(I["altar"]) + s("lamp_recipe")),
         SETTLE, pkt("GET_RECYCLER_STATUS"), pkt("GET_RECYCLER_PRIZES"), SETTLE, pkt("RECYCLE", i32(2, INV["dice"], INV["wheel"])),
         SETTLE, pkt("GET_TALENT_TRACK", s("citizenship")), SETTLE, pkt("GET_TALENT_TRACK_LEVEL", s("helper")), SETTLE,
     ]),
