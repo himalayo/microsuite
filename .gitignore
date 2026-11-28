@@ -11,4 +11,6 @@ compile_commands.json
 build-linux/
 build-bench/
 build-fuzz/
+build-fuzz-coverage/
+*.profraw
 build-docker/

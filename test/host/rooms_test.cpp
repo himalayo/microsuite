@@ -28,6 +28,11 @@ void room_models() {
     CHECK(!hotel::RoomModel::parse("bad", "1|0|9|0|00"));
     CHECK(!hotel::RoomModel::parse("bad", "1|0|2|2|00"));
     CHECK(!hotel::RoomModel::parse("bad", "1|0|2|0|\r\n"));
+    // A door off the map: Arcturus has no door tile for it, and whoever entered would stand outside the map (hotel_fuzz found a walk
+    // from there reading past the search's tiles).
+    CHECK(!hotel::RoomModel::parse("bad", "2|1|2|0|0000000000000000"));
+    CHECK(!hotel::RoomModel::parse("bad", "-1|0|2|0|00"));
+    CHECK(hotel::RoomModel::parse("edge", "1|0|2|0|00"));
 
     // Cached while held, shared by name; gone when the last holder lets go.
     hotel::cache_room_model(m);

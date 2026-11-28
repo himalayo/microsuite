@@ -1,10 +1,15 @@
 // hotel/persist's readers, on what a damaged or hand-edited Redis could hold. The first byte picks:
 //   0  user_from_json on the rest
 //   1  room_from_json on the rest
-//   2+ a whole load: the rest is cut at 0x00 into the six replies (accounts, users, rooms, friendships, friend_requests, counters),
-//      and each at '\n' into its items; a reply with an odd number of items is not one Redis would give, and must be refused
+//   2+ a whole load: the rest is cut at 0x00 into the load's replies, one per command it sends (the accounts, counters,
+//      friendships and friend requests, then each kind of record, in persist.cpp's order), and each at '\n' into its items; a reply
+//      with an odd number of items is not one Redis would give, and must be refused. FUZZ_TRACE=1 says whether the hotel loaded.
+// A query of any other shape stops the run: the saver asks for something this target does not know, and it would go on fuzzing a
+// load that never happens (as it did, answering six commands of fourteen, once the saver kept groups, pets and the rest).
 // Checked: nothing crashes; a user or room read once and written again reads back the same (to_json(from_json(x)) settles at
 // once); a loaded hotel saves without failing.
+#include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <vector>
@@ -13,6 +18,7 @@
 #include "fuzz.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/persist/persist.hpp"
+#include "world.hpp"
 
 namespace {
 
@@ -24,47 +30,8 @@ hotel::Hotel& records() {
     return h;
 }
 
-// The username is the store's, not read from the JSON: the copy is made in a store, under the same name.
-void user_settles(const hotel::User& u) {
-    const std::string once = hotel::persist::user_to_json(records(), u);
-    hotel::UserStore store;
-    hotel::User* again = store.restore(1, u.username().empty() ? "x" : u.username());
-    if (!again || !hotel::persist::user_from_json(records(), once, *again)) __builtin_trap();
-    std::string twice = hotel::persist::user_to_json(records(), *again);
-    if (u.username().empty()) twice = hotel::persist::user_to_json(records(), u);  // nothing to compare the name with
-    if (twice != once) __builtin_trap();
-}
-
-void room_settles(const hotel::Room& r) {
-    const std::string once = hotel::persist::room_to_json(records(), r);
-    hotel::Room again;
-    if (!hotel::persist::room_from_json(records(), once, again) || hotel::persist::room_to_json(records(), again) != once) __builtin_trap();
-}
-
-Reply reply(Reply::Type type, std::string str = {}) {
-    Reply r;
-    r.type = type;
-    r.str = std::move(str);
-    return r;
-}
-
-std::vector<Reply> replies(std::string_view rest) {
-    std::vector<Reply> out(6, reply(Reply::Type::Array));
-    size_t i = 0;
-    for (size_t at = 0; i < out.size() && at <= rest.size(); i++) {
-        size_t end = rest.find('\0', at);
-        if (end == std::string_view::npos) end = rest.size();
-        const std::string_view part = rest.substr(at, end - at);
-        for (size_t p = 0; !part.empty() && p <= part.size();) {
-            size_t nl = part.find('\n', p);
-            if (nl == std::string_view::npos) nl = part.size();
-            out[i].items.push_back(reply(Reply::Type::Bulk, std::string(part.substr(p, nl - p))));
-            p = nl + 1;
-        }
-        at = end + 1;
-    }
-    return out;
-}
+void user_settles(const hotel::User& u) { fuzz::world::user_settles(records(), u); }
+void room_settles(const hotel::Room& r) { fuzz::world::room_settles(records(), r); }
 
 }  // namespace
 
@@ -83,28 +50,23 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         return 0;
     }
 
-    const std::vector<Reply> saved = replies(rest);
     bool odd = false;
-    for (const Reply& r : saved) odd = odd || r.items.size() % 2 != 0;
     int writes = 0, failed_writes = 0;
     auto query = [&](std::vector<core::redis::Command> commands, core::redis::Done done) {
         core::redis::Result r;
         r.ok = true;
-        if (commands.size() == 6 && commands[0][0] == "HGETALL") {
-            r.replies = saved;
-        } else {  // a transaction: MULTI, QUEUED..., EXEC with an OK for each
+        if (fuzz::world::is_load(commands)) {
+            r.replies = fuzz::world::saved_replies(rest, commands.size());
+            for (const Reply& one : r.replies) odd = odd || one.items.size() % 2 != 0;
+        } else if (auto replies = fuzz::world::committed(commands)) {
             writes++;
-            Reply exec = reply(Reply::Type::Array);
-            for (size_t i = 0; i < commands.size(); i++) {
+            for (size_t i = 1; i + 1 < commands.size(); i++) {
                 const std::string& name = commands[i][0];
-                if (name == "MULTI" || name == "EXEC") continue;
                 if (commands[i].size() < 2 || (name != "HSET" && name != "HDEL" && name != "ZADD" && name != "ZREM")) failed_writes++;
-                Reply one = reply(Reply::Type::Integer);
-                one.integer = 1;
-                exec.items.push_back(std::move(one));
             }
-            r.replies.assign(commands.size() - 1, reply(Reply::Type::Status, "QUEUED"));
-            r.replies.push_back(std::move(exec));
+            r.replies = std::move(*replies);
+        } else {
+            __builtin_trap();
         }
         platform::post([r = std::move(r), done = std::move(done)]() mutable { done(r); });
         return true;
@@ -118,6 +80,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     saver.start([&loaded](bool ok) { loaded = ok; });
     fake::run_posted();
     if (odd && loaded) __builtin_trap();  // not the shape HGETALL gives
+    static const bool trace = std::getenv("FUZZ_TRACE") != nullptr;
+    if (trace) std::fprintf(stderr, "loaded: %s\n", loaded ? "yes" : "no");
 
     if (loaded) {
         for (const hotel::User& u : h->users) user_settles(u);

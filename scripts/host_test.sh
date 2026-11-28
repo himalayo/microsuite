@@ -21,7 +21,7 @@ if [ ! -f "$CJSON_DIR/cJSON.c" ]; then
     cmake -S "$ROOT/linux" -B "$LINUX_BUILD" -G Ninja >/dev/null
 fi
 # float-cast-overflow is in clang's undefined, not in GCC's.
-FLAGS=(-std=gnu++20 -Wall -Wextra -g -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all -I"$ROOT/test/host"
+FLAGS=(-std=gnu++20 -Wall -Wextra -g -D_GLIBCXX_ASSERTIONS -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all -I"$ROOT/test/host"
        -I"$CORE_DIR" -I"$CJSON_DIR")
 export OUT
 export FLAGS_LINE="${FLAGS[*]}"

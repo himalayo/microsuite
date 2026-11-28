@@ -28,7 +28,7 @@ inline ItemInRoom item_for_rights(User& u, int32_t id, const Interaction* kind =
 // The user's room and its item with this id, of this kind.
 inline ItemInRoom item_of(User& u, int32_t id, const Interaction& kind) {
     ItemInRoom at = item_in_room(u, id);
-    if (at.item && !is(*at.item, kind)) return {};
+    if (!at.item || !is(*at.item, kind)) return {};  // all of it or nothing: no room or unit without the item asked for
     return at;
 }
 

@@ -55,6 +55,9 @@ std::shared_ptr<const RoomModel> RoomModel::parse(std::string_view name, std::st
     }
     if (m->row_start_.empty() || m->heightmap_.size() > 0xFFFF || m->door_dir_ < 0 || m->door_dir_ > 7) return nullptr;
     m->width_ = m->row_len_[0];
+    // The door on the map, if only as an 'x': Arcturus finds no door tile for one off it (RoomLayout.getDoorTile) and can seat nobody,
+    // and units entering there would stand outside the map.
+    if (m->door_x_ < 0 || m->door_y_ < 0 || m->door_x_ >= m->width_ || m->door_y_ >= m->height()) return nullptr;
     m->door_z_ = m->tile_height(m->door_x_, m->door_y_);
     if (m->door_z_ < 0) {  // a door drawn as 'x'
         int32_t fx = m->door_x_, fy = m->door_y_;

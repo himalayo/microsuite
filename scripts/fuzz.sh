@@ -43,8 +43,9 @@ if [ ! -f "$CJSON_DIR/cJSON.c" ]; then
     echo "fetching cJSON: configuring $LINUX_BUILD" >&2
     cmake -S "$ROOT/linux" -B "$LINUX_BUILD" -G Ninja >/dev/null
 fi
-# fuzzer-no-link: coverage for libFuzzer in every object; the targets link libFuzzer itself.
-FLAGS=(-std=gnu++20 -g -O1 -fsanitize=address,undefined,fuzzer-no-link -fno-sanitize-recover=all -I"$ROOT/test/host" -I"$ROOT/test/fuzz"
+# fuzzer-no-link: coverage for libFuzzer in every object; the targets link libFuzzer itself. _GLIBCXX_ASSERTIONS: an index past a
+# vector's size but within its capacity is no error to ASan (hotel_fuzz walked from a door off the map that way, unseen).
+FLAGS=(-std=gnu++20 -g -O1 -D_GLIBCXX_ASSERTIONS -fsanitize=address,undefined,fuzzer-no-link -fno-sanitize-recover=all -I"$ROOT/test/host" -I"$ROOT/test/fuzz"
        -I"$CORE_DIR" -I"$CJSON_DIR")
 export FLAGS_LINE="${FLAGS[*]}" OBJ="$OUT/obj"
 
@@ -98,8 +99,11 @@ for name in "${targets[@]}"; do
     RUN="$OUT/run/$name"
     mkdir -p "$RUN"
     rm -f "$RUN"/fuzz-*.log
+    # A target's dictionary (test/fuzz/dicts/TARGET.dict, from make_seeds.py), when it has one: tokens its inputs are made of.
+    dict=()
+    if [ -f "$ROOT/test/fuzz/dicts/$name.dict" ]; then dict=(-dict="$ROOT/test/fuzz/dicts/$name.dict"); fi
     if (cd "$RUN" && "$OUT/$name" -max_total_time="$SECONDS_EACH" -jobs="$JOBS" -workers="$JOBS" -timeout=10 -rss_limit_mb="$RSS_MB" \
-        -malloc_limit_mb="$RSS_MB" \
+        -malloc_limit_mb="$RSS_MB" "${dict[@]}" \
         -artifact_prefix="$ROOT/test/fuzz/crashes/$name/" -print_final_stats=1 \
         "$OUT/corpus/$name" "$ROOT/test/fuzz/seeds/$name" >"$OUT/$name.log" 2>&1); then
         grep -E "DONE|stat::number_of_executed_units" "$OUT/$name.log" | tail -2

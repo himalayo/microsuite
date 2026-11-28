@@ -158,7 +158,9 @@ Tiles tiles_of(const ItemRect& r) {
 
 }  // namespace
 
+// A room not loaded has no map, and no tile is on it: deleting one picks its furniture up all the same (hotel_fuzz).
 bool on_map(const Room& room, int32_t x, int32_t y) {
+    if (!room.model_data) return false;
     const RoomModel& m = *room.model_data;
     return x >= 0 && y >= 0 && x < m.width() && y < m.height();
 }

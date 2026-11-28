@@ -178,11 +178,27 @@ inline Reply shop_reply(const Command& c) {
     return {};
 }
 
-// Answers the oldest query: [mode], mode % 3 is 0 Redis down, 1 the target's catalog (catalog(command) for each command), 2 a
-// fuzzed_reply per command. done runs on the game thread, as the real client posts it.
+// Answers the oldest query: [mode], mode % 4 is 0 Redis down, 1 the target's catalog (catalog(command) for each command), 2 a
+// fuzzed_reply per command; 3 every query waiting the catalog's answer, and what those answers ask, until nothing waits (or 64
+// rounds of it), so an input reaches deep into what a packet sets off without spelling out each answer. done runs on the game
+// thread, as the real client posts it.
 template <class Catalog>
 void answer(Input& in, Catalog&& catalog) {
-    const uint8_t mode = in.u8() % 3;  // read even when nothing waits, so the bytes after it mean the same either way
+    const uint8_t mode = in.u8() % 4;  // read even when nothing waits, so the bytes after it mean the same either way
+    if (mode == 3) {
+        for (int round = 0; round < 64 && !g_queries.empty(); round++) {
+            while (!g_queries.empty()) {
+                Query q = std::move(g_queries.front());
+                g_queries.pop_front();
+                core::redis::Result r;
+                r.ok = true;
+                for (const Command& c : q.commands) r.replies.push_back(catalog(c));
+                platform::post([r = std::move(r), done = std::move(q.done)]() mutable { done(r); });
+            }
+            fake::run_posted();
+        }
+        return;
+    }
     if (g_queries.empty()) return;
     Query q = std::move(g_queries.front());
     g_queries.pop_front();

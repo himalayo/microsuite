@@ -217,13 +217,18 @@ Needs Docker (image `espressif/idf:v5.5.1`) and `pip install esptool`.
     python3 scripts/test_poc.py BOARD_IP [/dev/ttyUSB0]   # with the serial port, RCON is tested too
     scripts/host_test.sh                     # unit tests in test/host, on this PC with g++ and libssl-dev, no board needed
     scripts/fuzz.sh [TARGET [SECONDS]]       # fuzz what a client can send, with clang's libFuzzer: 60 s per target by default
+    scripts/fuzz_coverage.sh [TARGET]        # what the fuzz targets' seeds and corpus reach, by source file, least first
 
-The fuzz targets in `test/fuzz/` feed hotel_core what strangers and a damaged Redis could: `/hotel` packets from two logged-in users
-in a room, with room ticks between them, and a fake Redis that answers each query when the input says, down, with the catalog or
-with fuzzed replies (`hotel_fuzz`); REST requests and `/ws` messages (`api_fuzz`); saved users, rooms and
+The fuzz targets in `test/fuzz/` feed hotel_core what strangers and a damaged Redis could: `/hotel` packets from three logged-in
+users (a member who owns the room, a member, an Administrator), with room ticks between them, in a world loaded each run as a saved
+hotel is (`test/fuzz/world.hpp`: furniture of every kind and wired in the room, pets, bots, a group and its forum, a ticket, a
+marketplace offer), and a fake Redis that answers each query when the input says, down, with the catalog or with fuzzed replies;
+every user and room must then read back as it saves (`hotel_fuzz`); REST requests and `/ws` messages (`api_fuzz`); saved users, rooms and
 whole hotels for the loader (`persist_fuzz`); furniture definitions, fetched while their holders come and go, and made up
 field by field (`items_fuzz`); and the catalog's index, offer and page lines as Redis could hold them (`catalog_fuzz`). They run with ASan and UBSan, start from the seeds `test/fuzz/make_seeds.py` writes,
-and keep their corpus in `build-fuzz/`. A crash is saved in `test/fuzz/crashes/TARGET/`; commit it with the fix, and
+and keep their corpus in `build-fuzz/`; `hotel_fuzz` also has a dictionary of the hotel's headers (`test/fuzz/dicts/`). The world, the
+seeds and the dictionary are written by `make_seeds.py`: run it again after changing one. Built with `_GLIBCXX_ASSERTIONS`, as
+the host tests are, so an index past a vector's size is caught even within its capacity, where ASan sees nothing. A crash is saved in `test/fuzz/crashes/TARGET/`; commit it with the fix, and
 `scripts/host_test.sh` replays it, with the seeds, on every run. `FUZZ_JOBS=N` runs N fuzzers per target, each allowed
 `FUZZ_RSS_MB` (1024), and fewer if together they would take more than half the free memory.
 

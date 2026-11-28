@@ -1,15 +1,17 @@
-// The /hotel endpoint, as a client on the internet can reach it: two users logged in (Alice on connection 1, Bob on 2), a room of
-// Alice's with a model in the cache, and then whatever the input sends, with room ticks and housekeeping in between.
+// The /hotel endpoint, as a client on the internet can reach it: the world (world.hpp) loaded as a saved hotel is, its three users
+// logged in (Alice on connection 1, Bob on 2, Carol, an Administrator, on 3), and then whatever the input sends, with room ticks and
+// housekeeping in between. Once it is done, every user and room still reads back as it is written (world.hpp's user_settles).
 //
 // Redis is test/fuzz/fake_redis.hpp's, so core/redis.cpp is not linked (the "fuzz: own redis" line below): a query waits until
 // the input answers it, so a user can leave, or go offline, before the answer comes. The hotel's catalog data (room models, room
-// categories, achievements, clothing, furniture, the shop) is in the formats scripts/load_*.py write. Alice has clothing and
-// furniture.
+// categories, achievements, clothing, furniture, the shop, and the world's: pets, crafting, music, groups' parts, talents, settings,
+// texts) is in the formats scripts/load_*.py write. Alice has clothing, and furniture besides the world's.
 //
 // Each operation: [op] then
-//   op % 8 < 4   a packet from connection 1 + (op >> 7): [int16 header][uint8 n][n bytes of body]
-//   op % 8 == 4  the oldest Redis query is answered: [mode], mode % 3 is 0 Redis down, 1 the catalog's answer, 2 a reply per command
-//                read from the input (fuzz::answer)
+//   op % 8 < 4   a packet: [int16 header][uint8 n][n bytes of body], from Bob's connection when op & 0x80, else Carol's when
+//                op & 0x40, else Alice's (and so for 5)
+//   op % 8 == 4  the oldest Redis query is answered: [mode], mode % 4 is 0 Redis down, 1 the catalog's answer, 2 a reply per command
+//                read from the input, 3 every query waiting, and those their answers ask, the catalog's answer (fuzz::answer)
 //   op % 8 == 5  raw bytes, framing and all, from that connection: [uint8 n][n bytes]
 //   op % 8 == 6  a room tick, 500 ms later
 //   op % 8 == 7  housekeeping, a second later
@@ -25,6 +27,7 @@
 #include <memory>
 
 #include "core/sessions.hpp"
+#include "core/accounts.hpp"
 #include "fake_redis.hpp"
 #include "fuzz.hpp"
 #include "hotel/hotel.hpp"
@@ -32,7 +35,9 @@
 #include "hotel/rooms/cycle.hpp"
 #include "hotel/rooms/models.hpp"
 #include "hotel/rooms/rooms.hpp"
+#include "hotel/persist/persist.hpp"
 #include "platform/platform.hpp"
+#include "world.hpp"
 
 using fuzz::array;
 using fuzz::bulk;
@@ -93,6 +98,18 @@ Reply field(const std::map<std::string, std::string>& m, const std::string& name
 
 // What the catalog's Redis answers to one command; nil for anything else.
 Reply catalog_reply(const Command& c) {
+    if (auto r = fuzz::world::catalog_reply(c)) return std::move(*r);
+    if (c.size() >= 2 && c[0] == "HMGET")
+        if (const fuzz::world::Furni* f = fuzz::world::furniture(c[1])) {
+            fuzz::FurniRow row = fuzz::furni_row(f->name);
+            for (const auto& [k, v] : f->changes) row[k] = v;
+            std::vector<Reply> items;
+            for (size_t i = 2; i < c.size(); i++) {
+                const auto it = row.find(c[i]);
+                items.push_back(it == row.end() ? Reply{} : bulk(it->second));
+            }
+            return array(std::move(items));
+        }
     if (c.size() == 3 && c[0] == "HGET" && c[1] == "room_models") return field(models(), c[2]);
     if (c.size() == 3 && c[0] == "HEXISTS" && c[1] == "room_models") return integer(models().count(c[2]));
     if (c.size() == 3 && c[0] == "HGET" && c[1] == "navigator:flatcats") return field(CATEGORIES, c[2]);
@@ -148,14 +165,21 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     if (!model()) __builtin_trap();
     hotel::cache_room_model(model());
     fake::sent.clear();
-    auto h = std::make_unique<hotel::Hotel>();
-    Client clients[2] = {{1, "Alice"}, {2, "Bob"}};
+    core::AccountStore accounts;  // the world's, this input's alone
+    auto h = std::make_unique<hotel::Hotel>(accounts);
+    // Kept past the hotel (persist.hpp): its listeners stay on the hotel's events. It saves as the hotel changes, every write taken.
+    auto saver = std::make_unique<hotel::persist::Saver>(*h, hotel::persist::Config{fuzz::world::saved_query, "hotel:"});
+    bool loaded = false;
+    saver->start([&loaded](bool ok) { loaded = ok; });
+    fake::run_posted();
+    Client clients[3] = {{1, "Alice"}, {2, "Bob"}, {3, "Carol"}};
     for (Client& c : clients) log_in(*h, c);
     fake::run_posted();
-    // The setup must take, or the fuzzer would only ever see a client that is not logged in.
+    // The setup must take, or the fuzzer would only ever see a client that is not logged in, or an empty hotel.
     const hotel::User* alice = h->users.find_by_username("Alice");
-    if (!clients[0].open || !clients[1].open || !alice || !h->users.find_by_username("Bob")) __builtin_trap();
-    if (!h->rooms.create(alice->id, alice->username(), "Fuzz", "a room", "fuzz_model", 1, 25, 0)) __builtin_trap();
+    if (!loaded || !alice || alice->id != 1 || !h->rooms.find(1)) __builtin_trap();
+    for (const Client& c : clients)
+        if (!c.open) __builtin_trap();
     // Alice owns clothing, so what asks for her wardrobe asks Redis.
     if (hotel::User* a = h->users.find_by_username("Alice")) {
         a->inventory.wardrobe.add_clothing(1);
@@ -170,10 +194,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     fuzz::Input in(data, size);
     while (!in.empty()) {
         const uint8_t op = in.u8();
-        if (trace) std::fprintf(stderr, "op %u (%s), %zu Redis queries waiting:", op & 0x80 ? 2u : 1u,
-                                OPS[op % 8],
-                                fuzz::g_queries.size());
-        Client& c = clients[op >> 7];
+        Client& c = clients[op & 0x80 ? 1 : op & 0x40 ? 2 : 0];
+        if (trace) std::fprintf(stderr, "op %d (%s), %zu Redis queries waiting:", c.conn, OPS[op % 8], fuzz::g_queries.size());
         switch (op % 8) {
             case 4:
                 fuzz::answer(in, catalog_reply);
@@ -212,6 +234,10 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         fake::sent.clear();
     }
 
+    // What the input made of the world saves and reads back as it is.
+    for (const hotel::User& u : h->users) fuzz::world::user_settles(*h, u);
+    for (const hotel::Room& r : h->rooms.all()) fuzz::world::room_settles(*h, r);
+
     for (Client& c : clients) {
         if (c.open) hotel::on_closed(*h, c.conn);
         if (c.session) core::g_sessions.end(c.session, "done");
@@ -224,6 +250,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     } while (!fuzz::g_queries.empty());
     h.reset();
     fake::run_posted();
+    saver.reset();
     fake::sent.clear();
     fake::closed.clear();
     return 0;
