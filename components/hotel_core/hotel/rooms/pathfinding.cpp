@@ -122,6 +122,7 @@ std::vector<uint16_t> search(const Room& room, const RoomUnit& unit, int32_t gx,
             return path;
         }
         for (const uint8_t d : SEARCH_ORDER) {
+            if (d % 2 && !room.move_diagonally) continue;  // Arcturus's CANMOVEDIAGONALY: no diagonal steps (:diagonal)
             const int32_t nx = x + DX[d], ny = y + DY[d];
             if (nx < 0 || ny < 0 || nx >= w || ny >= m.height() || done(index(nx, ny))) continue;
             const uint32_t cost = g_cost[at] + (d % 2 ? DIAGONAL_COST : STRAIGHT_COST);

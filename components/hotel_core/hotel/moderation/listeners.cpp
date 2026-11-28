@@ -66,9 +66,12 @@ void on_logged_in(Hotel& h, const UserLoggedIn& e) {
         s.probation_until_s = 0;
         u.mark_saved();
     }
-    if (s.trade_locked_until_s != 0 && s.trade_locked_until_s <= now) {
+    if (s.trade_locked_until_s != 0 && s.trade_locked_until_s <= now) {  // the trade lock is over
         s.trade_locked_until_s = 0;
+        u.can_trade = true;
         u.mark_saved();
+    } else if (s.trade_locked_until_s != 0) {
+        u.can_trade = false;
     }
     if (s.muted && s.mute_until_s != 0) {
         if (s.mute_until_s <= now) {

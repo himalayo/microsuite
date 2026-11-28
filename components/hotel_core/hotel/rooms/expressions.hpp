@@ -35,6 +35,15 @@ void give_effect(Room& room, RoomUnit& unit, int32_t effect, int64_t seconds, in
 // The room tick's part: an effect whose time is up comes off (Arcturus's cycle).
 void tick_effect(Room& room, RoomUnit& unit, int64_t now_s);
 
+// One unit's status, to the room, now.
+void send_status(Room& room, RoomUnit& unit);
+// Arcturus's canForcePosture: the unit may be made to sit or lie where it is (not in water).
+bool can_force_posture(const Room& room, const RoomUnit& unit);
+// Arcturus's makeSit: sat on the floor where it is, on a straight rotation, unless it already sits.
+void make_sit(Room& room, RoomUnit& unit);
+// Arcturus's makeStand: up off the floor or a chair, on a straight rotation (not off a bed one may also sit on).
+void make_stand(Room& room, RoomUnit& unit);
+
 // Arcturus's unIdle: the idle count starts again and everyone is told the unit is not idle (even when it was not).
 void un_idle(Room& room, RoomUnit& unit);
 bool is_idle(const RoomUnit& unit);

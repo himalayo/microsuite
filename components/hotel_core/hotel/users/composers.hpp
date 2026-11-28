@@ -70,7 +70,7 @@ private:
 };
 
 // [int32 n] per perk [str code][str requirement][bool allowed]: Arcturus's list as it is, CALL_ON_HELPERS twice included. TRADE is the
-// user's can_trade, which nothing here takes away (the hotel's trading does not need the perk).
+// user's can_trade (the hotel's trading does not need the perk).
 class UserPerksComposer : public Composer {
 public:
     explicit UserPerksComposer(const User& usr) : Composer(packets::out::USER_PERKS), user_(usr) {}
@@ -90,7 +90,7 @@ protected:
             {"VOTE_IN_COMPETITIONS", "requirement.unfulfilled.helper_level_2", true},
             {"CALL_ON_HELPERS", "", true},
             {"CITIZEN", "", true},
-            {"TRADE", "requirement.unfulfilled.no_trade_lock", true},
+            {"TRADE", "requirement.unfulfilled.no_trade_lock", user_.can_trade},
             {"HEIGHTMAP_EDITOR_BETA", "requirement.unfulfilled.feature_disabled", has(r.floorplan_editor)},
             {"BUILDER_AT_WORK", "", true},
             {"CALL_ON_HELPERS", "", true},
@@ -137,6 +137,22 @@ protected:
 
 private:
     std::string_view name_;
+};
+
+// [int32 n][str message]*: Arcturus's MessagesForYouComposer, the client's "messages for you" (MOTD) window.
+class MessagesForYouComposer : public Composer {
+public:
+    explicit MessagesForYouComposer(std::vector<std::string> messages)
+        : Composer(packets::out::MESSAGES_FOR_YOU), messages_(std::move(messages)) {}
+
+protected:
+    void body(Writer& w) const override {
+        w.i32(int32_t(messages_.size()));
+        for (const std::string& m : messages_) w.str(m);
+    }
+
+private:
+    std::vector<std::string> messages_;
 };
 
 // A message box: Arcturus's habbo.alert.

@@ -27,7 +27,7 @@ constexpr int64_t TRADE_COOLDOWN_S = 10;
 constexpr std::string_view TRADING = "trd";  // RoomUnitStatus.TRADING
 
 // TradeStartFailComposer's codes.
-enum class OpenFailed : int32_t { RoomNotAllowed = 6, YouAlreadyTrading = 7, TargetAlreadyTrading = 8 };
+enum class OpenFailed : int32_t { YouTradingOff = 2, TargetTradingNotAllowed = 4, RoomNotAllowed = 6, YouAlreadyTrading = 7, TargetAlreadyTrading = 8 };
 // TradeClosedComposer's.
 enum class Closed : int32_t { UserCancelled = 0, ItemsNotFound = 1 };
 
@@ -287,7 +287,9 @@ bool on_trade_open(Hotel& h, Connection& c, Reader& r) {
     User& target = *other->user;
     if (target.ignores(u)) return true;
     if (is_trading(*me)) return send(c, TradeOpenFailedComposer{OpenFailed::YouAlreadyTrading, ""}), true;
+    if (!u.can_trade) return send(c, TradeOpenFailedComposer{OpenFailed::YouTradingOff, ""}), true;
     if (is_trading(*other)) return send(c, TradeOpenFailedComposer{OpenFailed::TargetAlreadyTrading, target.username()}), true;
+    if (!target.can_trade) return send(c, TradeOpenFailedComposer{OpenFailed::TargetTradingNotAllowed, target.username()}), true;
     Trade& t = h.trades.emplace_back();
     t.room_id = room->id;
     t.sides[0].user_id = u.id;

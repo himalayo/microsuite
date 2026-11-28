@@ -187,6 +187,7 @@ struct User {
     std::vector<int32_t> voted_rooms;
     bool voted_for(int32_t room_id) const { return std::ranges::find(voted_rooms, room_id) != voted_rooms.end(); }
     int64_t last_trade_s = 0;  // when the user last opened a trade, or logged in (Arcturus's lastTradeTimestamp); not saved
+    bool can_trade = true;  // Arcturus's can_trade: false while trade locked (:tradelock, a mod tool trade lock); saved
     bool perk_trade = false;  // the TRADE perk, from the citizenship track (Arcturus's perk_trade), for hotel.trading.requires.perk
     // What the client keeps for the user (hotel/users/settings.hpp), as Arcturus's users_settings columns of the same names.
     struct ClientSettings {
@@ -194,6 +195,7 @@ struct User {
         bool old_chat = false, block_room_invites = false, block_camera_follow = false;
         int32_t ui_flags = 1;
         int32_t chat_color = 0;  // the chat bubble chosen
+        bool ignore_bots = false, ignore_pets = false;  // bots' and pets' chat not heard (:mutebots, :mutepets)
     } settings;
     // When the account was made and when the user last logged in or out, in seconds on core::now_us()'s clock (negative before this
     // run): Arcturus's account_created and last_online, for profiles.

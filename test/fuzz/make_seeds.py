@@ -514,6 +514,10 @@ def enter(**who):
     return pkt("ROOM_ENTER", i32(ROOM) + s(""), **who) + SETTLE + pkt("ROOM_ENTRY_DATA", **who) + SETTLE
 
 
+def say(line, bob=False, carol=False):
+    return pkt("TALK", s(line) + i32(0), bob=bob, carol=carol) + SETTLE
+
+
 IN_ROOM = SETTLE + enter() + enter(bob=True) + enter(carol=True) + TICK
 I = ITEM  # the world's placed items, by name
 INV = {name: 3000 + n for n, (_, name, _) in enumerate(WORLD_FURNI)}  # Alice's kept furniture, one of each, by name
@@ -639,6 +643,16 @@ hotel.update({
         pkt("GUARDIAN_ACCEPT", i8(1), carol=True), pkt("GUARDIAN_VOTE", i32(0), carol=True), TICK * 4,
         pkt("AMBASSADOR_ALERT", i32(2), carol=True), pkt("AMBASSADOR_VISIT", i32(ROOM), carol=True), HOUSEKEEPING * 3,
     ]),
+    # Alice owns the room, Bob has no rights in it, Carol is an Administrator; each says some of the commands (hotel/commands).
+    "world_commands": IN_ROOM + b"".join([
+        say(":sit"), say(":stand"), say(":lay"), say(":coords"), say(":coords 4 4"), say(":coords 99 x"), say(":diagonal"), TICK,
+        say(":enable 4"), say(":enable 4 Bob"), say(":speed 2"), say(":tradelock Bob No"), say(":tradelock Bob yes"),
+        say(":hidewired"), TICK, say(":hidewired"), say(":bots"), say(":mutebots", bob=True), say(":mutepets", bob=True),
+        say(":commands"), say(":pickall", bob=True), say(":empty", bob=True), say(":emptybots Yes", bob=True),
+        say(":emptypets Yes", bob=True), say(":freezebots"), TICK * 3, say(":handitem 2", carol=True), say(":enable 4 Bob", carol=True),
+        say(":empty Yes Bob", carol=True), say(":about"), say(":REPEAT   "), say(":"), say(": sit"), TICK, say(":ejectall"),
+        say(":pickall"), SETTLE, say(":reload"), SETTLE, TICK * 2,
+    ]),
     "world_room_settings": IN_ROOM + b"".join([
         pkt("GET_ROOM_SETTINGS", i32(ROOM)), pkt("GET_ROOM_FILTER_WORDS", i32(ROOM)),
         pkt("MODIFY_ROOM_FILTER_WORDS", i32(ROOM) + i8(1) + s("worse")), pkt("ROOM_LIKE", bob=True), pkt("SET_HOME_ROOM", i32(ROOM)),
@@ -657,7 +671,12 @@ print("world: test/fuzz/world.inc")
 (ROOT / "test/fuzz/dicts/hotel_fuzz.dict").write_text(
     "# Written by test/fuzz/make_seeds.py: the hotel's incoming headers, big-endian, as hotel_fuzz's packet ops carry them.\n"
     + "".join(f'{name.lower()}="\\x{v >> 8:02X}\\x{v & 0xFF:02X}"\n' for name, v in sorted(IN.items(), key=lambda x: x[1])))
-print(f"dictionary: test/fuzz/dicts/hotel_fuzz.dict, {len(IN)} headers")
+# And every command key (hotel/commands/arcturus.cpp's Keys arrays), as said: ':' and the key.
+COMMAND_KEYS = sorted({k for keys in re.findall(r"constexpr Keys<\d+> \w+\{([^}]*)\}", (ROOT / "components/hotel_core/hotel/commands/arcturus.cpp").read_text())
+                       for k in re.findall(r'"([^"]+)"', keys)})
+with (ROOT / "test/fuzz/dicts/hotel_fuzz.dict").open("a") as f:
+    f.write("".join(f'command_{k}=":{k}"\n' for k in COMMAND_KEYS))
+print(f"dictionary: test/fuzz/dicts/hotel_fuzz.dict, {len(IN)} headers, {len(COMMAND_KEYS)} command keys")
 for target, seeds in (("hotel_fuzz", hotel), ("api_fuzz", api), ("persist_fuzz", persist), ("items_fuzz", items_seeds),
                       ("catalog_fuzz", catalog_seeds)):
     d = OUT / target

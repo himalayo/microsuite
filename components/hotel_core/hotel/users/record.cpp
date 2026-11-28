@@ -38,6 +38,7 @@ void save(Hotel&, const UserSaving& e) {
     add(o, "talent_citizenship", u.talent_levels[0]);
     add(o, "talent_helper", u.talent_levels[1]);
     add_bool(o, "perk_trade", u.perk_trade);
+    add_bool(o, "can_trade", u.can_trade);
     add_time(o, "created", u.created_s);
     add_time(o, "last_online", u.last_online_s);
     if (u.login_streak) add(o, "login_streak", u.login_streak);
@@ -56,6 +57,8 @@ void save(Hotel&, const UserSaving& e) {
     add(st, "volume_furni", u.settings.volume_furni);
     add(st, "volume_trax", u.settings.volume_trax);
     add_bool(st, "old_chat", u.settings.old_chat);
+    add_bool(st, "ignore_bots", u.settings.ignore_bots);
+    add_bool(st, "ignore_pets", u.settings.ignore_pets);
     add_bool(st, "block_room_invites", u.settings.block_room_invites);
     add_bool(st, "block_camera_follow", u.settings.block_camera_follow);
     add(st, "ui_flags", u.settings.ui_flags);
@@ -89,6 +92,7 @@ void load(Hotel&, const UserLoading& e) {
     u.talent_levels[0] = int32(o, "talent_citizenship", u.talent_levels[0]);
     u.talent_levels[1] = int32(o, "talent_helper", u.talent_levels[1]);
     u.perk_trade = boolean(o, "perk_trade", u.perk_trade);
+    u.can_trade = boolean(o, "can_trade", u.can_trade);
     u.login_streak = int32(o, "login_streak", 0);
     u.achievement_queue.clear();
     const cJSON* queued = nullptr;
@@ -105,6 +109,8 @@ void load(Hotel&, const UserLoading& e) {
         c.volume_furni = int32(st, "volume_furni", c.volume_furni);
         c.volume_trax = int32(st, "volume_trax", c.volume_trax);
         c.old_chat = boolean(st, "old_chat", c.old_chat);
+        c.ignore_bots = boolean(st, "ignore_bots", c.ignore_bots);
+        c.ignore_pets = boolean(st, "ignore_pets", c.ignore_pets);
         c.block_room_invites = boolean(st, "block_room_invites", c.block_room_invites);
         c.block_camera_follow = boolean(st, "block_camera_follow", c.block_camera_follow);
         c.ui_flags = int32(st, "ui_flags", c.ui_flags);

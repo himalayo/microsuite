@@ -14,6 +14,15 @@ namespace hotel {
 struct Hotel;
 class Router;
 
+struct Room;
+struct RoomItem;
+
+// Wired furniture (Arcturus's InteractionWired): a trigger, condition, effect or extra.
+bool is_wired(const RoomItem& item);
+
+// Arcturus's setHideWired (:hidewired): wired furniture leaves everyone's view of the room, or comes back into it.
+void hide_wired(Hotel& h, Room& room, bool hidden);
+
 void listen_wired(Hotel& h);
 void route_wired(Router& router);
 

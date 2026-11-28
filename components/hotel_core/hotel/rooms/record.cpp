@@ -64,6 +64,9 @@ void save_room(Hotel&, const RoomSaving& e) {
     add_bool(o, "allow_pets_eat", r.allow_pets_eat);
     add_bool(o, "allow_walkthrough", r.allow_walkthrough);
     add_bool(o, "staff_pick", r.staff_pick);
+    add_bool(o, "move_diagonally", r.move_diagonally);
+    add_bool(o, "hide_wired", r.hide_wired);
+    add(o, "roller_speed", r.roller_speed);
     cJSON* words = cJSON_CreateArray();
     for (const std::string& w : r.word_filter) cJSON_AddItemToArray(words, cJSON_CreateString(w.c_str()));
     cJSON_AddItemToObject(o, "word_filter", words);
@@ -133,6 +136,9 @@ void load_room(Hotel&, const RoomLoading& e) {
     r.allow_pets_eat = boolean(o, "allow_pets_eat", r.allow_pets_eat);
     r.allow_walkthrough = boolean(o, "allow_walkthrough", r.allow_walkthrough);
     r.staff_pick = boolean(o, "staff_pick", r.staff_pick);
+    r.move_diagonally = boolean(o, "move_diagonally", r.move_diagonally);
+    r.hide_wired = boolean(o, "hide_wired", r.hide_wired);
+    r.roller_speed = int32(o, "roller_speed", r.roller_speed);
     r.word_filter.clear();
     if (const cJSON* words = item(o, "word_filter"); cJSON_IsArray(words)) {
         const cJSON* w = nullptr;

@@ -63,6 +63,7 @@ struct RoomUnit {
     int32_t dance = 0;             // Arcturus's DanceType: 0 none, 1 to 4 the dances (5 is accepted too)
     std::optional<int32_t> sign;   // the "sign" status, shown on the next tick and then dropped
     bool sitting = false;          // the "sit 0.5" status, until the next step
+    bool laying = false;           // the "lay 0.5" status of :lay, until the next step
     // Sitting or lying on furniture: the "sit" or "lay" status, with the height of the chair or bed (Arcturus's cycleRoomUnit).
     std::optional<double> furni_sit, furni_lay;
     bool status_changed = false;   // send a RoomUserStatus on the next tick (a turn of the head)
@@ -175,6 +176,10 @@ struct Room {
     bool allow_pets_eat = false;    // others' pets may eat the room's food (Arcturus's allow_other_pets_eat)
     bool allow_walkthrough = true;  // users walk through each other
     bool staff_pick = false;        // listed in the navigator's Staff Picks (Arcturus's is_staff_picked)
+    bool move_diagonally = true;    // units may step diagonally (Arcturus's move_diagonally; :diagonal)
+    bool hide_wired = false;        // wired furniture is not shown (Arcturus's hidewired; :hidewired)
+    int32_t roller_speed = 4;       // Arcturus's roller_speed (:setspeed): kept and saved; there are no rollers yet
+    bool allow_bots_walk = true;    // bots placed from now on walk (Arcturus's allowBotsWalk, :freezebots): not saved
     // The room's own word filter (Arcturus's room_wordfilter): each said is "bobba" in the room's chat, in the order added.
     std::vector<std::string> word_filter;
     int32_t mute_option = 0, kick_option = 0, ban_option = 0;  // who_can_mute, who_can_kick, who_can_ban

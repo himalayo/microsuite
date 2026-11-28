@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "core/clock.hpp"
+#include "hotel/commands/commands.hpp"
 #include "hotel/common/text.hpp"
 #include "hotel/rooms/settings.hpp"
 #include "hotel/hotel.hpp"
@@ -78,7 +79,9 @@ void send_chat(User& u, const Composer& p, const Composer* prefix, const Compose
 }
 
 // Arcturus's Room.talk, for a message as its RoomChatMessage left it.
-void talk(Hotel& h, Room& room, RoomUnit& unit, std::string message, int32_t emotion, int32_t bubble, ChatType type, User* target) {
+// said: the line as the packet had it, which is what a command is read from (Arcturus's getUnfilteredMessage).
+void talk(Hotel& h, Room& room, RoomUnit& unit, std::string message, std::string_view said, int32_t emotion, int32_t bubble, ChatType type,
+          User* target) {
     User& u = *unit.user;
     un_idle(room, unit);
     send_room(room, RoomUnitValueComposer{packets::out::ROOM_USER_TYPING, unit.id, 0});
@@ -88,6 +91,8 @@ void talk(Hotel& h, Room& room, RoomUnit& unit, std::string message, int32_t emo
     // Trailing whitespace off, as Java's \s+$; nothing left is a single space.
     message.erase(message.find_last_not_of(" \t\n\v\f\r") + 1);
     if (message.empty()) message = " ";
+    // A command runs instead of being said (Arcturus's CommandHandler, hotel/commands/); never in a whisper.
+    if (type != ChatType::Whisper && commands::run(h, room, unit, said)) return;
     // Said aloud, a wired trigger may hear it first (before the flood count, as Arcturus): the room then hears nothing, and the user
     // alone sees what they said.
     if (type != ChatType::Whisper) {
@@ -168,7 +173,7 @@ bool on_chat(Hotel& h, Connection& c, Reader& r, ChatType type) {
         for (const std::string_view color : CHAT_COLORS) remove_all(message, color);
     if (text::chars(message) > CHAT_MAX_LENGTH) return true;  // Arcturus reports a scripter, and drops it
     if (type == ChatType::Whisper && !target) return true;
-    talk(h, *room, *unit, std::move(message), emotion, bubble, type, target);
+    talk(h, *room, *unit, std::move(message), text, emotion, bubble, type, target);
     // As Arcturus logs it: the text as the user wrote it, heard or not.
     h.events.publish(h, UserChatted{*room, u, text, target ? target->id : 0});
     return true;

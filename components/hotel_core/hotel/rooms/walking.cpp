@@ -85,6 +85,7 @@ bool step_unit(Hotel& h, Room& room, RoomUnit& unit) {
     if (unit.riding_pet) unit.z += 1;  // on its horse
     unit.moving = true;
     unit.sitting = false;  // standing up to walk
+    unit.laying = false;
     unit.furni_sit.reset();
     unit.furni_lay.reset();
     unit.idle_ticks = 0;   // as Arcturus's RoomUnit.cycle, without telling anyone

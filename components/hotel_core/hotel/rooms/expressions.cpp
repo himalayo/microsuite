@@ -4,6 +4,7 @@
 
 #include "hotel/rooms/composers.hpp"
 #include "hotel/rooms/entry.hpp"
+#include "hotel/rooms/furniture.hpp"
 #include "hotel/rooms/pathfinding.hpp"
 #include "hotel/users/users.hpp"
 
@@ -22,14 +23,37 @@ void set_dance(Room& room, RoomUnit& unit, int32_t dance) {
     send_room(room, RoomUnitValueComposer{packets::out::ROOM_USER_DANCE, unit.id, dance});
 }
 
-// One unit's status, to the room, now.
+}  // namespace
+
 void send_status(Room& room, RoomUnit& unit) {
     const uint16_t index[] = {uint16_t(&unit - room.units.data())};
     send_room(room, RoomUserStatusComposer{room.units, index});
     status_sent(unit);
 }
 
-}  // namespace
+bool can_force_posture(const Room& room, const RoomUnit& unit) {
+    const RoomItem* top = top_item_at(room, unit.x, unit.y);
+    if (!top || !top->definition) return true;
+    const std::string_view type = top->definition->interaction();
+    return type != "water" && type != "water_item";
+}
+
+void make_sit(Room& room, RoomUnit& unit) {
+    if (unit.sitting || unit.furni_sit || !can_force_posture(room, unit)) return;
+    set_dance(room, unit, 0);
+    unit.sitting = true;
+    unit.body_rotation -= unit.body_rotation % 2;
+    send_status(room, unit);
+}
+
+void make_stand(Room& room, RoomUnit& unit) {
+    const RoomItem* top = top_item_at(room, unit.x, unit.y);
+    if (top && top->definition && top->definition->allow_sit() && top->definition->allow_lay()) return;
+    unit.body_rotation -= unit.body_rotation % 2;
+    unit.sitting = false;
+    unit.furni_sit.reset();
+    send_status(room, unit);
+}
 
 bool is_idle(const RoomUnit& unit) { return unit.idle_ticks > IDLE_TICKS; }
 
@@ -127,12 +151,7 @@ bool on_sit(Hotel&, Connection& c, Reader&) {
         unit->goal_x = unit->x;
         unit->goal_y = unit->y;
     }
-    if (!unit->sitting) {  // Arcturus's makeSit: on a straight rotation
-        set_dance(*room, *unit, 0);
-        unit->sitting = true;
-        unit->body_rotation -= unit->body_rotation % 2;
-        send_status(*room, *unit);
-    }
+    make_sit(*room, *unit);
     un_idle(*room, *unit);
     return true;
 }

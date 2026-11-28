@@ -18,6 +18,7 @@ set(HOTEL_CORE_SOURCES
     hotel/rooms/pathfinding.cpp hotel/rooms/rooms.cpp hotel/rooms/walking.cpp hotel/rooms/hand_items.cpp
     hotel/users/achievement_rules.cpp hotel/users/achievements.cpp hotel/users/appearance.cpp hotel/users/badges.cpp hotel/users/camera.cpp hotel/users/clothing.cpp hotel/users/effects.cpp hotel/users/furniture.cpp hotel/users/ignoring.cpp hotel/users/naming.cpp hotel/users/profile.cpp hotel/users/record.cpp hotel/users/routes.cpp hotel/users/tour.cpp hotel/users/settings.cpp hotel/users/talents.cpp hotel/users/activity.cpp hotel/users/club.cpp hotel/users/user_events.cpp hotel/users/wardrobe.cpp hotel/users/users.cpp
     hotel/forums/forum.cpp hotel/forums/handlers.cpp hotel/forums/listeners.cpp hotel/forums/record.cpp hotel/forums/routes.cpp
+    hotel/commands/commands.cpp hotel/commands/arcturus.cpp
     hotel/games/games.cpp hotel/bots/bot.cpp hotel/bots/bots.cpp hotel/trading/trading.cpp hotel/guides/guides.cpp hotel/wired/wired.cpp
     hotel/marketplace/market.cpp hotel/marketplace/marketplace.cpp
     hotel/pets/handlers.cpp hotel/pets/horses.cpp hotel/pets/kinds.cpp hotel/pets/packages.cpp hotel/pets/pet.cpp hotel/pets/plants.cpp hotel/pets/record.cpp hotel/pets/rooms.cpp hotel/pets/routes.cpp hotel/pets/types.cpp

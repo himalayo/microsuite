@@ -405,6 +405,7 @@ constexpr uint16_t ALERT_LIMITED_SOLD_OUT = 377;
 constexpr uint16_t DISCOUNT = 2347;  // Nitro's BUNDLE_DISCOUNT_RULESET
 constexpr uint16_t GIFT_CONFIGURATION = 2234;
 constexpr uint16_t GENERIC_ALERT = 3801;
+constexpr uint16_t MESSAGES_FOR_YOU = 2035;  // Nitro's MOTD_MESSAGES
 constexpr uint16_t USER_POINTS = 2275;
 constexpr uint16_t NAVIGATOR_SAVED_SEARCHES = 3984;
 constexpr uint16_t USER_CREDITS = 3475;

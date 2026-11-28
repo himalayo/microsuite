@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include <utility>
 
 namespace hotel {
 
@@ -61,6 +62,8 @@ struct Rank {
     Access mute_anyone = Access::No;                // cmd_mute: mutes in any room, as if with rights there
     Access move_rotate = Access::No;                // acc_moverotate: moves and turns furniture in any room
     Access place_furni = Access::No;                // acc_placefurni: moves wall furniture in any room
+    Access enable_others = Access::No;              // acc_enable_others: :enable gives others in the room an effect
+    Access empty_others = Access::No;               // acc_empty_others: :empty and the like empty another user's inventory
     Access unlimited_pets = Access::No;             // acc_unlimited_pets: past the limits of pets in a room and an inventory
     Access unlimited_bots = Access::No;             // acc_unlimited_bots: and of bots
     Access trade_anywhere = Access::No;             // acc_trade_anywhere: trades in rooms that do not allow it
@@ -103,10 +106,21 @@ inline constexpr Rank RANKS[] = {
      .catalog_ids = Access::Yes, .infinite_credits = Access::Yes, .infinite_points = Access::Yes, .helper_use_guide_tool = Access::Yes,
      .helper_give_guide_tours = Access::Yes, .helper_judge_chat_reviews = Access::Yes, .floorplan_editor = Access::Yes,
      .camera = Access::Yes, .unkickable = Access::Yes, .mute_anyone = Access::Yes,
-     .move_rotate = Access::Yes, .place_furni = Access::Yes, .unlimited_pets = Access::Yes, .unlimited_bots = Access::Yes, .trade_anywhere = Access::Yes, .ads_background = Access::Yes, .any_chat_color = Access::Yes,
+     .move_rotate = Access::Yes, .place_furni = Access::Yes, .enable_others = Access::Yes,
+     .empty_others = Access::Yes, .unlimited_pets = Access::Yes, .unlimited_bots = Access::Yes, .trade_anywhere = Access::Yes, .ads_background = Access::Yes, .any_chat_color = Access::Yes,
      .guild_admin = Access::Yes, .staff_pick = Access::Yes, MOD_TOOL},
 };
 #undef MOD_TOOL
+
+// Effects only some ranks may put on by command (Arcturus's special_enables: effect id, the lowest rank).
+inline constexpr std::pair<int32_t, int32_t> SPECIAL_ENABLES[] = {{102, 5}, {178, 5}, {136, 5}};
+
+// Arcturus's isEffectBlocked: the effect needs a higher rank than this.
+constexpr bool effect_blocked(int32_t effect, int32_t rank) {
+    for (const auto& [id, min_rank] : SPECIAL_ENABLES)
+        if (id == effect) return min_rank > rank;
+    return false;
+}
 
 inline constexpr const Rank& DEFAULT_RANK = RANKS[0];  // what a new user gets
 

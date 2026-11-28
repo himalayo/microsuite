@@ -129,6 +129,7 @@ Hotel::Hotel(core::AccountStore& accounts, core::SessionStore& sessions)
     route_games(router);
     route_marketplace(router);
     route_moderation(router);
+    commands::add_arcturus_commands(*this);
 }
 
 void start(Hotel& h) { listen_ended_sessions(h); }

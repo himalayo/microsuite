@@ -74,9 +74,12 @@ void send_bot(Hotel& h, Room& room, const Bot& b, const RoomUnit& unit) {
     send_room(room, RoomBotsComposer{shown});
 }
 
-// Arcturus's Bot.talk: to everyone in the room, in the bot's bubble; a wave with "o/".
+// Arcturus's Bot.talk: to everyone in the room who does not ignore bots (Room.botChat), in the bot's bubble; a wave with "o/", to
+// everyone.
 void talk(Room& room, const RoomUnit& unit, const Bot& b, std::string_view message) {
-    send_room(room, RoomChatComposer{packets::out::ROOM_USER_TALK, unit.id, message, 0, b.bubble});
+    const RoomChatComposer chat{packets::out::ROOM_USER_TALK, unit.id, message, 0, b.bubble};
+    for (RoomUnit& other : room.users())
+        if (!other.user->settings.ignore_bots) send_to(*other.user, chat);
     if (message == "o/" || message == "_o/") send_room(room, RoomUnitValueComposer{packets::out::ROOM_USER_ACTION, unit.id, ACTION_WAVE});
 }
 
@@ -228,7 +231,7 @@ void cycle_bots(Hotel& h, const UnitsStepped& e) {
     for (size_t i = 0; i < e.room.units.size(); i++) {
         RoomUnit& unit = e.room.units[i];
         if (unit.bot_id == 0) continue;
-        if (Bot* b = h.bots.find(unit.bot_id)) cycle_bot(e.room, unit, *b, now);
+        if (Bot* b = h.bots.find(unit.bot_id)) cycle_bot(e.room, unit, *b, now, e.room.allow_bots_walk);  // frozen by :freezebots
     }
 }
 

@@ -128,15 +128,19 @@ bool load_room_items(Hotel& h, Room& room, std::function<void(Hotel&)> done);
 // The room's items let their definitions go (the room is empty), after RoomItemsUnloading.
 void unload_room_items(Hotel& h, Room& room);
 
-// [int32 owners]([int32 id][str name])*[int32 n](floor item)*: Arcturus's RoomFloorItemsComposer.
+// [int32 owners]([int32 id][str name])*[int32 n](floor item)*: Arcturus's RoomFloorItemsComposer. The room's floor items, but its
+// wired while the room hides them (hotel/wired); or those of them chosen.
 class RoomFloorItemsComposer : public Composer {
 public:
-    RoomFloorItemsComposer(const Room& room, const UserStore& users);
+    using Choice = std::function<bool(const RoomItem&)>;
+    RoomFloorItemsComposer(const Room& room, const UserStore& users, Choice choose = {});
 protected:
     void body(Writer& w) const override;
 private:
+    bool shown(const RoomItem& item) const;
     const Room& room_;
     const UserStore& users_;
+    Choice choose_;
 };
 
 // [int32 owners]([int32 id][str name])*[int32 n](wall item)*: Arcturus's RoomWallItemsComposer.

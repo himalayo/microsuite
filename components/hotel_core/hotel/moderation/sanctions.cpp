@@ -61,6 +61,7 @@ void sanction(Hotel& h, User& target, const User& mod, std::string_view reason, 
     s.muted = l.type == SanctionType::Mute;
     s.mute_until_s = s.muted ? now_s + l.hours * S_PER_HOUR : 0;
     target.moderation.sanctions.push_back(s);
+    if (trade_locked_until_s > 0) target.can_trade = false;  // ModToolSanctionTradeLockEvent
     target.mark_saved();
     switch (l.type) {
         case SanctionType::Alert:

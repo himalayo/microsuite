@@ -20,6 +20,7 @@
 #include "core/config.hpp"
 #include "core/redis.hpp"
 #include "core/sessions.hpp"
+#include "hotel/commands/commands.hpp"
 #include "hotel/events.hpp"
 #include "hotel/forums/forum.hpp"
 #include "hotel/bots/bot.hpp"
@@ -77,6 +78,7 @@ struct Hotel {
     core::ClientTable<Connection> clients;
     Events events;  // hotel/events.hpp
     Router router;  // which handler each packet goes to (hotel/protocol/router.hpp)
+    commands::Table commands;  // the chat commands (hotel/commands/commands.hpp)
 
     uint32_t next_serial = 0;          // the last Connection::serial given
     // The id the next saved search gets: one sequence for the whole hotel, as Arcturus's users_saved_searches ids (saved where the

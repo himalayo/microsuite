@@ -206,6 +206,7 @@ private:
 
 // activateBox: the box lights up (its state flips), shown to the room.
 void light_up(Room& room, RoomItem& item) {
+    if (room.hide_wired) return;  // nothing to see
     item.extradata = item.extradata == "1" ? "0" : "1";
     send_item_state(room, item);
 }
@@ -534,6 +535,25 @@ bool on_save_condition(Hotel& h, Connection& c, Reader& r) { return on_save(h, c
 bool on_save_effect(Hotel& h, Connection& c, Reader& r) { return on_save(h, c, r, Role::Effect); }
 
 }  // namespace
+
+bool is_wired(const RoomItem& item) { return kind_of(item) != nullptr; }
+
+void hide_wired(Hotel& h, Room& room, bool hidden) {
+    room.hide_wired = hidden;
+    // Arcturus goes through its triggers, effects, conditions and extras, in that order.
+    for (const Role role : {Role::Trigger, Role::Effect, Role::Condition, Role::Extra}) {
+        const auto of_role = [role](const RoomItem& item) {
+            const Kind* k = kind_of(item);
+            return k && k->role == role;
+        };
+        if (hidden) {
+            for (const RoomItem& item : room.items)
+                if (item.on_floor() && of_role(item)) send_room(room, FloorItemRemovedComposer{item});
+        } else {
+            send_room(room, RoomFloorItemsComposer{room, h.users, of_role});
+        }
+    }
+}
 
 void listen_wired(Hotel& h) {
     h.events.listen<UnitSaying>(on_saying);

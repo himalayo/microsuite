@@ -277,6 +277,7 @@ inline void write_unit_status(Writer& w, const RoomUnit& u) {
     if (u.furni_sit) status += "sit " + height_string(*u.furni_sit) + "/";
     else if (u.sitting) status += "sit 0.5/";
     if (u.furni_lay) status += "lay " + height_string(*u.furni_lay) + "/";
+    else if (u.laying) status += "lay 0.5/";
     if (u.moving) status += "mv " + std::to_string(u.x) + "," + std::to_string(u.y) + "," + height_string(u.z) + "/";
     if (u.sign) status += "sign " + std::to_string(*u.sign) + "/";
     for (const auto& [key, value] : u.statuses) status += key + " " + value + "/";

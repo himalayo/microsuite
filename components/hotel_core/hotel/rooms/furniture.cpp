@@ -1,5 +1,6 @@
 #include "hotel/users/composers.hpp"
 #include "hotel/rooms/furniture.hpp"
+#include "hotel/wired/wired.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -523,14 +524,20 @@ void unload_room_items(Hotel& h, Room& room) {
     }
 }
 
-RoomFloorItemsComposer::RoomFloorItemsComposer(const Room& room, const UserStore& users)
-    : Composer(packets::out::ROOM_FLOOR_ITEMS), room_(room), users_(users) {}
+RoomFloorItemsComposer::RoomFloorItemsComposer(const Room& room, const UserStore& users, Choice choose)
+    : Composer(packets::out::ROOM_FLOOR_ITEMS), room_(room), users_(users), choose_(std::move(choose)) {}
+
+bool RoomFloorItemsComposer::shown(const RoomItem& item) const {
+    if (!item.on_floor()) return false;
+    if (choose_) return choose_(item);
+    return !room_.hide_wired || !is_wired(item);  // Arcturus's RoomManager leaves hidden wired out
+}
 
 void RoomFloorItemsComposer::body(Writer& w) const {
     write_owners(w, room_, users_);
-    w.i32(int32_t(std::ranges::count_if(room_.items, &RoomItem::on_floor)));
+    w.i32(int32_t(std::ranges::count_if(room_.items, [this](const RoomItem& item) { return shown(item); })));
     for (const RoomItem& item : room_.items)
-        if (item.on_floor()) write_floor_item(w, item, false);
+        if (shown(item)) write_floor_item(w, item, false);
 }
 
 RoomWallItemsComposer::RoomWallItemsComposer(const Room& room, const UserStore& users)

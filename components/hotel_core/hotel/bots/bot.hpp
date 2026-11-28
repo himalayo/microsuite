@@ -78,6 +78,10 @@ public:
     // A saved bot made again with its saved id, to fill in; nullptr when the id is taken or not positive, or the bots are as many as
     // they may be (core::MAX_BOTS).
     Bot* restore(int32_t id);
+    // The bot gone for good (on_bot tells the saver).
+    void remove(int32_t id) {
+        if (bots_.erase(id) && on_bot_) on_bot_(id);
+    }
     int32_t next_id() const { return next_id_; }
     void reserve_ids(int32_t next) { next_id_ = std::max(next_id_, next); }
 
