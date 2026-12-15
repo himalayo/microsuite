@@ -301,3 +301,18 @@ The load client is `bench/main.go`, standard library only; its header says what 
 - Tokens are 256 random bits from the hardware RNG. The board stores only their SHA-256 hashes, in RAM, so a reboot ends every session.
 - All session and client state is used only on the HTTP server's task, so there are no locks.
 - The token travels in the first WebSocket message because browsers cannot set headers on a WebSocket, and URLs tend to end up in logs.
+
+## Licence
+
+Copyright (C) 2026 himalayo.
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as
+published by the Free Software Foundation, version 3 of the License, or (at your option) any later version. It is distributed in the
+hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
+
+Programs that only talk to the hotel over its API socket, or over its WebSocket and HTTP endpoints, are separate works and not
+covered by this licence.
+
+`components/nanopb` is nanopb, under its own zlib licence (`components/nanopb/LICENSE.txt`). Dependencies fetched at build time
+(uWebSockets, cJSON, ESP-IDF) keep their own licences.
