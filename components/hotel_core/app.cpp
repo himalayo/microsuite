@@ -33,6 +33,7 @@ void start(Config config, std::function<void()> ready) {
     api::start(std::move(config.api));
     ws::start();
     hotel::start(g_hotel);
+    if (config.clients) config.clients(g_hotel.api);
     core::redis::start(std::move(config.redis));
     if (config.persist.host.empty()) {
         if (ready) ready();

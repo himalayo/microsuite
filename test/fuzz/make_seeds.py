@@ -671,8 +671,8 @@ print("world: test/fuzz/world.inc")
 (ROOT / "test/fuzz/dicts/hotel_fuzz.dict").write_text(
     "# Written by test/fuzz/make_seeds.py: the hotel's incoming headers, big-endian, as hotel_fuzz's packet ops carry them.\n"
     + "".join(f'{name.lower()}="\\x{v >> 8:02X}\\x{v & 0xFF:02X}"\n' for name, v in sorted(IN.items(), key=lambda x: x[1])))
-# And every command key (hotel/commands/arcturus.cpp's Keys arrays), as said: ':' and the key.
-COMMAND_KEYS = sorted({k for keys in re.findall(r"constexpr Keys<\d+> \w+\{([^}]*)\}", (ROOT / "components/hotel_core/hotel/commands/arcturus.cpp").read_text())
+# And every command key (components/hotel_commands/arcturus.cpp's Keys arrays), as said: ':' and the key.
+COMMAND_KEYS = sorted({k for keys in re.findall(r"constexpr Keys<\d+> \w+\{([^}]*)\}", (ROOT / "components/hotel_commands/arcturus.cpp").read_text())
                        for k in re.findall(r'"([^"]+)"', keys)})
 with (ROOT / "test/fuzz/dicts/hotel_fuzz.dict").open("a") as f:
     f.write("".join(f'command_{k}=":{k}"\n' for k in COMMAND_KEYS))

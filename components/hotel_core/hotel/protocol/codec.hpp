@@ -1,5 +1,6 @@
 // Big-endian packet reading and writing. A packet is [int32 length of the rest][int16 header][body].
-// Both classes keep a sticky error flag instead of throwing: check ok() after reading or writing.
+// Both classes keep a sticky error flag instead of throwing: check ok() after reading or writing. Each knows the protocol revision
+// of the connection it reads from or writes for (hotel/protocol/revision.hpp), for a packet whose layout differs in one.
 #pragma once
 
 #include <cstddef>
@@ -8,12 +9,15 @@
 #include <span>
 #include <string_view>
 
+#include "hotel/protocol/revision.hpp"
+
 namespace hotel {
 
 class Reader {
 public:
-    explicit Reader(std::span<const uint8_t> b) : buf_(b) {}
+    explicit Reader(std::span<const uint8_t> b, Revision revision = Revision::Nitro) : buf_(b), revision_(revision) {}
     bool ok() const { return ok_; }
+    Revision revision() const { return revision_; }
     size_t remaining() const { return buf_.size() - pos_; }
 
     int32_t i32() {
@@ -46,18 +50,20 @@ private:
     std::span<const uint8_t> buf_;
     size_t pos_ = 0;
     bool ok_ = true;
+    Revision revision_;
 };
 
 class Writer {
 public:
-    explicit Writer(std::span<uint8_t> b) : buf_(b) {}
+    explicit Writer(std::span<uint8_t> b, Revision revision = Revision::Nitro) : buf_(b), revision_(revision) {}
     // A Writer that only counts: size() is how many bytes the same writes would take, so the buffer can be sized exactly.
-    static Writer measuring() {
-        Writer w{{}};
+    static Writer measuring(Revision revision = Revision::Nitro) {
+        Writer w{{}, revision};
         w.measuring_ = true;
         return w;
     }
     bool ok() const { return ok_; }
+    Revision revision() const { return revision_; }
 
     Writer& begin(uint16_t header) {
         start_ = pos_;
@@ -138,6 +144,7 @@ private:
     size_t pos_ = 0, start_ = 0;
     bool ok_ = true;
     bool measuring_ = false;
+    Revision revision_;
 };
 
 }  // namespace hotel

@@ -7,7 +7,7 @@
 #include <string_view>
 
 #include "core/clock.hpp"
-#include "hotel/commands/commands.hpp"
+#include "hotel/rooms/api.hpp"
 #include "hotel/common/text.hpp"
 #include "hotel/rooms/settings.hpp"
 #include "hotel/hotel.hpp"
@@ -78,6 +78,8 @@ void send_chat(User& u, const Composer& p, const Composer* prefix, const Compose
     if (clear_prefix) send_to(u, *clear_prefix);
 }
 
+void speak(Hotel& h, Room& room, RoomUnit& unit, std::string message, int32_t emotion, int32_t bubble, ChatType type, User* target);
+
 // Arcturus's Room.talk, for a message as its RoomChatMessage left it.
 // said: the line as the packet had it, which is what a command is read from (Arcturus's getUnfilteredMessage).
 void talk(Hotel& h, Room& room, RoomUnit& unit, std::string message, std::string_view said, int32_t emotion, int32_t bubble, ChatType type,
@@ -91,8 +93,14 @@ void talk(Hotel& h, Room& room, RoomUnit& unit, std::string message, std::string
     // Trailing whitespace off, as Java's \s+$; nothing left is a single space.
     message.erase(message.find_last_not_of(" \t\n\v\f\r") + 1);
     if (message.empty()) message = " ";
-    // A command runs instead of being said (Arcturus's CommandHandler, hotel/commands/); never in a whisper.
-    if (type != ChatType::Whisper && commands::run(h, room, unit, said)) return;
+    // Said aloud, a client of the API may take it first (the chat commands: Arcturus's CommandHandler), or give it back to be said.
+    if (type != ChatType::Whisper && rooms_api::intercept(h, room, unit, said, message, emotion, bubble, type == ChatType::Shout)) return;
+    speak(h, room, unit, std::move(message), emotion, bubble, type, target);
+}
+
+// The rest of Room.talk: what no client took is heard.
+void speak(Hotel& h, Room& room, RoomUnit& unit, std::string message, int32_t emotion, int32_t bubble, ChatType type, User* target) {
+    User& u = *unit.user;
     // Said aloud, a wired trigger may hear it first (before the flood count, as Arcturus): the room then hears nothing, and the user
     // alone sees what they said.
     if (type != ChatType::Whisper) {
@@ -180,6 +188,10 @@ bool on_chat(Hotel& h, Connection& c, Reader& r, ChatType type) {
 }
 
 }  // namespace
+
+void say_aloud(Hotel& h, Room& room, RoomUnit& unit, std::string message, int32_t emotion, int32_t bubble, bool shout) {
+    speak(h, room, unit, std::move(message), emotion, bubble, shout ? ChatType::Shout : ChatType::Talk, nullptr);
+}
 
 int32_t mute_left(const User& u) { return int32_t(std::max<int64_t>(0, u.room_state.mute_end_s - now_s())); }
 

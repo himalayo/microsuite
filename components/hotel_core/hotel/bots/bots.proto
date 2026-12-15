@@ -1,0 +1,34 @@
+// The bots module's API (hotel/bots).
+syntax = "proto3";
+package hotel.bots;
+
+message Request {
+  oneof call {
+    GetRoomBots get_room_bots = 1;
+    EmptyInventory empty_inventory = 2;
+    ShowInventory show_inventory = 3;
+  }
+}
+
+message Answer {
+  oneof result {
+    Bots bots = 1;
+  }
+}
+
+message Event {
+  oneof event {
+    Nothing none = 1;  // none yet
+  }
+}
+message Nothing {}
+
+// The bots placed in a room.
+message GetRoomBots { int32 room_id = 1; }
+message Bots { repeated Bot bots = 1; }
+message Bot { int32 id = 1; string name = 2; }
+
+// Every bot in the user's inventory gone, for good. Nothing is sent.
+message EmptyInventory { int32 user_id = 1; }
+// The user's bot inventory sent to them (InventoryBots).
+message ShowInventory { int32 user_id = 1; }

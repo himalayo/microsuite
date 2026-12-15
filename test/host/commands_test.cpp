@@ -1,13 +1,14 @@
 // host_test: link hotel_core, own redis
-// Host tests for chat commands (hotel/commands): a line read as Arcturus's CommandHandler reads it (its key in any case, Java's
-// split, whispers never), who may use one, a plugin's command added to the table, and some of Arcturus's own with their texts from
-// fake_redis.hpp's Redis. Run with scripts/host_test.sh.
+// Host tests for the chat commands (components/hotel_commands), a client of the hotel's API: a line read as Arcturus's
+// CommandHandler reads it (its key in any case, Java's split, whispers never), who may use one, a plugin's command added to the
+// table, and some of Arcturus's own with their texts from fake_redis.hpp's Redis. Run with scripts/host_test.sh.
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "fake_redis.hpp"
 #include "helpers.hpp"
-#include "hotel/commands/commands.hpp"
+#include "commands.hpp"
 #include "hotel/rooms/models.hpp"
 
 namespace {
@@ -75,27 +76,33 @@ std::string chat_to(int fd, uint16_t header) {
 int g_echoed = 0;
 std::string g_words;
 
-bool echo(hotel::commands::Call& c) {
+void echo(const std::shared_ptr<commands::Call>& c) {
     g_echoed++;
     g_words.clear();
-    for (size_t i = 0; i < c.size(); i++) g_words += "[" + std::string(c.word(i)) + "]";
-    return c.word(1) != "decline";  // declined: the line is said after all
+    for (size_t i = 0; i < c->size(); i++) g_words += "[" + std::string(c->word(i)) + "]";
+    if (c->word(1) == "decline") c->said();  // declined: the line is said after all
 }
 
 constexpr std::string_view ECHO_KEYS[] = {"echo", "repeat"};
-constexpr hotel::commands::Command ECHO{"cmd_echo", hotel::commands::EVERYONE, ECHO_KEYS, echo};
+constexpr commands::Command ECHO{"cmd_echo", commands::EVERYONE, ECHO_KEYS, echo};
 constexpr std::string_view RIGHTS_KEYS[] = {"rightsonly"};
-constexpr hotel::commands::Command RIGHTS_ONLY{"cmd_rightsonly", "2222221", RIGHTS_KEYS, echo};
+constexpr commands::Command RIGHTS_ONLY{"cmd_rightsonly", "2222221", RIGHTS_KEYS, echo};
 constexpr std::string_view STAFF_KEYS[] = {"staffonly"};
-constexpr hotel::commands::Command STAFF_ONLY{"cmd_staffonly", "0000001", STAFF_KEYS, echo};
+constexpr commands::Command STAFF_ONLY{"cmd_staffonly", "0000001", STAFF_KEYS, echo};
+
+// The chat commands, connected to the test's hotel as a platform connects them, with the test's own rows after Arcturus's.
+commands::Commands& chat_commands() {
+    static const std::unique_ptr<commands::Commands> c = [] {
+        std::unique_ptr<commands::Commands> made = commands::start(g_hotel.api, hotel::api::Local::Runs::Posted);
+        for (const auto* row : {&ECHO, &RIGHTS_ONLY, &STAFF_ONLY}) made->add(*row);
+        return made;
+    }();
+    return *c;
+}
 
 void reading_lines() {
     begin();
-    static bool added = false;
-    if (!added) {
-        for (const auto* c : {&ECHO, &RIGHTS_ONLY, &STAFF_ONLY}) hotel::commands::add_command(g_hotel, *c);
-        added = true;
-    }
+    chat_commands();
     User* ann = online(90, "ann");
     User* ben = online(91, "ben");
     if (!ann || !ben) return end({90, 91});
@@ -144,6 +151,7 @@ void reading_lines() {
 
 void arcturus_commands() {
     begin();
+    chat_commands();
     fake_redis::hashes["texts"] = {
         {"commands.succes.cmd_diagonal.disabled", "You can no longer walk diagonally!"},
         {"commands.succes.cmd_diagonal.enabled", "You can now walk diagonally!"},

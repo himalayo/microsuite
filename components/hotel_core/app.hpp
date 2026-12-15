@@ -5,6 +5,7 @@
 //   /ws      ws::on_*                          (api/json_ws.hpp)
 //   /hotel   app::hotel_open / hotel_message   (hotel/hotel.hpp)
 //   RCON     app::rcon                         (rcon/commands.hpp), lines from wherever the platform reads them
+//   the API  Config::clients                   (hotel/api/api.hpp), the hotel's built-in clients
 // The hotel's state (hotel::Hotel) is owned here, and handed to the hotel's modules from here.
 #pragma once
 
@@ -18,6 +19,10 @@
 #include "core/redis.hpp"
 #include "rcon/commands.hpp"
 
+namespace hotel::api {
+class Api;
+}
+
 namespace app {
 
 struct Config {
@@ -27,6 +32,9 @@ struct Config {
     // empty every time. The board saves nothing.
     core::redis::Config persist;
     std::string persist_prefix = "hotel:";
+    // The hotel's built-in clients of its API (the chat commands, components/hotel_commands): connected once the hotel is made,
+    // before it opens, and kept by the platform for as long as it runs. The hotel itself knows none of them.
+    std::function<void(hotel::api::Api& api)> clients;
 };
 
 // ready runs on the game thread once the hotel may open: at once, or once what was saved is loaded. Until then the platform should

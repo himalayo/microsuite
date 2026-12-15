@@ -1,0 +1,76 @@
+// The users module's API (hotel/users): who the users are, what their rank lets them do, and telling them things. A user is found
+// by id, or by name in any case (as Arcturus's HabboManager.getHabbo and Room.getHabbo look one up).
+syntax = "proto3";
+package hotel.users;
+
+message Request {
+  oneof call {
+    GetUser get_user = 1;
+    HasPermission has_permission = 2;
+    SetUser set_user = 3;
+    CountOnline count_online = 4;
+    Alert alert = 10;
+    ShowMessages show_messages = 11;
+    SendPerks send_perks = 12;
+  }
+}
+
+message Answer {
+  oneof result {
+    User user = 1;
+    Allowed allowed = 2;
+    Count count = 3;
+  }
+}
+
+message Event {
+  oneof event {
+    Nothing nothing = 1;  // none yet
+  }
+}
+message Nothing {}
+
+// By id, or by name (any case). online: only a user who is online; room_id: only one in that room.
+message GetUser {
+  oneof by {
+    int32 user_id = 1;
+    string username = 2;
+  }
+  bool online = 3;
+  int32 room_id = 4;
+}
+message User {
+  int32 id = 1;
+  string username = 2;
+  int32 rank = 3;
+  bool online = 4;
+  int32 room_id = 5;      // the room they are in, 0 for none
+  bool club = 6;          // a club member now
+  bool can_trade = 7;
+  bool ignore_bots = 8;
+  bool ignore_pets = 9;
+  int32 chat_color = 10;  // their chat bubble
+}
+
+// Whether the user's rank has an Arcturus permission (an acc_ column of the permissions table: acc_enable_others...). One the
+// hotel does not know is refused to everyone, as Arcturus refuses a column its table lacks.
+message HasPermission { int32 user_id = 1; string permission = 2; }
+message Allowed { bool allowed = 1; }
+
+// What is set changes, and is saved; the rest stays.
+message SetUser {
+  int32 user_id = 1;
+  optional bool ignore_bots = 2;  // bots' chat not heard (Arcturus's ignoreBots)
+  optional bool ignore_pets = 3;
+  optional bool can_trade = 4;    // may trade (Arcturus's allowTrade); the user is not told: SendPerks
+}
+
+message CountOnline {}
+message Count { int32 count = 1; }
+
+// A message box (Arcturus's Habbo.alert).
+message Alert { int32 user_id = 1; string text = 2; }
+// The client's "messages for you" window (MessagesForYouComposer).
+message ShowMessages { int32 user_id = 1; repeated string messages = 2; }
+// Their perks sent again (UserPerks): what they may do now.
+message SendPerks { int32 user_id = 1; }

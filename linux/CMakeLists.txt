@@ -54,8 +54,10 @@ add_compile_definitions(HOTEL_MAX_SESSIONS=4096 HOTEL_MAX_SOCKETS=4096 HOTEL_MAX
                         HOTEL_PACKET_CHUNK=65536 HOTEL_PACKET_CHUNKS_KEPT=64 HOTEL_CHATLOG_LINES=150 HOTEL_MAX_TICKETS=10000
                         HOTEL_MAX_FORUM_THREADS=100000 HOTEL_MAX_FORUM_POSTS=1000000 HOTEL_MAX_FORUM_TEXT=1073741824 HOTEL_MAX_PETS=1000000
                         HOTEL_RESP_MAX_BULK=1048576 HOTEL_RESP_MAX_ITEMS=4194304)  # the saved hotel, read whole at start
+add_subdirectory(../components/nanopb nanopb)
 add_subdirectory(../components/hotel_core hotel_core)
+add_subdirectory(../components/hotel_commands hotel_commands)
 
 add_executable(hotel_server main.cpp platform_linux.cpp rcon.cpp)
 target_compile_options(hotel_server PRIVATE -Wall -Wextra)
-target_link_libraries(hotel_server PRIVATE hotel_core uwebsockets OpenSSL::Crypto Threads::Threads)
+target_link_libraries(hotel_server PRIVATE hotel_core hotel_commands uwebsockets OpenSSL::Crypto Threads::Threads)

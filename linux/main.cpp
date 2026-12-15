@@ -28,6 +28,7 @@
 #include "App.h"
 #include "api/json_ws.hpp"
 #include "app.hpp"
+#include "commands.hpp"
 #include "hotel/hotel.hpp"
 #include "libusockets.h"
 #include "platform/platform.hpp"
@@ -174,6 +175,8 @@ int main() {
         config.persist_prefix = env("HOTEL_PERSIST_PREFIX", "hotel:");
         if (config.persist.host.empty()) LOGW(TAG, "no Redis: nothing is saved");
     }
+    // The chat commands: a client of the hotel's API, in this process.
+    config.clients = [](hotel::api::Api& api) { static const std::unique_ptr<commands::Commands> chat_commands = commands::start(api); };
     // Listening, and RCON, once the hotel is loaded: a connection or a command before that could find it half loaded.
     app::start(std::move(config), [threads] {
         const int port = env_int("HOTEL_PORT", 8080);

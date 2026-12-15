@@ -269,10 +269,12 @@ inline void write_room_user(Writer& w, const RoomUnit& u) {
     const Group* g = user.groups.favourite;
     w.i32(g ? g->id : -1).i32(g ? g->id : -1).str(g ? g->name : "").str("");
     w.i32(user.achievement_score()).boolean(true);
+    if (w.revision() == Revision::Win63) w.i32(-1);  // badgesRank: none (turbo-cloud's BadgeRanks.NONE)
 }
 // From the tile the unit is stepping from, with "mv" to where it is going (Arcturus's RoomUserStatusComposer).
 inline void write_unit_status(Writer& w, const RoomUnit& u) {
     w.i32(u.id).i32(u.prev_x).i32(u.prev_y).str(height_string(u.prev_z)).i32(u.head_rotation).i32(u.body_rotation);
+    if (w.revision() == Revision::Win63) w.i32(0);  // jumpingPower
     std::string status = u.is_user() ? "/flatctrl " + std::to_string(u.rights_level) + "/" : "/";
     if (u.furni_sit) status += "sit " + height_string(*u.furni_sit) + "/";
     else if (u.sitting) status += "sit 0.5/";
@@ -386,7 +388,10 @@ public:
         : Composer(header), id_(unit_id), message_(message), emotion_(emotion), bubble_(bubble) {}
 protected:
     void body(Writer& w) const override {
-        w.i32(id_).str(message_).i32(emotion_).i32(bubble_).i32(0).i32(int32_t(text::chars(message_)));
+        // No links. Then Nitro v1 reads the line's length; WIN63 its trackingId (the sender's, which turbo-cloud echoes: none here)
+        // and, only while bytes remain, a receiver, a bubble width, a hidden name and a location, none of which are sent.
+        w.i32(id_).str(message_).i32(emotion_).i32(bubble_).i32(0);
+        w.i32(w.revision() == Revision::Win63 ? -1 : int32_t(text::chars(message_)));
     }
 private:
     int32_t id_;

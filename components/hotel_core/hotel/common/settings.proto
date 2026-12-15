@@ -1,0 +1,29 @@
+// The hotel's settings and texts (hotel/common/settings.hpp): Arcturus's emulator_settings and emulator_texts, in Redis.
+syntax = "proto3";
+package hotel.settings;
+
+message Request {
+  oneof call {
+    GetSettings get_settings = 1;
+    GetTexts get_texts = 2;
+  }
+}
+
+message Answer {
+  oneof result {
+    Values values = 1;
+  }
+}
+
+message Event {
+  oneof event {
+    Nothing none = 1;  // none yet
+  }
+}
+message Nothing {}
+
+// The values of these keys that the hotel has (UNAVAILABLE when Redis cannot be reached), answered once read.
+message GetSettings { repeated string keys = 1; }
+message GetTexts { repeated string keys = 1; }
+message Values { repeated Value values = 1; }
+message Value { string key = 1; string value = 2; }

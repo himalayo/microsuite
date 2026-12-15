@@ -1,5 +1,6 @@
 #include "hotel/groups/parts.hpp"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstdint>
@@ -25,15 +26,18 @@ constexpr std::array<const char*, 5> TYPES = {"base", "symbol", "base_color", "s
 
 std::string parts_key(const char* type) { return std::string("group_parts:") + type; }
 
+// A part as the reply has it: views into the HGETALL's strings, which outlive it (the packet is written before the reply goes).
+// Nothing is copied: on the board, the reply, a copy by id and a list of that copy, 480 parts each, ran the heap out.
 struct Part {
     int32_t id = 0;
-    std::string first, second;
+    std::string_view first, second;
 };
 
-// An HGETALL of a group_parts hash, by id: "first|second" each. Fields that are not ids are left out.
+// An HGETALL of a group_parts hash, by id: "first|second" each. Fields that are not ids are left out; of a repeated id, the last.
 std::vector<Part> read_parts(const core::resp::Reply& reply) {
-    std::map<int32_t, Part> by_id;
-    if (reply.type != core::resp::Reply::Type::Array) return {};
+    std::vector<Part> parts;
+    if (reply.type != core::resp::Reply::Type::Array) return parts;
+    parts.reserve(reply.items.size() / 2);
     for (size_t i = 0; i + 1 < reply.items.size(); i += 2) {
         const std::string& field = reply.items[i].str;
         int32_t id = 0;
@@ -41,10 +45,12 @@ std::vector<Part> read_parts(const core::resp::Reply& reply) {
         if (ec != std::errc{} || end != field.data() + field.size()) continue;
         const std::string_view value = reply.items[i + 1].str;
         const size_t bar = value.find('|');
-        by_id[id] = {id, std::string(value.substr(0, bar)), bar == std::string_view::npos ? "" : std::string(value.substr(bar + 1))};
+        parts.push_back({id, value.substr(0, bar), bar == std::string_view::npos ? std::string_view{} : value.substr(bar + 1)});
     }
-    std::vector<Part> parts;
-    for (auto& [id, p] : by_id) parts.push_back(std::move(p));
+    // By id, the last of a repeated one kept (a hash has none; what a map by id did).
+    std::stable_sort(parts.begin(), parts.end(), [](const Part& x, const Part& y) { return x.id < y.id; });
+    const auto last = std::unique(parts.rbegin(), parts.rend(), [](const Part& x, const Part& y) { return x.id == y.id; });
+    parts.erase(parts.begin(), last.base());
     return parts;
 }
 
@@ -52,8 +58,7 @@ std::vector<Part> read_parts(const core::resp::Reply& reply) {
 // and background colours. Each list by id (Arcturus's are hash maps', in no order).
 class GroupPartsComposer : public Composer {
 public:
-    explicit GroupPartsComposer(std::array<std::vector<Part>, 5> parts)
-        : Composer(packets::out::GROUP_PARTS), parts_(std::move(parts)) {}
+    explicit GroupPartsComposer(const std::array<std::vector<Part>, 5>& parts) : Composer(packets::out::GROUP_PARTS), parts_(parts) {}
 
 protected:
     void body(Writer& w) const override {
@@ -67,12 +72,12 @@ protected:
     }
 
 private:
-    std::array<std::vector<Part>, 5> parts_;
+    const std::array<std::vector<Part>, 5>& parts_;
 };
 
 std::map<int32_t, std::string> colours(const core::resp::Reply& reply) {
     std::map<int32_t, std::string> out;
-    for (Part& p : read_parts(reply)) out[p.id] = std::move(p.first);
+    for (const Part& p : read_parts(reply)) out[p.id] = std::string(p.first);
     return out;
 }
 
@@ -102,7 +107,7 @@ void send_badge_parts(Hotel& h, User& u) {
         if (!r.ok || r.replies.size() != TYPES.size()) return;  // Redis down: no editor (Arcturus holds the parts in memory)
         std::array<std::vector<Part>, 5> parts;
         for (size_t t = 0; t < parts.size(); t++) parts[t] = read_parts(r.replies[t]);
-        send_to(u, GroupPartsComposer{std::move(parts)});
+        send_to(u, GroupPartsComposer{parts});
     });
 }
 

@@ -309,6 +309,7 @@ constexpr uint16_t REDEEM_VOUCHER = 339;                    // Nitro's CATALOG_R
 constexpr uint16_t GET_CLUB_OFFERS = 3285;                  // Arcturus's RequestClubDataEvent
 constexpr uint16_t GET_KICKBACK_INFO = 869;                 // Nitro's SCR_GET_KICKBACK_INFO, Arcturus's RequestClubCenterEvent
 constexpr uint16_t GET_PRODUCT_OFFER = 2594;                // Arcturus's CatalogSearchedItemEvent
+constexpr uint16_t CLIENT_HELLO = 4000;                     // Nitro's RELEASE_VERSION, Arcturus's ReleaseVersionEvent; 4000 in every revision
 constexpr uint16_t CLIENT_PING = 295;                       // Nitro's CLIENT_LATENCY, Arcturus's PingEvent
 constexpr uint16_t MACHINE_ID = 2490;                       // Nitro's SECURITY_MACHINE, Arcturus's MachineIDEvent
 constexpr uint16_t GET_USER_TAGS = 17;                      // Nitro's USER_TAGS, Arcturus's RequestRoomUserTagsEvent

@@ -24,7 +24,7 @@ if [ ! -f "$CJSON_DIR/cJSON.c" ]; then
     cmake -S "$ROOT/linux" -B "$LINUX_BUILD" -G Ninja >/dev/null
 fi
 COVER=(-fprofile-instr-generate -fcoverage-mapping)
-export FLAGS_LINE="-std=gnu++20 -g -O0 -D_GLIBCXX_ASSERTIONS ${COVER[*]} -I$ROOT/test/host -I$ROOT/test/fuzz -I$CORE_DIR -I$CJSON_DIR"
+export FLAGS_LINE="-std=gnu++20 -g -O0 -D_GLIBCXX_ASSERTIONS ${COVER[*]} -I$ROOT/test/host -I$ROOT/test/fuzz -I$CORE_DIR -I$CJSON_DIR -I$ROOT/components/nanopb -I$ROOT/components/hotel_commands -DPB_FIELD_32BIT -DPB_ENABLE_MALLOC"
 export OBJ="$OUT/obj"
 mkdir -p "$OBJ"
 
@@ -36,18 +36,18 @@ compile() {
     local obj
     obj=$(object_of "$1" "$2")
     local newer_header
-    newer_header=$(find "$2/components/hotel_core" "$2/test/host" -name '*.hpp' -newer "$obj" -print -quit 2>/dev/null)
+    newer_header=$(find "$2/components/hotel_core" "$2/components/hotel_commands" "$2/test/host" \( -name '*.hpp' -o -name '*.h' \) -newer "$obj" -print -quit 2>/dev/null)
     if [ ! -f "$obj" ] || [ "$1" -nt "$obj" ] || [ -n "$newer_header" ]; then
         # shellcheck disable=SC2086
         case "$1" in
-            *.c) clang -g -O0 -c "$1" -o "$obj" ;;  # cJSON: not ours, not measured
+            *.c) clang -g -O0 -DPB_FIELD_32BIT -DPB_ENABLE_MALLOC -c "$1" -o "$obj" ;;  # cJSON and nanopb: not ours, not measured
             *) clang++ $FLAGS_LINE -c "$1" -o "$obj" ;;
         esac
     fi
 }
 export -f object_of compile
-SOURCES=$({ ls "$CORE_DIR"/core/*.cpp; find "$CORE_DIR"/hotel "$CORE_DIR"/api -name "*.cpp"; echo "$ROOT/test/host/fake_platform.cpp"
-            echo "$CJSON_DIR/cJSON.c"; } | sort)
+SOURCES=$({ ls "$CORE_DIR"/core/*.cpp "$ROOT"/components/hotel_commands/*.cpp; find "$CORE_DIR"/hotel "$CORE_DIR"/api -name "*.cpp"; echo "$ROOT/test/host/fake_platform.cpp"
+            echo "$CJSON_DIR/cJSON.c"; ls "$ROOT"/components/nanopb/*.c; } | sort)
 echo "$SOURCES" | xargs -P "$(build_jobs)" -I{} bash -c 'compile "$1" "$2"' _ {} "$ROOT"
 OBJECTS=$(while read -r src; do object_of "$src" "$ROOT"; done <<< "$SOURCES")
 for obj in "$OBJ"/*.o; do

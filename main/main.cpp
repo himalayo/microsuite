@@ -11,9 +11,11 @@
 #include <unistd.h>
 
 #include <cstring>
+#include <memory>
 #include <utility>
 
 #include "app.hpp"
+#include "commands.hpp"
 #include "core/config.hpp"
 #include "esp/endpoints.hpp"
 #include "esp/led.hpp"
@@ -23,11 +25,18 @@
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "esp_netif_sntp.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "hotel/rooms/cycle.hpp"
 #include "nvs_flash.h"
 #include "secrets.h"  // WIFI_SSID, WIFI_PASSWORD, API_USERNAME, API_PASSWORD, REDIS_* (scripts/setup_secrets.py)
+
+#ifndef NTP_SERVER
+#define NTP_SERVER "pool.ntp.org"  // secrets.h may name another, such as the LAN's router
+#endif
 
 namespace {
 
@@ -69,6 +78,9 @@ void start_server() {
     esp_timer_handle_t timer;
     ESP_ERROR_CHECK(esp_timer_create(&timer_args, &timer));
     ESP_ERROR_CHECK(esp_timer_start_periodic(timer, 1000000));
+    // And once now: what was posted before Wi-Fi was up waits for it, among it the saved hotel's first load, which failed
+    // without a network; this runs it and loads again, rather than a second later.
+    httpd_queue_work(esp::g_server, housekeeping, nullptr);
 
     esp_timer_create_args_t room_timer_args{};
     room_timer_args.callback = room_tick_timer;
@@ -78,19 +90,38 @@ void start_server() {
     ESP_ERROR_CHECK(esp_timer_start_periodic(room_timer, hotel::ROOM_TICK_US));
 }
 
+// The board boots in 1970: its wall clock is set from NTP before the server (the game thread) starts, since the hotel judges what
+// was saved by it: club days left, last logins, rents, chat log times. Without an answer in CLOCK_WAIT_MS it opens anyway, its
+// clock wrong until one comes (SNTP keeps asking).
+constexpr uint32_t CLOCK_WAIT_MS = 15000;
+esp_ip4_addr_t g_ip{};
+
+void open_when_the_clock_is_set(void*) {
+    if (esp_netif_sntp_sync_wait(pdMS_TO_TICKS(CLOCK_WAIT_MS)) != ESP_OK)
+        ESP_LOGW(TAG, "no time from %s within %lu ms: opening with the clock wrong", NTP_SERVER, (unsigned long)CLOCK_WAIT_MS);
+    start_server();
+    ESP_LOGI(TAG, "READY http://" IPSTR "/", IP2STR(&g_ip));
+    vTaskDelete(nullptr);
+}
+
 void on_wifi_event(void*, esp_event_base_t base, int32_t id, void* data) {
+    static bool opening = false;
     if (base == WIFI_EVENT && (id == WIFI_EVENT_STA_START || id == WIFI_EVENT_STA_DISCONNECTED)) {
         esp_wifi_connect();
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
-        const auto* event = static_cast<ip_event_got_ip_t*>(data);
-        ESP_LOGI(TAG, "READY http://" IPSTR "/", IP2STR(&event->ip_info.ip));
-        if (!esp::g_server) start_server();
+        g_ip = static_cast<ip_event_got_ip_t*>(data)->ip_info.ip;
+        if (opening) {  // Wi-Fi back: the server never stopped
+            ESP_LOGI(TAG, "READY http://" IPSTR "/", IP2STR(&g_ip));
+            return;
+        }
+        opening = true;
+        esp_sntp_config_t sntp = ESP_NETIF_SNTP_DEFAULT_CONFIG(NTP_SERVER);
+        ESP_ERROR_CHECK(esp_netif_sntp_init(&sntp));
+        xTaskCreate(open_when_the_clock_is_set, "clock", 3072, nullptr, 5, nullptr);
     }
 }
 
 void start_wifi() {
-    ESP_ERROR_CHECK(esp_netif_init());
-    ESP_ERROR_CHECK(esp_event_loop_create_default());
     esp_netif_create_default_wifi_sta();
     wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&init));
@@ -117,12 +148,24 @@ extern "C" void app_main(void) {
     }
     ESP_ERROR_CHECK(err);
     esp::led_start();
+    // The network stack before anything can open a socket: the hotel's Redis clients connect as they start (and retry until Wi-Fi is
+    // up); one before lwIP is running asserts in tcpip_send_msg_wait_sem.
+    ESP_ERROR_CHECK(esp_netif_init());
+    ESP_ERROR_CHECK(esp_event_loop_create_default());
     app::Config config;
     config.api = {API_USERNAME, API_PASSWORD};
 #ifdef REDIS_HOST
     config.redis = {REDIS_HOST, REDIS_PORT, REDIS_PASSWORD};
 #endif
-    app::start(std::move(config));
+    // The chat commands: a client of the hotel's API, in this process.
+    config.clients = [](hotel::api::Api& api) { static const std::unique_ptr<commands::Commands> chat_commands = commands::start(api); };
+#if defined(REDIS_HOST) && defined(PERSIST_PREFIX)
+    // A build that keeps the hotel (hotel/persist) in its Redis, under this prefix, loaded at boot: hotel-conformance's esp32-board
+    // driver flashes one, to start each test on its world. The board's own builds keep nothing.
+    config.persist = {REDIS_HOST, REDIS_PORT, REDIS_PASSWORD};
+    config.persist_prefix = PERSIST_PREFIX;
+#endif
+    app::start(std::move(config), [] { ESP_LOGI(TAG, "HOTEL LOADED"); });
     esp::start_rcon_uart();
     start_wifi();
 }

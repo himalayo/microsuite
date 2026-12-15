@@ -28,6 +28,7 @@ public:
     // Java's getBoolean: "1" or "true" (any case) is true, anything else false.
     bool boolean(std::string_view key, bool fallback) const;
     double number(std::string_view key, double fallback) const;
+    const std::vector<std::pair<std::string, std::string>>& values() const { return values_; }
 
 private:
     const std::string* find(std::string_view key) const;
@@ -41,5 +42,10 @@ using SettingsReply = std::function<void(Hotel& h, User& user, const Settings& s
 void with_settings(Hotel& h, User& user, std::vector<std::string> keys, SettingsReply done);
 // The same, of the texts.
 void with_texts(Hotel& h, User& user, std::vector<std::string> keys, SettingsReply done);
+
+// The keys of a hash ("settings", "texts"), for no user in particular: done runs on the game thread, ok false when Redis could not
+// be asked or did not answer.
+using HashReply = std::function<void(Hotel& h, bool ok, const Settings& values)>;
+void read_hash(Hotel& h, const char* hash, std::vector<std::string> keys, HashReply done);
 
 }  // namespace hotel

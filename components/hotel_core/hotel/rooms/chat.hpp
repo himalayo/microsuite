@@ -3,7 +3,8 @@
 // the first with the rank's prefix. More than 5 messages lately (the room's chat protection, 2 by default) mutes for 30 seconds,
 // longer each time; one message is forgotten a second. Typing shows to everyone.
 // Something said aloud is heard first by the room's wired (UnitSaying), which may take it.
-// Not yet: chat commands, the word filter, ignoring users, muted rooms, tents.
+// A line a client of the API intercepts (the chat commands) waits for it first (hotel/rooms/api.hpp).
+// Not yet: the hotel's word filter, tents.
 #pragma once
 
 #include <cstddef>
@@ -29,6 +30,10 @@ bool on_whisper(Hotel& h, Connection& c, Reader& r);
 // Typing, or not any more: shown to the room.
 bool on_start_typing(Hotel& h, Connection& c, Reader& r);
 bool on_stop_typing(Hotel& h, Connection& c, Reader& r);
+
+// A line said aloud as talk() goes on once no client of the API took it (hotel/rooms/api.hpp): wired hears it, the flood count goes
+// up, and the room hears it. message as it is said (filtered, trimmed).
+void say_aloud(Hotel& h, Room& room, RoomUnit& unit, std::string message, int32_t emotion, int32_t bubble, bool shout);
 
 // Arcturus's Habbo.mute: the user says nothing anywhere for seconds more (from now, when not muted), and is told how long, twice
 // (FloodCounter, RemainingMute). Not for staff with acc_nomute. (Arcturus also sends the user's room IgnoreResult 2, which Nitro

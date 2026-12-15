@@ -49,6 +49,16 @@ std::string random_hex(size_t length) {
 
 }  // namespace
 
+// [str production, str platform, int client platform, int device category, ...]: the connection's first packet, the same in every
+// revision. Its production chooses the revision the connection speaks from the next packet on (hotel/protocol/revision.hpp); only
+// before login, so a session never changes revision. Arcturus reads and ignores it. Nothing is sent back.
+bool on_client_hello(Hotel&, Connection& c, Reader& r) {
+    const std::string_view production = r.str();
+    if (!r.ok()) return false;
+    if (!c.authed) c.revision = revision_of(production);
+    return true;
+}
+
 bool on_client_ping(Hotel&, Connection& c, Reader& r) {
     const int32_t id = r.i32();
     if (!r.ok()) return false;
@@ -74,6 +84,7 @@ bool on_username(Hotel& h, Connection& c, Reader& r) {
 
 void route_handshake(Router& router) {
     router.add(packets::in::USERNAME, on_username);
+    router.add(packets::in::CLIENT_HELLO, on_client_hello, Router::Needs::nothing);
     router.add(packets::in::CLIENT_PING, on_client_ping, Router::Needs::nothing);
     router.add(packets::in::MACHINE_ID, on_machine_id, Router::Needs::nothing);
 }

@@ -3,7 +3,7 @@
 set(HOTEL_CORE_SOURCES
     app.cpp api/http.cpp api/json_ws.cpp
     core/accounts.cpp core/clients.cpp core/crypto.cpp core/hasher.cpp core/packets.cpp core/redis.cpp core/sessions.cpp
-    hotel/hotel.cpp hotel/handshake.cpp hotel/login.cpp hotel/protocol/router.cpp hotel/common/settings.cpp
+    hotel/hotel.cpp hotel/handshake.cpp hotel/login.cpp hotel/protocol/router.cpp hotel/protocol/revision.cpp hotel/protocol/revision_win63.cpp hotel/common/settings.cpp
     hotel/hotel_view/hotel_view.cpp
     hotel/catalog/catalog.cpp hotel/catalog/club_gifts.cpp hotel/catalog/info.cpp hotel/catalog/pages.cpp hotel/catalog/purchase.cpp hotel/catalog/recycler.cpp hotel/catalog/routes.cpp
     hotel/inventory/badges.cpp hotel/inventory/club.cpp hotel/inventory/effects.cpp hotel/inventory/items.cpp hotel/inventory/record.cpp hotel/inventory/wardrobe.cpp
@@ -18,7 +18,9 @@ set(HOTEL_CORE_SOURCES
     hotel/rooms/pathfinding.cpp hotel/rooms/rooms.cpp hotel/rooms/walking.cpp hotel/rooms/hand_items.cpp
     hotel/users/achievement_rules.cpp hotel/users/achievements.cpp hotel/users/appearance.cpp hotel/users/badges.cpp hotel/users/camera.cpp hotel/users/clothing.cpp hotel/users/effects.cpp hotel/users/furniture.cpp hotel/users/ignoring.cpp hotel/users/naming.cpp hotel/users/profile.cpp hotel/users/record.cpp hotel/users/routes.cpp hotel/users/tour.cpp hotel/users/settings.cpp hotel/users/talents.cpp hotel/users/activity.cpp hotel/users/club.cpp hotel/users/user_events.cpp hotel/users/wardrobe.cpp hotel/users/users.cpp
     hotel/forums/forum.cpp hotel/forums/handlers.cpp hotel/forums/listeners.cpp hotel/forums/record.cpp hotel/forums/routes.cpp
-    hotel/commands/commands.cpp hotel/commands/arcturus.cpp
+    hotel/api/api.cpp hotel/api/api.pb.cpp hotel/api/codec.cpp hotel/api/link.cpp hotel/api/local.cpp hotel/rooms/api.cpp hotel/rooms/rooms.pb.cpp hotel/users/api.cpp hotel/users/users.pb.cpp
+    hotel/inventory/api.cpp hotel/inventory/inventory.pb.cpp hotel/bots/api.cpp hotel/bots/bots.pb.cpp hotel/pets/api.cpp hotel/pets/pets.pb.cpp
+    hotel/common/settings_api.cpp hotel/common/settings.pb.cpp
     hotel/games/games.cpp hotel/bots/bot.cpp hotel/bots/bots.cpp hotel/trading/trading.cpp hotel/guides/guides.cpp hotel/wired/wired.cpp
     hotel/marketplace/market.cpp hotel/marketplace/marketplace.cpp
     hotel/pets/handlers.cpp hotel/pets/horses.cpp hotel/pets/kinds.cpp hotel/pets/packages.cpp hotel/pets/pet.cpp hotel/pets/plants.cpp hotel/pets/record.cpp hotel/pets/rooms.cpp hotel/pets/routes.cpp hotel/pets/types.cpp
@@ -29,11 +31,11 @@ set(HOTEL_CORE_SOURCES
 if(ESP_PLATFORM)
     idf_component_register(SRCS ${HOTEL_CORE_SOURCES}
                            INCLUDE_DIRS "."
-                           REQUIRES json lwip)
+                           REQUIRES json lwip nanopb)
     target_compile_options(${COMPONENT_LIB} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++20>)
 else()
     add_library(hotel_core STATIC ${HOTEL_CORE_SOURCES})
     target_include_directories(hotel_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(hotel_core PUBLIC cxx_std_20)
-    target_link_libraries(hotel_core PUBLIC cjson)  # the platform's build defines the cjson target
+    target_link_libraries(hotel_core PUBLIC cjson nanopb)  # the platform's build defines the cjson target; nanopb is ../nanopb
 endif()

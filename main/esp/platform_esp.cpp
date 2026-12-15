@@ -75,8 +75,10 @@ void run_task(void* arg) {
 }
 }  // namespace
 
+// Work posted before the server (the game thread) has started, before Wi-Fi is up, waits for it: its housekeeping, which starts
+// with it, runs the queue within a second. Refusing it lost answers that came early, such as a Redis query failing at boot, and
+// with them whatever waited for one (the saved hotel's load).
 bool post(std::function<void()> fn) {
-    if (!esp::g_server) return false;
     bool wake;
     {
         std::lock_guard lock(g_posted_mutex);
@@ -85,7 +87,7 @@ bool post(std::function<void()> fn) {
         wake = !g_wake_queued;
         g_wake_queued = true;
     }
-    if (wake && httpd_queue_work(esp::g_server, run_posted_work, nullptr) != ESP_OK) {
+    if (wake && (!esp::g_server || httpd_queue_work(esp::g_server, run_posted_work, nullptr) != ESP_OK)) {
         std::lock_guard lock(g_posted_mutex);
         g_wake_queued = false;  // housekeeping runs it instead
     }

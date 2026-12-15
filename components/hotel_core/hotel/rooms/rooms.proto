@@ -1,0 +1,183 @@
+// The rooms module's API (hotel/rooms): rooms, the units in them, their tiles and furniture, and what is said there. What it does
+// is what Arcturus's Room and RoomUnit do for its commands and wired; a unit is a user's, found by the user's id, in the room they
+// are in (NOT_FOUND when they are in none).
+syntax = "proto3";
+package hotel.rooms;
+
+message Request {
+  oneof call {
+    GetRoom get_room = 1;
+    SetRoom set_room = 2;
+    GetRights get_rights = 3;
+    GetUnit get_unit = 4;
+    GetTile get_tile = 5;
+    GetItems get_items = 6;
+    CountActive count_active = 7;
+
+    Intercept intercept = 10;
+    Verdict verdict = 11;
+    Whisper whisper = 12;
+    Typing typing = 13;
+
+    RefreshStatus refresh_status = 20;
+    Sit sit = 21;
+    Stand stand = 22;
+    Lie lie = 23;
+    SetBodyRotation set_body_rotation = 24;
+    GiveEffect give_effect = 25;
+    GiveHandItem give_hand_item = 26;
+
+    PickUp pick_up = 30;
+    Reload reload = 31;
+  }
+}
+
+message Answer {
+  oneof result {
+    Room room = 1;
+    Rights rights = 2;
+    Unit unit = 3;
+    Tile tile = 4;
+    Items items = 5;
+    Count count = 6;
+  }
+}
+
+message Event {
+  oneof event {
+    Intercepted intercepted = 1;
+  }
+}
+
+// ---- rooms ----
+
+// A room, by id.
+message GetRoom { int32 room_id = 1; }
+message Room {
+  int32 id = 1;
+  int32 owner_id = 2;
+  bool loaded = 3;           // active: someone is in it, or it was loaded since
+  int32 group_id = 4;        // 0: none
+  int32 user_count = 5;
+  bool move_diagonally = 6;  // units may step diagonally (Arcturus's moveDiagonally)
+  bool hide_wired = 7;       // its wired is not shown
+  int32 roller_speed = 8;
+  bool allow_bots_walk = 9;  // its bots may walk on their own (not saved)
+}
+
+// What is set changes, and is saved; the rest stays. hide_wired removes the wired from everyone's view, or shows it again.
+message SetRoom {
+  int32 room_id = 1;
+  optional bool move_diagonally = 2;
+  optional bool hide_wired = 3;
+  optional int32 roller_speed = 4;
+  optional bool allow_bots_walk = 5;
+}
+
+// What the user may do in the room.
+message GetRights { int32 room_id = 1; int32 user_id = 2; }
+message Rights {
+  bool owner = 1;             // the room's owner, or a rank that owns every room
+  bool rights = 2;            // rights in the room (Arcturus's hasRights)
+  int32 group_rights = 3;     // their level in the room's group: 0 none, 2 rights (a member, where members decorate), 3 admin
+}
+
+// How many rooms are loaded.
+message CountActive {}
+message Count { int32 count = 1; }
+
+// ---- units ----
+
+message GetUnit { int32 user_id = 1; }
+message Unit {
+  int32 room_id = 1;
+  int32 unit_id = 2;
+  int32 x = 3;
+  int32 y = 4;
+  double z = 5;
+  int32 head_rotation = 6;
+  int32 body_rotation = 7;
+  bool sitting = 8;           // on the floor, or on furniture
+  double sit_height = 9;      // what it sits at, when sitting
+  bool riding = 10;           // on a horse
+  bool can_force_posture = 11;  // may be made to sit or lie where it is (not in water)
+}
+
+// Arcturus's updateHabbo: no longer sitting where there is nothing to sit on, and its status sent to the room.
+message RefreshStatus { int32 user_id = 1; }
+// Arcturus's makeSit: sat on the floor on a straight rotation, unless it already sits or may not here.
+message Sit { int32 user_id = 1; }
+// makeStand: up off the floor or a chair (not off a bed one may sit on), on a straight rotation.
+message Stand { int32 user_id = 1; }
+// Lying where it is (the LAY status), its status sent to the room.
+message Lie { int32 user_id = 1; }
+// Turned, nothing sent: the next status shows it.
+message SetBodyRotation { int32 user_id = 1; int32 rotation = 2; }
+// The effect (0 for none) for that many seconds, or for ever; the room is told.
+message GiveEffect { int32 user_id = 1; int32 effect = 2; optional int64 seconds = 3; }
+message GiveHandItem { int32 user_id = 1; int32 item = 2; }
+// Typing, or not: the room is shown.
+message Typing { int32 user_id = 1; bool typing = 2; }
+
+// ---- tiles and furniture ----
+
+// A tile of the room's map. exists is false off the map, and the rest is unset.
+message GetTile { int32 room_id = 1; int32 x = 2; int32 y = 3; }
+message Tile {
+  bool exists = 1;
+  TileState state = 2;
+  int32 height = 3;            // the map's height there
+  int32 relative_height = 4;   // Arcturus's getRelativeHeight
+  double stack_height = 5;     // where something placed would stand
+}
+enum TileState {
+  OPEN = 0;
+  BLOCKED = 1;
+  SIT = 2;
+  LAY = 3;
+  INVALID = 4;
+}
+
+// The room's furniture, floor and wall, in the room's order.
+message GetItems { int32 room_id = 1; }
+message Items { repeated Item items = 1; }
+message Item {
+  int32 id = 1;
+  int32 owner_id = 2;
+  string interaction = 3;  // its interaction type (items_base.interaction_type), lower case
+  bool wall = 4;
+}
+
+// Back to its owner's inventory, as Arcturus's pickUpItem: the room is told, and the owner if they are online.
+message PickUp { int32 room_id = 1; int32 item_id = 2; }
+
+// Everyone in the room put out of it, then sent back in (Arcturus's ReloadRoomCommand), once this request is done.
+message Reload { int32 room_id = 1; }
+
+// ---- chat ----
+
+// From now on, lines said in a room that start with prefix come to this client (as Intercepted) before they are said, and are
+// said only once it gives its Verdict. Whispers never do. The first client whose prefix a line starts with has it.
+message Intercept { string prefix = 1; }
+
+// A line said, held until its Verdict.
+message Intercepted {
+  uint32 line_id = 1;
+  int32 user_id = 2;
+  int32 room_id = 3;
+  int32 unit_id = 4;
+  string text = 5;  // as the packet had it: unfiltered, untrimmed
+}
+
+// What becomes of an intercepted line: taken (never said), or said after all.
+message Verdict {
+  uint32 line_id = 1;
+  bool taken = 2;
+}
+
+// To the user alone, from their own unit, while they are in a room (Arcturus's Habbo.whisper). bubble: the user's own when unset.
+message Whisper {
+  int32 user_id = 1;
+  string text = 2;
+  optional int32 bubble = 3;
+}

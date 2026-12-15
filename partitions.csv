@@ -1,0 +1,6 @@
+# The board's flash (4 MB): NVS and the PHY calibration as ESP-IDF's single-app table has them, and a 3 MB app, twice its default
+# 1.5 MB, for the hotel and the clients of its API (commands, wired). No OTA. The last 960 KB are left free.
+# Name,   Type, SubType, Offset,  Size
+nvs,      data, nvs,     0x9000,  0x6000,
+phy_init, data, phy,     0xf000,  0x1000,
+factory,  app,  factory, 0x10000, 0x300000,

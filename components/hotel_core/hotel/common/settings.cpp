@@ -67,4 +67,17 @@ void with_texts(Hotel& h, User& user, std::vector<std::string> keys, SettingsRep
     with_hash(h, user, "texts", std::move(keys), std::move(done));
 }
 
+void read_hash(Hotel& h, const char* hash, std::vector<std::string> keys, HashReply done) {
+    std::vector<std::string> command{"HMGET", hash};
+    command.insert(command.end(), keys.begin(), keys.end());
+    auto reply = [&h, keys, done](core::redis::Result& res) {
+        if (!res.ok || res.replies.size() != 1) return done(h, false, Settings{});
+        std::vector<std::pair<std::string, std::string>> values;
+        for (size_t i = 0; i < keys.size() && i < res.replies[0].items.size(); i++)
+            if (res.replies[0].items[i].is_bulk()) values.emplace_back(keys[i], std::move(res.replies[0].items[i].str));
+        done(h, true, Settings{std::move(values)});
+    };
+    if (!core::redis::query({core::redis::Command(command.begin(), command.end())}, reply)) done(h, false, Settings{});
+}
+
 }  // namespace hotel

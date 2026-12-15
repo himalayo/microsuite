@@ -33,7 +33,7 @@ docker create --name "$C" -w /project -e JOBS="$HOTEL_BUILD_JOBS" espressif/idf:
     exit 1
   fi
   grep -E "binary size|warning:" /tmp/build.log | tail -25' >/dev/null
-for f in CMakeLists.txt sdkconfig.defaults main components; do docker cp -q "$ROOT/$f" "$C:/project/$f"; done
+for f in CMakeLists.txt sdkconfig.defaults partitions.csv main components; do docker cp -q "$ROOT/$f" "$C:/project/$f"; done
 docker cp -q "$SECRETS" "$C:/project/main/secrets.h"
 docker start -a "$C"
 
@@ -42,4 +42,5 @@ chmod 700 "$OUT"
 docker cp -q "$C:/project/build/bootloader/bootloader.bin" "$OUT/"
 docker cp -q "$C:/project/build/partition_table/partition-table.bin" "$OUT/"
 docker cp -q "$C:/project/build/ws_poc.bin" "$OUT/"
+docker cp -q "$C:/project/build/ws_poc.elf" "$OUT/"  # to decode a backtrace (monitor.py, xtensa addr2line)
 echo "built into ${OUT#"$ROOT"/}/"

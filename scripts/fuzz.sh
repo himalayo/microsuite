@@ -46,7 +46,7 @@ fi
 # fuzzer-no-link: coverage for libFuzzer in every object; the targets link libFuzzer itself. _GLIBCXX_ASSERTIONS: an index past a
 # vector's size but within its capacity is no error to ASan (hotel_fuzz walked from a door off the map that way, unseen).
 FLAGS=(-std=gnu++20 -g -O1 -D_GLIBCXX_ASSERTIONS -fsanitize=address,undefined,fuzzer-no-link -fno-sanitize-recover=all -I"$ROOT/test/host" -I"$ROOT/test/fuzz"
-       -I"$CORE_DIR" -I"$CJSON_DIR")
+       -I"$CORE_DIR" -I"$CJSON_DIR" -I"$ROOT/components/nanopb" -I"$ROOT/components/hotel_commands" -DPB_FIELD_32BIT -DPB_ENABLE_MALLOC)
 export FLAGS_LINE="${FLAGS[*]}" OBJ="$OUT/obj"
 
 # The object a source compiles to: its path from the repo, / as _.
@@ -59,19 +59,19 @@ compile() {
     obj=$(object_of "$1" "$2")
     # Again when the source or any header is newer than the object.
     local newer_header
-    newer_header=$(find "$2/components/hotel_core" "$2/test/host" -name '*.hpp' -newer "$obj" -print -quit 2>/dev/null)
+    newer_header=$(find "$2/components/hotel_core" "$2/components/hotel_commands" "$2/test/host" \( -name '*.hpp' -o -name '*.h' \) -newer "$obj" -print -quit 2>/dev/null)
     if [ ! -f "$obj" ] || [ "$1" -nt "$obj" ] || [ -n "$newer_header" ]; then
         # shellcheck disable=SC2086
         case "$1" in
-            *.c) clang -g -O1 -fsanitize=address,undefined,fuzzer-no-link -c "$1" -o "$obj" ;;
+            *.c) clang -g -O1 -fsanitize=address,undefined,fuzzer-no-link -DPB_FIELD_32BIT -DPB_ENABLE_MALLOC -c "$1" -o "$obj" ;;
             *) clang++ $FLAGS_LINE -c "$1" -o "$obj" ;;
         esac
     fi
 }
 export -f object_of compile
 mkdir -p "$OBJ"
-SOURCES=$({ ls "$CORE_DIR"/core/*.cpp; find "$CORE_DIR"/hotel "$CORE_DIR"/api -name "*.cpp"; echo "$ROOT/test/host/fake_platform.cpp"
-            echo "$CJSON_DIR/cJSON.c"; } | sort)
+SOURCES=$({ ls "$CORE_DIR"/core/*.cpp "$ROOT"/components/hotel_commands/*.cpp; find "$CORE_DIR"/hotel "$CORE_DIR"/api -name "*.cpp"; echo "$ROOT/test/host/fake_platform.cpp"
+            echo "$CJSON_DIR/cJSON.c"; ls "$ROOT"/components/nanopb/*.c; } | sort)
 echo "$SOURCES" | xargs -P "$(build_jobs)" -I{} bash -c 'compile "$1" "$2"' _ {} "$ROOT"
 # Linked: the objects of today's sources only. One whose source was moved or removed stays in the cache otherwise, and would
 # be linked with the one that replaced it; it is removed.

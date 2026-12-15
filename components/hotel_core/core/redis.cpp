@@ -208,7 +208,10 @@ bool Client::query(std::vector<Command> commands, Done done) {
     if (!s_ || !s_->started) return false;
     {
         std::lock_guard lock(s_->mutex);
-        if (s_->queue.size() >= REDIS_MAX_QUEUED) return false;
+        if (s_->queue.size() >= REDIS_MAX_QUEUED) {
+            LOGW(TAG, "%s: %u requests waiting: one more refused", s_->name, unsigned(REDIS_MAX_QUEUED));
+            return false;
+        }
         s_->queue.push_back(std::make_unique<Request>(Request{std::move(commands), std::move(done), {}}));
     }
     s_->ready.notify_one();

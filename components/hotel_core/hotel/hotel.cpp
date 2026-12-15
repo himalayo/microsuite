@@ -129,7 +129,7 @@ Hotel::Hotel(core::AccountStore& accounts, core::SessionStore& sessions)
     route_games(router);
     route_marketplace(router);
     route_moderation(router);
-    commands::add_arcturus_commands(*this);
+    rooms_api::listen(*this);  // the lines a client intercepts, said when it goes
 }
 
 void start(Hotel& h) { listen_ended_sessions(h); }
@@ -145,11 +145,13 @@ bool on_message(Hotel& h, int conn, std::span<const uint8_t> bytes) {
     Connection* c = h.clients.find(conn);
     if (!c || bytes.size() > MAX_IN_PACKET) return false;
     if (c->closing) return true;  // on its way out (replaced by a newer login, or its user removed): nothing more from it
-    Reader r{bytes};
+    Reader r{bytes, c->revision};
     const int32_t size = r.i32();
     const int16_t header = r.i16();
     if (!r.ok() || size != int32_t(bytes.size()) - 4) return false;
-    return h.router.dispatch(h, *c, uint16_t(header), r);
+    const uint16_t id = packet_id(c->revision, uint16_t(header));
+    if (!id) return true;  // none the hotel knows in the connection's revision: ignored, as an unknown packet is
+    return h.router.dispatch(h, *c, id, r);
 }
 
 void on_closed(Hotel& h, int conn) {
@@ -164,13 +166,14 @@ void housekeeping(Hotel& h, int64_t now_us) {
     }
     expire_club(h.users, now_us / core::US_PER_S);
     h.events.publish(h, Housekeeping{now_us / core::US_PER_S});
+    h.api.housekeeping();
     flush_user_changes(h);  // in case posting the flush failed
 }
 
 bool send(Connection& c, const Composer& packet) {
     // Serialized now, while the real composer exists: copying a Composer would slice off its body(). Measured first, so the buffer
     // is exactly the packet's size.
-    Writer m = Writer::measuring();
+    Writer m = Writer::measuring(c.revision);
     if (!packet.compose(m)) return false;
     const size_t size = m.size();
     if (size > MAX_OUT_PACKET) {
@@ -186,7 +189,7 @@ bool send(Connection& c, const Composer& packet) {
         LOGW(TAG, "no memory for a packet of %u bytes", unsigned(size));
         return false;
     }
-    Writer w{std::span<uint8_t>(out->bytes(), size)};
+    Writer w{std::span<uint8_t>(out->bytes(), size), c.revision};
     if (!packet.compose(w) || w.size() != size) {
         core::release_packet(out);
         return false;

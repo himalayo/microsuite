@@ -20,7 +20,7 @@
 #include "core/config.hpp"
 #include "core/redis.hpp"
 #include "core/sessions.hpp"
-#include "hotel/commands/commands.hpp"
+#include "hotel/api/api.hpp"
 #include "hotel/events.hpp"
 #include "hotel/forums/forum.hpp"
 #include "hotel/bots/bot.hpp"
@@ -34,6 +34,7 @@
 #include "hotel/messenger/friend_graph.hpp"
 #include "hotel/protocol/connection.hpp"
 #include "hotel/protocol/router.hpp"
+#include "hotel/rooms/api.hpp"
 #include "hotel/rooms/rooms.hpp"
 #include "hotel/users/achievements.hpp"
 #include "hotel/users/talents.hpp"
@@ -78,7 +79,9 @@ struct Hotel {
     core::ClientTable<Connection> clients;
     Events events;  // hotel/events.hpp
     Router router;  // which handler each packet goes to (hotel/protocol/router.hpp)
-    commands::Table commands;  // the chat commands (hotel/commands/commands.hpp)
+    // The hotel's API (hotel/api/api.hpp): what its clients (chat commands, wired, a socket) ask of the modules, and are told.
+    api::Api api{*this};
+    rooms_api::State rooms_api;  // what the rooms module keeps for the API's clients: the lines they intercept
 
     uint32_t next_serial = 0;          // the last Connection::serial given
     // The id the next saved search gets: one sequence for the whole hotel, as Arcturus's users_saved_searches ids (saved where the

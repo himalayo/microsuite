@@ -12,6 +12,16 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/scripts/jobs.sh"
 CORE_DIR="$ROOT/components/hotel_core"
+
+# The hotel's clients outside hotel_core (the chat commands) include nothing of it but its API: hotel/api/ and the modules'
+# generated .pb.h. And the API's generated code is what its .proto files say.
+for f in "$ROOT"/components/hotel_commands/*.cpp "$ROOT"/components/hotel_commands/*.hpp; do
+    if grep -nE '^#include "hotel/' "$f" | grep -vE '"hotel/api/[a-z_]+\.hpp"|"hotel/[a-z_]+/[a-z_]+\.pb\.h"'; then
+        echo "${f#"$ROOT"/} includes hotel_core past its API (hotel/api/)" >&2
+        exit 1
+    fi
+done
+"$ROOT/scripts/gen_protos.sh" --check
 OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
 LINUX_BUILD=${LINUX_BUILD:-$ROOT/build-linux}
@@ -22,7 +32,7 @@ if [ ! -f "$CJSON_DIR/cJSON.c" ]; then
 fi
 # float-cast-overflow is in clang's undefined, not in GCC's.
 FLAGS=(-std=gnu++20 -Wall -Wextra -g -D_GLIBCXX_ASSERTIONS -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all -I"$ROOT/test/host"
-       -I"$CORE_DIR" -I"$CJSON_DIR")
+       -I"$CORE_DIR" -I"$CJSON_DIR" -I"$ROOT/components/nanopb" -I"$ROOT/components/hotel_commands" -DPB_FIELD_32BIT -DPB_ENABLE_MALLOC)
 export OUT
 export FLAGS_LINE="${FLAGS[*]}"
 
@@ -35,13 +45,18 @@ compile() {
 }
 export -f compile
 mkdir -p "$OUT/obj"
-{ ls "$CORE_DIR"/core/*.cpp "$CORE_DIR"/api/*.cpp; find "$CORE_DIR"/hotel -name "*.cpp"; echo "$ROOT/test/host/fake_platform.cpp"
+{ ls "$CORE_DIR"/core/*.cpp "$CORE_DIR"/api/*.cpp "$ROOT"/components/hotel_commands/*.cpp; find "$CORE_DIR"/hotel -name "*.cpp"
+  echo "$ROOT/test/host/fake_platform.cpp"
   echo "$ROOT/test/fuzz/replay_main.cpp"; } |
     xargs -P "$(build_jobs)" -I{} bash -c 'compile "$1" "$2"' _ {} "$ROOT"
 # The packet arena goes with the platform, which every test links: the platform is handed packets, and releases them.
 PLATFORM_OBJECTS="$OUT/obj/test_host_fake_platform.o $OUT/obj/components_hotel_core_core_packets.o"
 gcc -std=c99 -g -fsanitize=address,undefined -c "$CJSON_DIR/cJSON.c" -o "$OUT/obj/cjson.o"
-CORE_OBJECTS="$(ls "$OUT"/obj/components_*.o | grep -vE "core_packets.o|_api_" | tr '\n' ' ') $OUT/obj/cjson.o"
+# nanopb's runtime, named as a component's objects so it is linked with hotel_core's.
+for src in "$ROOT"/components/nanopb/*.c; do
+    gcc -std=c99 -g -fsanitize=address,undefined -DPB_FIELD_32BIT -DPB_ENABLE_MALLOC -c "$src" -o "$OUT/obj/components_nanopb_$(basename "$src" .c).o"
+done
+CORE_OBJECTS="$(ls "$OUT"/obj/components_*.o | grep -vE "core_packets.o|hotel_core_api_" | tr '\n' ' ') $OUT/obj/cjson.o"
 API_OBJECTS=$(ls "$OUT"/obj/components_hotel_core_api_*.o | tr '\n' ' ')
 
 count=0

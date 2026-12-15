@@ -27,6 +27,7 @@
 #include <memory>
 
 #include "core/sessions.hpp"
+#include "commands.hpp"
 #include "core/accounts.hpp"
 #include "fake_redis.hpp"
 #include "fuzz.hpp"
@@ -167,6 +168,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     fake::sent.clear();
     core::AccountStore accounts;  // the world's, this input's alone
     auto h = std::make_unique<hotel::Hotel>(accounts);
+    auto chat_commands = commands::start(h->api, hotel::api::Local::Runs::Posted);  // a client of its API, as the platforms connect it; gone before the hotel
     // Kept past the hotel (persist.hpp): its listeners stay on the hotel's events. It saves as the hotel changes, every write taken.
     auto saver = std::make_unique<hotel::persist::Saver>(*h, hotel::persist::Config{fuzz::world::saved_query, "hotel:"});
     bool loaded = false;
@@ -248,6 +250,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         fuzz::answer_all_down();
         fake::run_posted();
     } while (!fuzz::g_queries.empty());
+    chat_commands.reset();  // disconnected before the hotel goes
     h.reset();
     fake::run_posted();
     saver.reset();

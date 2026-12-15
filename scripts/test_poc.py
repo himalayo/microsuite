@@ -2,8 +2,43 @@
 """End-to-end test of a running server:  python3 scripts/test_poc.py HOST[:PORT] [RCON]
 
 HOST is the board's IP, or localhost:8080 for the Linux server (scripts/linux.sh). Standard library only. With RCON, the RCON commands
-are tested too: a serial port such as /dev/ttyUSB0 for the board, or tcp:127.0.0.1:2323 for the Linux server."""
-import base64, hashlib, http.client, json, os, re, select, socket, struct, sys, termios, time
+are tested too: a serial port such as /dev/ttyUSB0 for the board, or tcp:127.0.0.1:2323 for the Linux server.
+
+Or the protocol conformance suite (hotel-conformance) on the board:  python3 scripts/test_poc.py --conformance [SERIAL] [ARG...]
+
+Its esp32-board driver builds this checkout's firmware with secrets of its own (this checkout's Wi-Fi, a Redis it runs, the hotel
+loaded from that Redis at boot), flashes it to the board on SERIAL (default /dev/ttyUSB0), and runs every scenario on it, one at a
+time, each from its own world. The board's own Redis and secrets are not touched. The reference it is compared with is whichever of
+AquariumEmu (AQUARIUM_EMU, first) and Arcturus (ARCTURUS_EMU) is set up; with neither, only the
+scenarios' own checks run. Needs NITRO_RENDERER (a StormRenderer checkout), Node, Docker and esptool; HOTEL_CONFORMANCE_DIR is the
+suite (default ../hotel-conformance), and ARGs go to it, e.g. --test-name-pattern='^login:'. The report is the suite's
+.cache/report/summary.md."""
+import base64, hashlib, http.client, json, os, re, select, socket, struct, subprocess, sys, termios, time
+
+
+def conformance(argv):
+    """Runs hotel-conformance with the board as its subject; its exit status"""
+    here = os.path.dirname(os.path.abspath(__file__))
+    root = os.path.dirname(here)
+    suite = os.environ.get("HOTEL_CONFORMANCE_DIR", os.path.join(os.path.dirname(root), "hotel-conformance"))
+    serial = argv[0] if argv and not argv[0].startswith("-") else "/dev/ttyUSB0"
+    rest = argv[1:] if argv and not argv[0].startswith("-") else argv
+    if not os.path.exists(os.path.join(suite, "run.mjs")):
+        sys.exit(f"no hotel-conformance at {suite}: set HOTEL_CONFORMANCE_DIR")
+    if not os.environ.get("NITRO_RENDERER"):
+        sys.exit("set NITRO_RENDERER to a StormRenderer checkout")
+    drivers = ["esp32-board"] + [d for d, env in (("aquarium", "AQUARIUM_EMU"), ("arcturus", "ARCTURUS_EMU")) if os.environ.get(env)]
+    env = dict(os.environ, ESP32_HOTEL_DIR=root, ESP32_BOARD_SERIAL=serial, CONFORMANCE_SUBJECT="esp32-board",
+               CONFORMANCE_CONCURRENCY="1")  # one board: one hotel at a time
+    if "aquarium" not in drivers and "arcturus" in drivers:
+        env.setdefault("CONFORMANCE_REFERENCE", "arcturus")
+    if not os.path.exists(os.path.join(suite, "node_modules")):
+        subprocess.run(["npm", "ci"], cwd=suite, check=True)
+    return subprocess.run(["node", "run.mjs", "--drivers=" + ",".join(drivers), *rest], cwd=suite, env=env).returncode
+
+
+if len(sys.argv) > 1 and sys.argv[1] == "--conformance":
+    sys.exit(conformance(sys.argv[2:]))
 
 HOST, _, PORT = sys.argv[1].partition(":")
 PORT = int(PORT or 80)

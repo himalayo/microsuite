@@ -1,0 +1,28 @@
+// The pets module's API (hotel/pets).
+syntax = "proto3";
+package hotel.pets;
+
+message Request {
+  oneof call {
+    EmptyInventory empty_inventory = 1;
+    ShowInventory show_inventory = 2;
+  }
+}
+
+message Answer {
+  oneof result {
+    Nothing nothing = 1;
+  }
+}
+
+message Event {
+  oneof event {
+    Nothing none = 1;  // none yet
+  }
+}
+message Nothing {}
+
+// Every pet in the user's inventory gone, for good. Nothing is sent.
+message EmptyInventory { int32 user_id = 1; }
+// The user's pet inventory sent to them (InventoryPets).
+message ShowInventory { int32 user_id = 1; }

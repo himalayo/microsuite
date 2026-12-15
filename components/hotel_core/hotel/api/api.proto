@@ -1,0 +1,77 @@
+// The hotel's API (hotel/api): what a client (the chat commands, wired, a process on a socket) asks of the hotel's modules, what
+// they answer, and what happens in them. Each module has its own Request, Answer and Event, in its own .proto; these wrap them.
+syntax = "proto3";
+package hotel.api;
+
+import "hotel/bots/bots.proto";
+import "hotel/common/settings.proto";
+import "hotel/inventory/inventory.proto";
+import "hotel/pets/pets.proto";
+import "hotel/rooms/rooms.proto";
+import "hotel/users/users.proto";
+
+// A client's request. id comes back on its Answer; 0 for none wanted.
+message Request {
+  uint32 id = 1;
+  oneof module {
+    hotel.rooms.Request rooms = 10;
+    hotel.users.Request users = 11;
+    hotel.inventory.Request inventory = 12;
+    hotel.bots.Request bots = 13;
+    hotel.pets.Request pets = 14;
+    hotel.settings.Request settings = 15;
+  }
+}
+
+// The answer to a request: what its module answered, or why it did not.
+message Answer {
+  uint32 id = 1;
+  Status status = 2;
+  oneof module {
+    hotel.rooms.Answer rooms = 10;
+    hotel.users.Answer users = 11;
+    hotel.inventory.Answer inventory = 12;
+    hotel.bots.Answer bots = 13;
+    hotel.pets.Answer pets = 14;
+    hotel.settings.Answer settings = 15;
+  }
+}
+
+enum Status {
+  OK = 0;
+  NOT_FOUND = 1;     // the user, room, unit or item asked about is not there
+  REFUSED = 2;       // not allowed, or not possible now
+  BAD_REQUEST = 3;   // the request was not understood
+  UNAVAILABLE = 4;   // the hotel could not answer (Redis is down, say)
+}
+
+// Something that happened in a module, to the clients that subscribed to it.
+message Event {
+  oneof module {
+    hotel.rooms.Event rooms = 10;
+    hotel.users.Event users = 11;
+    hotel.inventory.Event inventory = 12;
+    hotel.bots.Event bots = 13;
+    hotel.pets.Event pets = 14;
+    hotel.settings.Event settings = 15;
+  }
+}
+
+// ---- on a socket (Linux): what goes each way, each one a varint length and the message ----
+
+message ToHotel {
+  oneof message {
+    Request request = 1;
+    Subscribe subscribe = 2;
+  }
+}
+
+message FromHotel {
+  oneof message {
+    Answer answer = 1;
+    Event event = 2;
+  }
+}
+
+// The modules whose events this client is sent (by their field number in Event), from now on.
+message Subscribe { repeated uint32 modules = 1; }

@@ -1,0 +1,34 @@
+// The inventory module's API (hotel/inventory, and the client's side of it in hotel/users/furniture.*): a user's furniture.
+syntax = "proto3";
+package hotel.inventory;
+
+message Request {
+  oneof call {
+    EmptyItems empty_items = 1;
+    ShowItems show_items = 2;
+    Refresh refresh = 3;
+    NotifyNew notify_new = 4;
+  }
+}
+
+message Answer {
+  oneof result {
+    Nothing nothing = 1;
+  }
+}
+
+message Event {
+  oneof event {
+    Nothing none = 1;  // none yet
+  }
+}
+message Nothing {}
+
+// Every item in the user's inventory gone, for good (Arcturus's QueryDeleteHabboItems). Nothing is sent.
+message EmptyItems { int32 user_id = 1; }
+// The furniture list (InventoryItems) of of_user's items, sent to to_user.
+message ShowItems { int32 to_user = 1; int32 of_user = 2; }
+// The client told to ask for its inventory again (InventoryRefresh).
+message Refresh { int32 user_id = 1; }
+// The items shown as new (UnseenItems, furniture).
+message NotifyNew { int32 user_id = 1; repeated int32 item_ids = 2; }
