@@ -68,7 +68,7 @@ Mailbox g_network[MAX_NETWORK_THREADS];
 int g_network_threads = 0;
 std::atomic<int> g_next_id{1};  // ids are (sequence << THREAD_BITS) | thread, sequences from 1, so never 0 or reused
 thread_local int t_index = -1;  // this network thread's index
-thread_local std::unordered_map<int, Socket*> t_sockets;  // this network thread's open sockets
+thread_local std::unordered_map<int, Socket> t_sockets;  // this network thread's open sockets
 const auto g_start = std::chrono::steady_clock::now();
 
 // One thing the game thread gave a connection: packets, a text message, or a close.
@@ -81,32 +81,38 @@ struct Outgoing {
 
 std::vector<Outgoing> g_outgoing[MAX_NETWORK_THREADS];  // game thread only: for each network thread, in the order given
 
+template <class S>
+void write(S* s, Outgoing& o) {
+    using Status = typename S::SendStatus;
+    if (o.close_code) {
+        s->end(o.close_code);
+        return;
+    }
+    bool dropped = false;
+    if (o.packets.empty()) {
+        dropped = s->send(o.text, uWS::OpCode::TEXT) == Status::DROPPED;
+    } else {
+        s->cork([&] {
+            for (const core::Packet& p : o.packets) {
+                const std::string_view v(reinterpret_cast<const char*>(p.span().data()), p.size);
+                if (s->send(v, uWS::OpCode::BINARY) == Status::DROPPED) {
+                    dropped = true;
+                    break;
+                }
+            }
+        });
+        o.packets.clear();  // copied into the socket's buffer or written: their chunks can be reused sooner
+    }
+    if (dropped) s->end(1011);
+}
+
 // On the network thread. Each connection's packets corked: gathered and written with one syscall, where each send on its own would
 // make one. A failed write (more than maxBackpressure waiting) closes the connection, as hotel_core would on a false return.
 void write(std::vector<Outgoing>& batch) {
     for (Outgoing& o : batch) {
-        Socket* s = find_socket(o.conn);
-        if (!s) continue;  // closed meanwhile; its packets are released with the batch
-        if (o.close_code) {
-            s->end(o.close_code);
-            continue;
-        }
-        bool dropped = false;
-        if (o.packets.empty()) {
-            dropped = s->send(o.text, uWS::OpCode::TEXT) == Socket::DROPPED;
-        } else {
-            s->cork([&] {
-                for (const core::Packet& p : o.packets) {
-                    const std::string_view v(reinterpret_cast<const char*>(p.span().data()), p.size);
-                    if (s->send(v, uWS::OpCode::BINARY) == Socket::DROPPED) {
-                        dropped = true;
-                        break;
-                    }
-                }
-            });
-            o.packets.clear();  // copied into the socket's buffer or written: their chunks can be reused sooner
-        }
-        if (dropped) s->end(1011);
+        const Socket* found = find_socket(o.conn);
+        if (!found) continue;  // closed meanwhile; its packets are released with the batch
+        std::visit([&o](auto* s) { write(s, o); }, *found);
     }
 }
 
@@ -149,18 +155,18 @@ int network_index() { return t_index; }
 
 void to_network(int index, Job job) { g_network[index].post(std::move(job)); }
 
-int add_socket(Socket* s) {
+int add_socket(Socket s) {
     const int id = g_next_id.fetch_add(1) << THREAD_BITS | t_index;
-    s->getUserData()->id = id;
+    std::visit([id](auto* ws) { ws->getUserData()->id = id; }, s);
     t_sockets[id] = s;
     return id;
 }
 
 void remove_socket(int id) { t_sockets.erase(id); }
 
-Socket* find_socket(int id) {
+const Socket* find_socket(int id) {
     auto it = t_sockets.find(id);
-    return it == t_sockets.end() ? nullptr : it->second;
+    return it == t_sockets.end() ? nullptr : &it->second;
 }
 
 int owner_of(int id) {

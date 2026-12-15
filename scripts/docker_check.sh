@@ -7,7 +7,8 @@
 #   host      scripts/host_test.sh: the unit tests, and the fuzz targets replayed on their seeds and saved crashes
 #   linux     builds the Linux server, starts it (no Redis, nothing saved) and asks /api/health
 #   e2e       scripts/test_poc.py, RCON included, against the Linux server on a Redis of its own loaded with test/fixtures/catalog.sql;
-#             twice, with a restart between, so the second run is on the hotel the first one saved
+#             twice, with a restart between, so the second run is on the hotel the first one saved; the second over TLS, then a
+#             certificate replaced while it runs
 #   tsan      test_poc.py again, against the server built with ThreadSanitizer: any race reported fails the check
 #   fuzz      scripts/fuzz.sh on every target, FUZZ_SECONDS in all (default 60), split evenly between them; building them is extra
 #   firmware  scripts/build.sh: the board's firmware, with ESP-IDF's image

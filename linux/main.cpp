@@ -2,6 +2,9 @@
 //   HOTEL_API_USERNAME, HOTEL_API_PASSWORD   the account /api/login accepts (required)
 //   HOTEL_PORT                               HTTP and WebSocket port, default 8080
 //   HOTEL_BIND                               address to listen on, default every interface
+//   HOTEL_TLS_CERT, HOTEL_TLS_KEY            a PEM certificate chain (the server's certificate first) and its private key, not
+//                                            encrypted: the port serves https and wss instead of http and ws, TLS 1.2 or later.
+//                                            Replaced files are loaded within a second, without a restart (tls.hpp)
 //   HOTEL_RCON_PORT                          RCON over TCP on 127.0.0.1, off unless set. It has no authentication, like the board's
 //                                            serial port: anyone who can open a socket on this machine can use it
 //   REDIS_HOST, REDIS_PORT, REDIS_PASSWORD   the Redis with the catalog; without REDIS_HOST every query fails
@@ -13,8 +16,8 @@
 //                                            runs on one more, the main thread (server.hpp)
 // RCON lines are also read from stdin, with replies on stdout. Logs go to stderr.
 //
-// PoC limitation, as on the board: plain HTTP and ws. Passwords and tokens cross the network unencrypted. Put it behind a TLS proxy
-// for anything but a trusted network.
+// Without HOTEL_TLS_CERT, as on the board, passwords and tokens cross the network unencrypted: set it, or put the server behind a
+// TLS proxy, for anything but a trusted network.
 #include <algorithm>
 #include <csignal>
 #include <cstdio>
@@ -33,6 +36,7 @@
 #include "libusockets.h"
 #include "platform/platform.hpp"
 #include "server.hpp"
+#include "tls.hpp"
 
 namespace {
 
@@ -50,7 +54,9 @@ int env_int(const char* name, int fallback) {
 
 // ---- HTTP ----
 
-void respond(uWS::HttpResponse<false>* res, const api::Response& r) {
+// Everything below that touches uWebSockets is a template on SSL: the process serves either http and ws or https and wss.
+template <bool SSL>
+void respond(uWS::HttpResponse<SSL>* res, const api::Response& r) {
     res->writeStatus(r.status_line());
     res->writeHeader("Content-Type", r.content_type);
     for (const auto& [name, value] : r.headers) res->writeHeader(name, value);
@@ -65,7 +71,8 @@ struct PendingRequest {
     size_t content_length = 0;
     bool aborted = false;
 
-    void handle(uWS::HttpResponse<false>* res, const std::shared_ptr<PendingRequest>& self, bool close_after) {
+    template <bool SSL>
+    void handle(uWS::HttpResponse<SSL>* res, const std::shared_ptr<PendingRequest>& self, bool close_after) {
         const int network = server::network_index();
         server::to_game([res, self, close_after, network] {
             api::handle({self->method, self->path, self->authorization, self->content_length, self->body},
@@ -80,7 +87,8 @@ struct PendingRequest {
     }
 };
 
-void http_handler(uWS::HttpResponse<false>* res, uWS::HttpRequest* req) {
+template <bool SSL>
+void http_handler(uWS::HttpResponse<SSL>* res, uWS::HttpRequest* req) {
     auto p = std::make_shared<PendingRequest>();
     p->method = req->getCaseSensitiveMethod();
     p->path = req->getUrl();
@@ -105,24 +113,25 @@ void http_handler(uWS::HttpResponse<false>* res, uWS::HttpRequest* req) {
 // ---- WebSockets ----
 
 // Each event goes to the game thread, in the order it happened: one network thread's jobs run there in the order they were posted.
-template <class OnMessage>
-uWS::App::WebSocketBehavior<server::SocketData> behavior(bool (*on_open)(int), OnMessage on_message) {
-    uWS::App::WebSocketBehavior<server::SocketData> b;
+template <bool SSL, class OnMessage>
+typename uWS::TemplatedApp<SSL>::template WebSocketBehavior<server::SocketData> behavior(bool (*on_open)(int), OnMessage on_message) {
+    using Ws = uWS::WebSocket<SSL, true, server::SocketData>;
+    typename uWS::TemplatedApp<SSL>::template WebSocketBehavior<server::SocketData> b;
     b.maxPayloadLength = 16 * 1024;  // longer than either endpoint accepts, so they can refuse it themselves
     b.maxBackpressure = 1024 * 1024;
     b.idleTimeout = 120;
-    b.open = [on_open](server::Socket* ws) {
+    b.open = [on_open](Ws* ws) {
         const int id = server::add_socket(ws);
         server::to_game([on_open, id] {
             if (!on_open(id)) server::close_socket(id, 1013);  // try again later: the table is full
         });
     };
-    b.message = [on_message](server::Socket* ws, std::string_view msg, uWS::OpCode op) {
+    b.message = [on_message](Ws* ws, std::string_view msg, uWS::OpCode op) {
         server::to_game([on_message, id = ws->getUserData()->id, msg = std::string(msg), op] {
             if (!on_message(id, msg, op)) server::close_socket(id, 1008);
         });
     };
-    b.close = [](server::Socket* ws, int, std::string_view) {
+    b.close = [](Ws* ws, int, std::string_view) {
         const int id = ws->getUserData()->id;
         server::remove_socket(id);
         server::to_game([id] { app::on_closed(id); });
@@ -141,16 +150,29 @@ bool hotel_message(int id, std::string_view msg, uWS::OpCode op) {
 }
 
 // One network thread: an App of its own on the shared port, run until the process ends. listening says whether it could listen.
-void network_thread(int index, std::string bind, int port, std::promise<bool> listening) {
-    server::init_network_thread(index);
-    bool ok = false;
-    uWS::App app;
-    app.ws<server::SocketData>("/ws", behavior(ws::on_open, json_ws_message))
-        .ws<server::SocketData>("/hotel", behavior(app::hotel_open, hotel_message))
-        .any("/*", http_handler)
-        .listen(bind, port, [&](us_listen_socket_t* s) { ok = s != nullptr; });
+template <bool SSL>
+void serve(uWS::TemplatedApp<SSL>& app, const std::string& bind, int port, std::promise<bool>& listening) {
+    bool ok = !app.constructorFailed();
+    if (ok) {
+        if constexpr (SSL) tls::attach(app.getNativeHandle());
+        app.template ws<server::SocketData>("/ws", behavior<SSL>(ws::on_open, json_ws_message))
+            .template ws<server::SocketData>("/hotel", behavior<SSL>(app::hotel_open, hotel_message))
+            .any("/*", http_handler<SSL>)
+            .listen(bind, port, [&](us_listen_socket_t* s) { ok = s != nullptr; });
+    }
     listening.set_value(ok);
     if (ok) app.run();
+}
+
+void network_thread(int index, std::string bind, int port, tls::Files files, std::promise<bool> listening) {
+    server::init_network_thread(index);
+    if (files.cert.empty()) {
+        uWS::App app;
+        serve(app, bind, port, listening);
+    } else {
+        uWS::SSLApp app({.key_file_name = files.key.c_str(), .cert_file_name = files.cert.c_str()});
+        serve(app, bind, port, listening);
+    }
 }
 
 }  // namespace
@@ -167,6 +189,12 @@ int main() {
         std::fprintf(stderr, "set HOTEL_API_USERNAME and HOTEL_API_PASSWORD\n");
         return 2;
     }
+    const tls::Files files{env("HOTEL_TLS_CERT"), env("HOTEL_TLS_KEY")};
+    if (files.cert.empty() != files.key.empty()) {
+        std::fprintf(stderr, "set both HOTEL_TLS_CERT and HOTEL_TLS_KEY, or neither\n");
+        return 2;
+    }
+    if (!files.cert.empty() && !tls::start(files, threads)) return 2;
     config.redis = {env("REDIS_HOST"), env_int("REDIS_PORT", 6379), env("REDIS_PASSWORD")};
     if (env("HOTEL_PERSIST", "1") != "0") {
         config.persist = {env("PERSIST_REDIS_HOST", config.redis.host.c_str()),
@@ -178,24 +206,31 @@ int main() {
     // The chat commands: a client of the hotel's API, in this process.
     config.clients = [](hotel::api::Api& api) { static const std::unique_ptr<commands::Commands> chat_commands = commands::start(api); };
     // Listening, and RCON, once the hotel is loaded: a connection or a command before that could find it half loaded.
-    app::start(std::move(config), [threads] {
+    app::start(std::move(config), [threads, files] {
         const int port = env_int("HOTEL_PORT", 8080);
         const std::string bind = env("HOTEL_BIND");
         for (int i = 0; i < threads; i++) {
             std::promise<bool> listening;
             std::future<bool> ok = listening.get_future();
-            std::thread(network_thread, i, bind, port, std::move(listening)).detach();
+            std::thread(network_thread, i, bind, port, files, std::move(listening)).detach();
             if (!ok.get()) {
-                std::fprintf(stderr, "cannot listen on port %d\n", port);
+                std::fprintf(stderr, "cannot listen on port %d%s\n", port, files.cert.empty() ? "" : ", or load its certificate");
                 std::exit(1);
             }
         }
         server::start_rcon(env_int("HOTEL_RCON_PORT", 0));
-        LOGI(TAG, "READY http://%s:%d/ (%d network threads)", bind.empty() ? "0.0.0.0" : bind.c_str(), port, threads);
+        LOGI(TAG, "READY %s://%s:%d/ (%d network threads)", files.cert.empty() ? "http" : "https", bind.empty() ? "0.0.0.0" : bind.c_str(),
+             port, threads);
     });
 
     us_timer_t* timer = us_create_timer(reinterpret_cast<us_loop_t*>(uWS::Loop::get()), 0, 0);
-    us_timer_set(timer, [](us_timer_t*) { app::housekeeping(); }, 1000, 1000);
+    us_timer_set(
+        timer,
+        [](us_timer_t*) {
+            app::housekeeping();
+            tls::watch();
+        },
+        1000, 1000);
     us_timer_t* room_timer = us_create_timer(reinterpret_cast<us_loop_t*>(uWS::Loop::get()), 0, 0);
     us_timer_set(room_timer, [](us_timer_t*) { app::room_tick(); }, 500, 500);
 

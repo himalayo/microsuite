@@ -16,7 +16,7 @@ if(HOTEL_SANITIZE)
     add_link_options(-fsanitize=${HOTEL_SANITIZE})
 endif()
 
-find_package(OpenSSL REQUIRED)  # SHA-256 and random bytes only: the server itself is plain HTTP and ws, as on the board
+find_package(OpenSSL REQUIRED)  # SHA-256, random bytes, and TLS when HOTEL_TLS_CERT and HOTEL_TLS_KEY are set
 find_package(Threads REQUIRED)
 
 include(FetchContent)
@@ -34,10 +34,13 @@ FetchContent_Declare(cjson
     SOURCE_SUBDIR no-cmake)
 FetchContent_MakeAvailable(uwebsockets cjson)
 
-file(GLOB USOCKETS_SOURCES ${uwebsockets_SOURCE_DIR}/uSockets/src/*.c ${uwebsockets_SOURCE_DIR}/uSockets/src/eventing/*.c)
+file(GLOB USOCKETS_SOURCES ${uwebsockets_SOURCE_DIR}/uSockets/src/*.c ${uwebsockets_SOURCE_DIR}/uSockets/src/eventing/*.c
+                           ${uwebsockets_SOURCE_DIR}/uSockets/src/crypto/*.c ${uwebsockets_SOURCE_DIR}/uSockets/src/crypto/*.cpp)
 add_library(usockets STATIC ${USOCKETS_SOURCES})
 target_include_directories(usockets PUBLIC ${uwebsockets_SOURCE_DIR}/uSockets/src)
-target_compile_definitions(usockets PUBLIC LIBUS_NO_SSL)
+target_compile_definitions(usockets PUBLIC LIBUS_USE_OPENSSL)
+target_link_libraries(usockets PUBLIC OpenSSL::SSL OpenSSL::Crypto)
+target_compile_options(usockets PRIVATE -Wno-deprecated-declarations)  # its optional DH parameters use OpenSSL 1.1 calls
 
 add_library(uwebsockets INTERFACE)
 target_include_directories(uwebsockets SYSTEM INTERFACE ${uwebsockets_SOURCE_DIR}/src)
@@ -58,6 +61,6 @@ add_subdirectory(../components/nanopb nanopb)
 add_subdirectory(../components/hotel_core hotel_core)
 add_subdirectory(../components/hotel_commands hotel_commands)
 
-add_executable(hotel_server main.cpp platform_linux.cpp rcon.cpp)
+add_executable(hotel_server main.cpp platform_linux.cpp rcon.cpp tls.cpp)
 target_compile_options(hotel_server PRIVATE -Wall -Wextra)
 target_link_libraries(hotel_server PRIVATE hotel_core hotel_commands uwebsockets OpenSSL::Crypto Threads::Threads)

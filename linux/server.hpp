@@ -7,6 +7,8 @@
 // What the game thread sends a connection is queued, and each network thread's queue handed to it once per game loop iteration.
 #pragma once
 
+#include <variant>
+
 #include "Loop.h"
 #include "MoveOnlyFunction.h"
 #include "WebSocket.h"  // not App.h: it defines a function that is not inline, so only main.cpp may include it
@@ -16,7 +18,10 @@ namespace server {
 struct SocketData {
     int id;  // hotel_core's connection id; ids are never reused
 };
-using Socket = uWS::WebSocket<false, true, SocketData>;
+// A connection over plain ws, or over TLS (wss): every network thread serves one kind, the same for the whole process.
+using PlainSocket = uWS::WebSocket<false, true, SocketData>;
+using TlsSocket = uWS::WebSocket<true, true, SocketData>;
+using Socket = std::variant<PlainSocket*, TlsSocket*>;
 using Job = uWS::MoveOnlyFunction<void()>;
 
 constexpr int MAX_NETWORK_THREADS = 64;
@@ -31,9 +36,9 @@ void close_socket(int id, int code);         // game thread: closes it, after wh
 void init_network_thread(int index);  // first thing on network thread index (0 .. network_threads - 1)
 int network_index();                  // on a network thread: its index
 void to_network(int index, Job job);  // any thread: run job on that network thread
-int add_socket(Socket* s);            // on the socket's thread: its new id
+int add_socket(Socket s);             // on the socket's thread: its new id
 void remove_socket(int id);
-Socket* find_socket(int id);  // on the thread that owns id; nullptr once it has closed
+const Socket* find_socket(int id);  // on the thread that owns id; nullptr once it has closed
 int owner_of(int id);         // the index of the network thread that owns id, or -1
 
 void start_rcon(int tcp_port);  // stdin, and TCP on 127.0.0.1 when tcp_port > 0

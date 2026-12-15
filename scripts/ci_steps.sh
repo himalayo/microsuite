@@ -105,11 +105,55 @@ if run e2e; then
     echo "==== end to end: test_poc.py against the Linux server, on a Redis loaded with test/fixtures/catalog.sql"
     build_server
     start_redis
-    # Twice, with a restart between: the second run is on the hotel the first one saved, loaded back.
+    # Twice, with a restart between: the second run is on the hotel the first one saved, loaded back, and over TLS (https and wss),
+    # with certificates made here for 127.0.0.1.
+    tls=$LINUX_BUILD/tls
+    rm -rf "$tls"
+    mkdir -p "$tls"
+    for name in a b; do
+        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj "/CN=hotel-$name" \
+            -addext "subjectAltName=IP:127.0.0.1" -keyout "$tls/$name.key" -out "$tls/$name.crt" 2>/dev/null
+    done
+    cp "$tls/a.crt" "$tls/live.crt"
+    cp "$tls/a.key" "$tls/live.key"
     for pass in 1 2; do
-        start_server "$LINUX_BUILD/e2e$pass.log" "${REDIS_ENV[@]}"
+        tls_env=()
+        if [ $pass = 2 ]; then tls_env=(HOTEL_TLS_CERT="$tls/live.crt" HOTEL_TLS_KEY="$tls/live.key"); fi
+        start_server "$LINUX_BUILD/e2e$pass.log" "${REDIS_ENV[@]}" "${tls_env[@]}"
         grep -h "persist: loaded" "$LINUX_BUILD/e2e$pass.log" | sed 's/^.*persist: /run '"$pass"': /'
-        python3 scripts/test_poc.py "127.0.0.1:$PORT" "tcp:127.0.0.1:$RCON_PORT" | { grep -E "FAIL|checks passed" || true; }
+        if [ $pass = 1 ]; then
+            python3 scripts/test_poc.py "127.0.0.1:$PORT" "tcp:127.0.0.1:$RCON_PORT" | { grep -E "FAIL|checks passed" || true; }
+        else
+            echo "run 2, over TLS:"
+            HOTEL_TLS_CA=$tls/a.crt python3 scripts/test_poc.py "127.0.0.1:$PORT" "tcp:127.0.0.1:$RCON_PORT" |
+                { grep -E "FAIL|checks passed" || true; }
+            # A replaced certificate is served without a restart; plain http on the TLS port is refused.
+            cp "$tls/b.key" "$tls/live.key"
+            cp "$tls/b.crt" "$tls/live.crt"
+            python3 - "$PORT" "$tls/b.crt" <<'PY'
+import http.client, ssl, sys, time
+port, ca = int(sys.argv[1]), sys.argv[2]
+for _ in range(50):
+    try:
+        c = http.client.HTTPSConnection("127.0.0.1", port, timeout=5, context=ssl.create_default_context(cafile=ca))
+        c.request("GET", "/api/health")
+        if c.getresponse().status == 200:
+            break
+    except ssl.SSLError:
+        pass
+    time.sleep(0.1)
+else:
+    sys.exit("TLS: the replaced certificate was not served within 5 s")
+try:
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    c.request("GET", "/api/health")
+    c.getresponse()
+    sys.exit("TLS: plain http was answered on the TLS port")
+except (ConnectionError, http.client.HTTPException, OSError):
+    pass
+print("TLS: the replaced certificate was served without a restart, and plain http was refused")
+PY
+        fi
         stop_server
     done
     stop_redis

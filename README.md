@@ -2,8 +2,9 @@
 
 A C++ ESP-IDF app: a small REST API issues session tokens, and a WebSocket endpoint accepts only clients holding a valid one.
 
-**Not for use outside a trusted network.** Traffic is plain HTTP / `ws://`, so passwords and tokens can be read by anyone on the same
-network. Real use needs TLS (`esp_https_server`), and per-client rather than global login lockout.
+**The board is not for use outside a trusted network.** Its traffic is plain HTTP / `ws://`, so passwords and tokens can be read by
+anyone on the same network; real use would need TLS (`esp_https_server`, which its memory allows for only a few clients), and
+per-client rather than global login lockout. The Linux server can serve TLS itself (see below).
 
 ## REST API
 
@@ -269,7 +270,17 @@ build fetches uWebSockets and cJSON.
     python3 scripts/test_poc.py localhost:8080 tcp:127.0.0.1:2323
 
 `scripts/linux.sh` takes the API account and the Redis settings from `main/secrets.h`, so it shares the board's Redis. Started any
-other way, `linux/hotel_server` reads them from environment variables, listed at the top of `linux/main.cpp`. RCON takes the same
+other way, `linux/hotel_server` reads them from environment variables, listed at the top of `linux/main.cpp`.
+
+With `HOTEL_TLS_CERT` and `HOTEL_TLS_KEY` (a PEM certificate chain, the server's certificate first, and its unencrypted private key),
+the port serves `https://` and `wss://` instead, TLS 1.2 or later; plain http on it is refused. Nitro served over https can only
+open `wss://`, so a hotel with a public site needs this, or a TLS proxy in front. The files are looked at once a second: replaced
+ones (a renewal by certbot, say) are used from the next connection on, without a restart, once they load as a matching pair; until
+then the server keeps the certificate it has and logs why. The log says, at start and on each reload, what the certificate is for
+and until when.
+
+    HOTEL_TLS_CERT=/etc/letsencrypt/live/hotel.example/fullchain.pem HOTEL_TLS_KEY=/etc/letsencrypt/live/hotel.example/privkey.pem \
+      build-linux/hotel_server RCON takes the same
 JSON lines as on the board, from stdin and from TCP on 127.0.0.1 only. RCON has no authentication, so any user on the machine can use
 the TCP port.
 

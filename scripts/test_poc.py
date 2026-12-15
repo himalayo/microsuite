@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """End-to-end test of a running server:  python3 scripts/test_poc.py HOST[:PORT] [RCON]
 
-HOST is the board's IP, or localhost:8080 for the Linux server (scripts/linux.sh). Standard library only. With RCON, the RCON commands
+HOST is the board's IP, or localhost:8080 for the Linux server (scripts/linux.sh). Standard library only. With HOTEL_TLS_CA set to a
+PEM certificate that HOST's certificate is (or is signed by), everything goes over https and wss instead, checked against it. With RCON, the RCON commands
 are tested too: a serial port such as /dev/ttyUSB0 for the board, or tcp:127.0.0.1:2323 for the Linux server.
 
 Or the protocol conformance suite (hotel-conformance) on the board:  python3 scripts/test_poc.py --conformance [SERIAL] [ARG...]
@@ -13,7 +14,7 @@ AquariumEmu (AQUARIUM_EMU, first) and Arcturus (ARCTURUS_EMU) is set up; with ne
 scenarios' own checks run. Needs NITRO_RENDERER (a StormRenderer checkout), Node, Docker and esptool; HOTEL_CONFORMANCE_DIR is the
 suite (default ../hotel-conformance), and ARGs go to it, e.g. --test-name-pattern='^login:'. The report is the suite's
 .cache/report/summary.md."""
-import base64, hashlib, http.client, json, os, re, select, socket, struct, subprocess, sys, termios, time
+import base64, hashlib, http.client, json, os, re, select, socket, ssl, struct, subprocess, sys, termios, time
 
 
 def conformance(argv):
@@ -42,6 +43,7 @@ if len(sys.argv) > 1 and sys.argv[1] == "--conformance":
 
 HOST, _, PORT = sys.argv[1].partition(":")
 PORT = int(PORT or 80)
+TLS = ssl.create_default_context(cafile=os.environ["HOTEL_TLS_CA"]) if os.environ.get("HOTEL_TLS_CA") else None
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hotel_secrets  # noqa: E402  main/secrets.h, or HOTEL_SECRETS_FILE
 
@@ -57,7 +59,8 @@ def check(name, ok, detail=""):
 
 
 def api(method, path, body=None, token=None):
-    c = http.client.HTTPConnection(HOST, PORT, timeout=10)
+    c = (http.client.HTTPSConnection(HOST, PORT, timeout=10, context=TLS) if TLS
+         else http.client.HTTPConnection(HOST, PORT, timeout=10))
     headers = {"Content-Type": "application/json"} if body is not None else {}
     if token:
         headers["Authorization"] = "Bearer " + token
@@ -82,6 +85,8 @@ class WS:
     def __init__(self, path="/ws"):
         self.back = []  # frames read ahead and put back (unread), returned first
         self.s = socket.create_connection((HOST, PORT), timeout=10)
+        if TLS:
+            self.s = TLS.wrap_socket(self.s, server_hostname=HOST)
         key = base64.b64encode(os.urandom(16)).decode()
         self.s.sendall((f"GET {path} HTTP/1.1\r\nHost: {HOST}:{PORT}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                         f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
