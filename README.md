@@ -187,7 +187,7 @@ as an ordinary Linux server on uWebSockets. Both serve the same endpoints and pa
 | `components/nanopb/` | nanopb 0.4.9.1's runtime, for the API's messages |
 | `main/main.cpp` | ESP32: Wi-Fi, server start-up, the once-a-second housekeeping timer and the room tick's timer |
 | `main/esp/` | ESP32: the platform (`platform_esp.cpp`), the endpoints on esp_http_server (`endpoints.cpp`), RCON on the serial port, the LED |
-| `linux/` | Linux: the platform (`platform_linux.cpp`), the endpoints on uWebSockets (`main.cpp`), RCON on stdin and TCP (`rcon.cpp`) |
+| `linux/` | Linux: the platform (`platform_linux.cpp`), the endpoints on uWebSockets (`main.cpp`), RCON on stdin, a Unix socket and TCP (`rcon.cpp`), TLS (`tls.cpp`) |
 
 hotel_core runs everything on one "game thread" (the HTTP server's task on the ESP32, the main thread on Linux), so it needs
 no locks; other threads, such as the Redis client's, hand work to it with `platform::post`. On Linux the sockets are not on the
@@ -270,8 +270,8 @@ The board prints `READY http://BOARD_IP/` on its serial port (115200 baud) once 
 The same server without the board. Needs CMake 3.24 or newer, Ninja, g++ with C++20, and OpenSSL's headers (`libssl-dev`); the
 build fetches uWebSockets and cJSON.
 
-    scripts/linux.sh [PORT [RCON_PORT]]      # builds into build-linux/ and runs; defaults 8080 and 2323
-    python3 scripts/test_poc.py localhost:8080 tcp:127.0.0.1:2323
+    scripts/linux.sh [PORT [RCON_SOCKET]]    # builds into build-linux/ and runs; defaults 8080 and build-linux/rcon.sock
+    python3 scripts/test_poc.py localhost:8080 unix:build-linux/rcon.sock
 
 `scripts/linux.sh` takes the API account and the Redis settings from `main/secrets.h`, so it shares the board's Redis. Started any
 other way, `linux/hotel_server` reads them from environment variables, listed at the top of `linux/main.cpp`.
@@ -291,9 +291,20 @@ everyone at once. List the proxies in `HOTEL_TRUSTED_PROXIES` (addresses or rang
 Cloudflare's published ranges) and the server takes the client from the `X-Forwarded-For` header they add: read from the right, the
 first address that is not a trusted proxy. The header is ignored from anyone else, since a client can write what it likes in it.
 Caddy adds it by itself; nginx needs `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. The log names the client
-address on every session created and every failed login. RCON takes the same
-JSON lines as on the board, from stdin and from TCP on 127.0.0.1 only. RCON has no authentication, so any user on the machine can use
-the TCP port.
+address on every session created and every failed login.
+
+RCON takes the same JSON lines as on the board: from stdin, and from a Unix socket at `HOTEL_RCON_SOCKET` (`scripts/linux.sh` puts
+it at `build-linux/rcon.sock`). The socket is made with mode 0600, so only the server's own user can connect; `HOTEL_RCON_SOCKET_MODE`
+(`0660`, say) lets its group in too, for an admin panel running as another user. RCON over TCP on 127.0.0.1 (`HOTEL_RCON_PORT`) is
+only offered with a secret, `HOTEL_RCON_SECRET`, of at least 16 characters, since anyone on the machine can connect to it. With a
+secret set, every connection, on either socket, must give it in its first line, and gets its own line back:
+
+    {"key":"auth","data":{"secret":"..."}}
+    RCON {"status":0,"message":"authenticated"}
+
+A wrong secret, or any other line first, is answered `not authenticated` after a second and the connection closed; so is a client
+that says nothing for 10 s. At most 4 clients are connected at once. The log names each one, and for the Unix socket its uid and
+pid. [DEPLOY.md](DEPLOY.md) has the Linux server behind Caddy or nginx, as a systemd service, with RCON for its operators.
 
 Unlike the board, the Linux server keeps the hotel across restarts: accounts, users (profile, credits and currencies, rank,
 achievements and their badges, furniture), friendships, friend requests and rooms. Effects, clothing, club and the navigator's settings are not

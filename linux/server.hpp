@@ -7,6 +7,9 @@
 // What the game thread sends a connection is queued, and each network thread's queue handed to it once per game loop iteration.
 #pragma once
 
+#include <sys/types.h>
+
+#include <string>
 #include <variant>
 
 #include "Loop.h"
@@ -41,6 +44,13 @@ void remove_socket(int id);
 const Socket* find_socket(int id);  // on the thread that owns id; nullptr once it has closed
 int owner_of(int id);         // the index of the network thread that owns id, or -1
 
-void start_rcon(int tcp_port);  // stdin, and TCP on 127.0.0.1 when tcp_port > 0
+// RCON (rcon.cpp): stdin always; a Unix socket and TCP on 127.0.0.1 when asked for. False, logged, if one cannot listen.
+struct RconConfig {
+    std::string socket_path;  // empty: none
+    mode_t socket_mode = 0600;
+    int tcp_port = 0;    // 0: none; needs secret
+    std::string secret;  // empty: none; when set, every socket client must give it first
+};
+bool start_rcon(const RconConfig& config);
 
 }  // namespace server

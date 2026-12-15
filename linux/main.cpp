@@ -9,8 +9,12 @@
 //                                            commas ("127.0.0.1, 10.0.0.0/8, ::1"). A request from one is taken to come from the
 //                                            client the header names (core/address.hpp): what is limited per client (the login
 //                                            lockout) is then the client's. Default none: every request comes from its peer
-//   HOTEL_RCON_PORT                          RCON over TCP on 127.0.0.1, off unless set. It has no authentication, like the board's
-//                                            serial port: anyone who can open a socket on this machine can use it
+//   HOTEL_RCON_SOCKET                        RCON on a Unix socket at this path, off unless set (rcon.cpp). Made with
+//   HOTEL_RCON_SOCKET_MODE                   this mode, in octal, default 0600: only this user may connect; 0660 lets its group in
+//   HOTEL_RCON_SECRET                        RCON's secret, at least 16 characters. When set, a socket's client must give it first;
+//                                            without it, RCON over TCP is refused
+//   HOTEL_RCON_PORT                          RCON over TCP on 127.0.0.1, off unless set; only with HOTEL_RCON_SECRET, since anyone on
+//                                            this machine can connect to it
 //   REDIS_HOST, REDIS_PORT, REDIS_PASSWORD   the Redis with the catalog; without REDIS_HOST every query fails
 //   PERSIST_REDIS_HOST, _PORT, _PASSWORD     the Redis the hotel is saved in (hotel/persist), by default the catalog's. The hotel
 //                                            loads it before it listens, and waits while it cannot be read
@@ -219,6 +223,25 @@ int main() {
         return 2;
     }
     g_trusted_proxies = *trusted;
+    server::RconConfig rcon{.socket_path = env("HOTEL_RCON_SOCKET"), .tcp_port = env_int("HOTEL_RCON_PORT", 0),
+                            .secret = env("HOTEL_RCON_SECRET")};
+    if (const std::string mode = env("HOTEL_RCON_SOCKET_MODE"); !mode.empty()) {
+        char* end = nullptr;
+        const unsigned long m = std::strtoul(mode.c_str(), &end, 8);
+        if (*end != '\0' || m > 0777) {
+            std::fprintf(stderr, "HOTEL_RCON_SOCKET_MODE: '%s' is not a mode in octal, such as 0600\n", mode.c_str());
+            return 2;
+        }
+        rcon.socket_mode = mode_t(m);
+    }
+    if (!rcon.secret.empty() && rcon.secret.size() < 16) {
+        std::fprintf(stderr, "HOTEL_RCON_SECRET: at least 16 characters\n");
+        return 2;
+    }
+    if (rcon.tcp_port > 0 && rcon.secret.empty()) {
+        std::fprintf(stderr, "HOTEL_RCON_PORT needs HOTEL_RCON_SECRET: anyone on this machine can connect to it (or use HOTEL_RCON_SOCKET)\n");
+        return 2;
+    }
     if (!g_trusted_proxies.empty()) LOGI(TAG, "X-Forwarded-For believed from %s", env("HOTEL_TRUSTED_PROXIES").c_str());
     config.redis = {env("REDIS_HOST"), env_int("REDIS_PORT", 6379), env("REDIS_PASSWORD")};
     if (env("HOTEL_PERSIST", "1") != "0") {
@@ -231,7 +254,7 @@ int main() {
     // The chat commands: a client of the hotel's API, in this process.
     config.clients = [](hotel::api::Api& api) { static const std::unique_ptr<commands::Commands> chat_commands = commands::start(api); };
     // Listening, and RCON, once the hotel is loaded: a connection or a command before that could find it half loaded.
-    app::start(std::move(config), [threads, files] {
+    app::start(std::move(config), [threads, files, rcon] {
         const int port = env_int("HOTEL_PORT", 8080);
         const std::string bind = env("HOTEL_BIND");
         for (int i = 0; i < threads; i++) {
@@ -243,7 +266,7 @@ int main() {
                 std::exit(1);
             }
         }
-        server::start_rcon(env_int("HOTEL_RCON_PORT", 0));
+        if (!server::start_rcon(rcon)) std::exit(1);
         LOGI(TAG, "READY %s://%s:%d/ (%d network threads)", files.cert.empty() ? "http" : "https", bind.empty() ? "0.0.0.0" : bind.c_str(),
              port, threads);
     });

@@ -2,7 +2,9 @@
 """End-to-end test of a running server:  python3 scripts/test_poc.py HOST[:PORT] [RCON]
 
 HOST is the board's IP, or localhost:8080 for the Linux server (scripts/linux.sh). Standard library only. With HOTEL_TLS_CA set to a
-PEM certificate that HOST's certificate is (or is signed by), everything goes over https and wss instead, checked against it. With RCON, the RCON commands
+PEM certificate that HOST's certificate is (or is signed by), everything goes over https and wss instead, checked against it.
+RCON may also be unix:PATH, the Linux server's Unix socket; with HOTEL_RCON_SECRET set, a socket's connection gives it first, and
+one that gives a wrong secret, or none, is checked to be refused. With RCON, the RCON commands
 are tested too: a serial port such as /dev/ttyUSB0 for the board, or tcp:127.0.0.1:2323 for the Linux server.
 
 Or the protocol conformance suite (hotel-conformance) on the board:  python3 scripts/test_poc.py --conformance [SERIAL] [ARG...]
@@ -851,11 +853,16 @@ def effects_list_add(effect, duration):
 
 
 class RconTcp:
-    """The Linux server's RCON socket"""
+    """The Linux server's RCON socket: tcp:HOST:PORT or unix:PATH"""
 
     def __init__(self, address):
-        host, port = address.rsplit(":", 1)
-        self.s = socket.create_connection((host, int(port)), timeout=10)
+        if address.startswith("unix:"):
+            self.s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.s.settimeout(10)
+            self.s.connect(address[5:])
+        else:
+            host, port = address[4:].rsplit(":", 1)
+            self.s = socket.create_connection((host, int(port)), timeout=10)
         self.fd = self.s.fileno()
         self.buf = b""
 
@@ -1383,8 +1390,24 @@ check("expiry ends the websocket", m == {"type": "session_ended", "reason": "exp
 check("  and the connection is closed", w.closed())
 check("expired token is rejected", api("GET", "/api/session", token=short)[0] == 401)
 
-if len(sys.argv) > 2:  # RCON on the serial port, or over TCP
-    s = RconTcp(sys.argv[2][4:]) if sys.argv[2].startswith("tcp:") else Rcon(sys.argv[2])
+if len(sys.argv) > 2:  # RCON on the serial port, or on a socket
+    RCON_SECRET = os.environ.get("HOTEL_RCON_SECRET", "")
+    on_socket = sys.argv[2].startswith(("tcp:", "unix:"))
+    if on_socket and RCON_SECRET:
+        for name, line in (("a wrong secret", json.dumps({"key": "auth", "data": {"secret": RCON_SECRET + "x"}})),
+                           ("no secret", json.dumps({"key": "giveeffect", "data": {"username": USER, "effect_id": 7}}))):
+            s = RconTcp(sys.argv[2])
+            r = rcon_raw(s, line.encode())
+            check(f"rcon with {name} is refused, and the connection closed",
+                  r == {"status": 1, "message": "not authenticated"} and s.readline(time.time() + 2) is None, r)
+            s.close()
+    s = RconTcp(sys.argv[2]) if on_socket else Rcon(sys.argv[2])
+    if on_socket and RCON_SECRET:
+        r = rcon(s, "auth", {"secret": RCON_SECRET})
+        check("rcon: the secret is accepted", r == {"status": 0, "message": "authenticated"}, r)
+    if sys.argv[2].startswith("unix:"):
+        check("rcon: the Unix socket is this user's alone (0600)", os.stat(sys.argv[2][5:]).st_mode & 0o777 == 0o600,
+              oct(os.stat(sys.argv[2][5:]).st_mode))
     ht = login(60)
     h, lp = hotel_login(ht)
     check("rcon: hotel login", login_ok(lp), lp)

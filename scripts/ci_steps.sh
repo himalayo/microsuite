@@ -14,6 +14,9 @@ secret() { python3 -c "import sys; sys.path.insert(0, 'scripts'); import hotel_s
 
 PORT=18080
 RCON_PORT=12390
+# RCON over TCP, with a secret made afresh for each run; or on a Unix socket, this user's alone, without one.
+RCON_SECRET=$(python3 -c "import secrets; print(secrets.token_urlsafe(24))")
+RCON_TCP_ENV=(HOTEL_RCON_PORT=$RCON_PORT HOTEL_RCON_SECRET="$RCON_SECRET")
 
 # build_server [DIR [cmake options]]: the Linux server, in LINUX_BUILD by default. SERVER_BIN is the binary built.
 build_server() {
@@ -53,7 +56,7 @@ start_redis() {
         echo "load_catalog.py: catalog:offer 27:22 is '$offer'"
         return 1
     fi
-    REDIS_ENV=(REDIS_HOST=127.0.0.1 REDIS_PORT="$(secret REDIS_PORT)" REDIS_PASSWORD="$REDISCLI_AUTH" HOTEL_RCON_PORT=$RCON_PORT)
+    REDIS_ENV=(REDIS_HOST=127.0.0.1 REDIS_PORT="$(secret REDIS_PORT)" REDIS_PASSWORD="$REDISCLI_AUTH")
 }
 
 stop_redis() { redis-cli -p "$(secret REDIS_PORT)" shutdown nosave >/dev/null 2>&1 || true; }
@@ -116,17 +119,20 @@ if run e2e; then
     done
     cp "$tls/a.crt" "$tls/live.crt"
     cp "$tls/a.key" "$tls/live.key"
+    # RCON: the first run on a Unix socket, the second over TCP with its secret.
+    rcon_socket=$LINUX_BUILD/rcon.sock
     for pass in 1 2; do
-        tls_env=()
-        if [ $pass = 2 ]; then tls_env=(HOTEL_TLS_CERT="$tls/live.crt" HOTEL_TLS_KEY="$tls/live.key"); fi
-        start_server "$LINUX_BUILD/e2e$pass.log" "${REDIS_ENV[@]}" "${tls_env[@]}"
+        pass_env=(HOTEL_RCON_SOCKET="$rcon_socket")
+        if [ $pass = 2 ]; then pass_env=(HOTEL_TLS_CERT="$tls/live.crt" HOTEL_TLS_KEY="$tls/live.key" "${RCON_TCP_ENV[@]}"); fi
+        start_server "$LINUX_BUILD/e2e$pass.log" "${REDIS_ENV[@]}" "${pass_env[@]}"
         grep -h "persist: loaded" "$LINUX_BUILD/e2e$pass.log" | sed 's/^.*persist: /run '"$pass"': /'
         if [ $pass = 1 ]; then
-            python3 scripts/test_poc.py "127.0.0.1:$PORT" "tcp:127.0.0.1:$RCON_PORT" | { grep -E "FAIL|checks passed" || true; }
+            echo "run 1, RCON on a Unix socket:"
+            python3 scripts/test_poc.py "127.0.0.1:$PORT" "unix:$rcon_socket" | { grep -E "FAIL|checks passed" || true; }
         else
-            echo "run 2, over TLS:"
-            HOTEL_TLS_CA=$tls/a.crt python3 scripts/test_poc.py "127.0.0.1:$PORT" "tcp:127.0.0.1:$RCON_PORT" |
-                { grep -E "FAIL|checks passed" || true; }
+            echo "run 2, over TLS, RCON over TCP with its secret:"
+            HOTEL_TLS_CA=$tls/a.crt HOTEL_RCON_SECRET=$RCON_SECRET \
+                python3 scripts/test_poc.py "127.0.0.1:$PORT" "tcp:127.0.0.1:$RCON_PORT" | { grep -E "FAIL|checks passed" || true; }
             # A replaced certificate is served without a restart; plain http on the TLS port is refused.
             cp "$tls/b.key" "$tls/live.key"
             cp "$tls/b.crt" "$tls/live.crt"
@@ -168,9 +174,10 @@ if run tsan; then
     rm -rf "$reports"
     mkdir -p "$reports"
     # Every race is reported, to a file per process, and the run carries on: the test still has to pass under TSan.
-    start_server "$TSAN_BUILD/tsan.log" "${REDIS_ENV[@]}" \
+    start_server "$TSAN_BUILD/tsan.log" "${REDIS_ENV[@]}" "${RCON_TCP_ENV[@]}" \
         TSAN_OPTIONS="halt_on_error=0 second_deadlock_stack=1 log_path=$reports/tsan"
-    python3 scripts/test_poc.py "127.0.0.1:$PORT" "tcp:127.0.0.1:$RCON_PORT" | { grep -E "FAIL|checks passed" || true; }
+    HOTEL_RCON_SECRET=$RCON_SECRET python3 scripts/test_poc.py "127.0.0.1:$PORT" "tcp:127.0.0.1:$RCON_PORT" |
+        { grep -E "FAIL|checks passed" || true; }
     stop_server
     stop_redis
     if grep -lqs "WARNING: ThreadSanitizer" "$reports"/*; then

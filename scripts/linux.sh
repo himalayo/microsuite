@@ -1,6 +1,7 @@
 #!/bin/bash
 # Builds the Linux server (linux/) and runs it with the accounts and Redis settings from main/secrets.h, the same ones the board uses.
-#   scripts/linux.sh [PORT [RCON_PORT]]      defaults 8080 and 2323; RCON listens on 127.0.0.1 only
+#   scripts/linux.sh [PORT [RCON_SOCKET]]    defaults 8080 and build-linux/rcon.sock, a Unix socket only this user can open
+# HOTEL_RCON_SECRET and HOTEL_RCON_PORT, if set, are passed on: RCON over TCP as well, with that secret (linux/main.cpp).
 # The secrets go to the server as environment variables, which other users cannot read, rather than as arguments, which they can.
 # HOTEL_SERVER_BIN runs that binary instead of building and running build-linux's: a sanitizer build, say, as
 #   HOTEL_SERVER_BIN=build-docker/linux-tsan/hotel_server bench/run.sh --only hotel 200
@@ -23,5 +24,5 @@ if "REDIS_HOST" in s:
 for k, v in pairs.items():
     print(f"export {k}={shlex.quote(str(v))}")
 ')"
-export HOTEL_PORT=${1:-8080} HOTEL_RCON_PORT=${2:-2323}
+export HOTEL_PORT=${1:-8080} HOTEL_RCON_SOCKET=${2:-$ROOT/build-linux/rcon.sock}
 exec "$BIN"
