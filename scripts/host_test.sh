@@ -65,6 +65,8 @@ for t in "$ROOT"/test/host/*_test.cpp; do
     count=$((count + 1))
     extra=""
     if head -1 "$t" | grep -q "^// host_test: link hotel_core"; then extra=$CORE_OBJECTS; fi
+    # "and api" after it: the REST API too (api/), which the other tests leave out.
+    if head -1 "$t" | grep -q "^// host_test: link hotel_core and api"; then extra="$CORE_OBJECTS $API_OBJECTS"; fi
     # ", own redis" after it: the test defines core::redis::query itself, and is linked without core/redis.cpp.
     if head -1 "$t" | grep -q "^// host_test: link hotel_core, own redis"; then
         extra=${CORE_OBJECTS//"$OUT/obj/components_hotel_core_core_redis.o"/}

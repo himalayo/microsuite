@@ -3,8 +3,8 @@
 A C++ ESP-IDF app: a small REST API issues session tokens, and a WebSocket endpoint accepts only clients holding a valid one.
 
 **The board is not for use outside a trusted network.** Its traffic is plain HTTP / `ws://`, so passwords and tokens can be read by
-anyone on the same network; real use would need TLS (`esp_https_server`, which its memory allows for only a few clients), and
-per-client rather than global login lockout. The Linux server can serve TLS itself (see below).
+anyone on the same network; real use would need TLS (`esp_https_server`, which its memory allows for only a few clients). The
+Linux server can serve TLS itself (see below).
 
 ## REST API
 
@@ -18,6 +18,10 @@ per-client rather than global login lockout. The Linux server can serve TLS itse
 
 Errors are `{"error":"..."}` with status 400, 401, 404, 409 (`username_taken`), 413, 429 (repeated failed logins, see `Retry-After`)
 or 503 (8 live sessions, or 8 accounts).
+
+A failed login locks out logins from the same client address for 1 s, then 2, 4 ... up to 30 s with each failure in a row; a login
+that succeeds, or 15 minutes without a failure, starts the count again. Other clients are not held up. The board counts 16 addresses
+at once, the Linux server 65,536; past that, the one whose lock ends soonest is forgotten.
 
 On the board, accounts live in RAM until reboot, like everything else (`core/accounts.hpp`); the Linux server saves them (see below).
 The one in `main/secrets.h` exists from the start;
@@ -280,7 +284,14 @@ then the server keeps the certificate it has and logs why. The log says, at star
 and until when.
 
     HOTEL_TLS_CERT=/etc/letsencrypt/live/hotel.example/fullchain.pem HOTEL_TLS_KEY=/etc/letsencrypt/live/hotel.example/privkey.pem \
-      build-linux/hotel_server RCON takes the same
+      build-linux/hotel_server
+
+Behind a reverse proxy (nginx, Caddy, Cloudflare...) every connection comes from the proxy, so the login lockout would hold up
+everyone at once. List the proxies in `HOTEL_TRUSTED_PROXIES` (addresses or ranges, separated by commas: `127.0.0.1, ::1`, or
+Cloudflare's published ranges) and the server takes the client from the `X-Forwarded-For` header they add: read from the right, the
+first address that is not a trusted proxy. The header is ignored from anyone else, since a client can write what it likes in it.
+Caddy adds it by itself; nginx needs `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. The log names the client
+address on every session created and every failed login. RCON takes the same
 JSON lines as on the board, from stdin and from TCP on 127.0.0.1 only. RCON has no authentication, so any user on the machine can use
 the TCP port.
 

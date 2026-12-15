@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <deque>
 #include <optional>
+#include <unordered_map>
 
 #include "api/page.hpp"
 #include "cJSON.h"
@@ -26,11 +27,18 @@ using core::US_PER_S;
 
 const char* TAG = "rest";
 constexpr int LOCKOUT_MAX_S = 30;
+constexpr int64_t LOCKOUT_FORGET_US = 15 * 60 * US_PER_S;  // a client's failures are forgotten this long after its last one
 constexpr size_t MAX_AUTHORIZATION = 95;
 
 Config g_config;
-int64_t g_lockout_until_us = 0;
-int g_failed_logins = 0;
+
+// Failed logins in a row, per client address ("" for those the platform cannot tell apart).
+struct Lockout {
+    int failures = 0;
+    int64_t until_us = 0;  // refused until then
+    int64_t last_us = 0;   // the last failure
+};
+std::unordered_map<std::string, Lockout> g_lockouts;
 
 // Takes ownership of body.
 Response json(int status, cJSON* body) {
@@ -98,11 +106,12 @@ std::optional<Response> read_credentials(const Request& req, Credentials& c) {
 }
 
 // A new session for the account: {"token","token_type","expires_in"}.
-Response new_session(int status, const core::Account& account, int ttl_s) {
+Response new_session(int status, const core::Account& account, int ttl_s, std::string_view client) {
     char token[65];
     core::Session* s = core::g_sessions.create(account.username, ttl_s, token);
     if (!s) return error(503, "too_many_sessions");
-    LOGI(TAG, "session %lu created for %s, %d s", static_cast<unsigned long>(s->id), s->user, ttl_s);
+    const std::string from = client.empty() ? "?" : std::string(client);
+    LOGI(TAG, "session %lu created for %s, %d s, from %s", static_cast<unsigned long>(s->id), s->user, ttl_s, from.c_str());
     cJSON* b = cJSON_CreateObject();
     cJSON_AddStringToObject(b, "token", token);
     cJSON_AddStringToObject(b, "token_type", "Bearer");
@@ -110,18 +119,36 @@ Response new_session(int status, const core::Account& account, int ttl_s) {
     return json(status, b);
 }
 
-std::optional<Response> locked_out(int64_t now) {
-    if (now >= g_lockout_until_us) return std::nullopt;
+std::optional<Response> locked_out(const std::string& client, int64_t now) {
+    const auto it = g_lockouts.find(client);
+    if (it == g_lockouts.end() || now >= it->second.until_us) return std::nullopt;
     Response r = error(429, "too_many_attempts");
-    r.headers.emplace_back("Retry-After", std::to_string((g_lockout_until_us - now) / US_PER_S + 1));
+    r.headers.emplace_back("Retry-After", std::to_string((it->second.until_us - now) / US_PER_S + 1));
     return r;
 }
 
-void count_failure(int64_t now) {
-    g_failed_logins = std::min(g_failed_logins + 1, 16);
-    const int wait_s = std::min(1 << std::min(g_failed_logins - 1, 5), LOCKOUT_MAX_S);
-    g_lockout_until_us = now + wait_s * US_PER_S;
-    LOGW(TAG, "failed login (%d in a row), locked for %d s", g_failed_logins, wait_s);
+// Room for one more client in g_lockouts: the forgotten ones go, and if it is still full, the one free soonest.
+void make_room(int64_t now) {
+    std::erase_if(g_lockouts, [now](const auto& e) { return now - e.second.last_us >= LOCKOUT_FORGET_US; });
+    if (g_lockouts.size() < core::MAX_LOCKOUTS) return;
+    g_lockouts.erase(std::min_element(g_lockouts.begin(), g_lockouts.end(),
+                                      [](const auto& a, const auto& b) { return a.second.until_us < b.second.until_us; }));
+}
+
+void count_failure(const std::string& client, int64_t now) {
+    auto it = g_lockouts.find(client);
+    if (it == g_lockouts.end()) {
+        if (g_lockouts.size() >= core::MAX_LOCKOUTS) make_room(now);
+        it = g_lockouts.emplace(client, Lockout{}).first;
+    } else if (now - it->second.last_us >= LOCKOUT_FORGET_US) {
+        it->second.failures = 0;
+    }
+    Lockout& l = it->second;
+    l.failures = std::min(l.failures + 1, 16);
+    l.last_us = now;
+    const int wait_s = std::min(1 << std::min(l.failures - 1, 5), LOCKOUT_MAX_S);
+    l.until_us = now + wait_s * US_PER_S;
+    LOGW(TAG, "failed login from %s (%d in a row), locked for %d s", client.empty() ? "?" : client.c_str(), l.failures, wait_s);
 }
 
 Response busy() {
@@ -130,12 +157,13 @@ Response busy() {
     return r;
 }
 
-// Logins wait here and are hashed one at a time, so that a failure locks out the ones behind it, as when every login was checked
-// on the spot: guesses hashed side by side would all be answered before the first failure was known. There is only one hashing
-// thread, so this costs no speed.
+// Logins wait here and are hashed one at a time, so that a failure locks out the ones from its client behind it, as when every login
+// was checked on the spot: guesses hashed side by side would all be answered before the first failure was known. There is only
+// one hashing thread, so this costs no speed.
 struct QueuedLogin {
     std::string username, password;
     int ttl_s;
+    std::string client;
     Reply reply;
 };
 std::deque<QueuedLogin> g_logins;
@@ -145,23 +173,24 @@ void next_login() {
     while (!g_login_hashing && !g_logins.empty()) {
         QueuedLogin l = std::move(g_logins.front());
         g_logins.pop_front();
-        if (auto r = locked_out(core::now_us())) {
+        if (auto r = locked_out(l.client, core::now_us())) {
             l.reply(std::move(*r));
             continue;
         }
         const int ttl_s = l.ttl_s;
         Reply reply = l.reply;
-        g_login_hashing = core::g_accounts.check_async(l.username, l.password, [reply, ttl_s](const core::Account* account) {
+        auto done = [reply, ttl_s, client = l.client](const core::Account* account) {
             g_login_hashing = false;
             if (!account) {
-                count_failure(core::now_us());
+                count_failure(client, core::now_us());
                 reply(error(401, "invalid_credentials"));
             } else {
-                g_failed_logins = 0;
-                reply(new_session(200, *account, ttl_s));  // as the account is spelt, whatever the case typed
+                g_lockouts.erase(client);
+                reply(new_session(200, *account, ttl_s, client));  // as the account is spelt, whatever the case typed
             }
             next_login();
-        });
+        };
+        g_login_hashing = core::g_accounts.check_async(l.username, l.password, std::move(done));
         std::fill(l.password.begin(), l.password.end(), '\0');
         if (!g_login_hashing) l.reply(busy());  // the hashing thread is full of registrations
     }
@@ -169,11 +198,12 @@ void next_login() {
 
 // Answered once the password is hashed, on the hashing thread (core/hasher.hpp).
 void login(const Request& req, Reply reply) {
-    if (auto r = locked_out(core::now_us())) return reply(std::move(*r));
+    std::string client(req.client);
+    if (auto r = locked_out(client, core::now_us())) return reply(std::move(*r));
     Credentials c;
     if (auto r = read_credentials(req, c)) return reply(std::move(*r));
     if (g_logins.size() >= core::MAX_PENDING_HASHES) return reply(busy());
-    g_logins.push_back({c.username, c.password, c.ttl_s, std::move(reply)});
+    g_logins.push_back({c.username, c.password, c.ttl_s, std::move(client), std::move(reply)});
     next_login();
 }
 
@@ -183,10 +213,12 @@ void register_account(const Request& req, Reply reply) {
     if (auto r = read_credentials(req, c)) return reply(std::move(*r));
     const int ttl_s = c.ttl_s;
     using Added = core::AccountStore::Added;
-    switch (core::g_accounts.add_async(c.username, c.password, [reply, ttl_s](const core::Account& account) {
-        LOGI(TAG, "account %s registered (%u in all)", account.username, unsigned(core::g_accounts.count()));
-        reply(new_session(201, account, ttl_s));
-    })) {
+    auto done = [reply, ttl_s, client = std::string(req.client)](const core::Account& account) {
+        LOGI(TAG, "account %s registered (%u in all), from %s", account.username, unsigned(core::g_accounts.count()),
+             client.empty() ? "?" : client.c_str());
+        reply(new_session(201, account, ttl_s, client));
+    };
+    switch (core::g_accounts.add_async(c.username, c.password, std::move(done))) {
         case Added::ok: return;
         case Added::invalid_username: return reply(error(400, "invalid_username"));
         case Added::invalid_password: return reply(error(400, "invalid_password"));

@@ -5,6 +5,10 @@
 //   HOTEL_TLS_CERT, HOTEL_TLS_KEY            a PEM certificate chain (the server's certificate first) and its private key, not
 //                                            encrypted: the port serves https and wss instead of http and ws, TLS 1.2 or later.
 //                                            Replaced files are loaded within a second, without a restart (tls.hpp)
+//   HOTEL_TRUSTED_PROXIES                    reverse proxies whose X-Forwarded-For is believed, as addresses or ranges separated by
+//                                            commas ("127.0.0.1, 10.0.0.0/8, ::1"). A request from one is taken to come from the
+//                                            client the header names (core/address.hpp): what is limited per client (the login
+//                                            lockout) is then the client's. Default none: every request comes from its peer
 //   HOTEL_RCON_PORT                          RCON over TCP on 127.0.0.1, off unless set. It has no authentication, like the board's
 //                                            serial port: anyone who can open a socket on this machine can use it
 //   REDIS_HOST, REDIS_PORT, REDIS_PASSWORD   the Redis with the catalog; without REDIS_HOST every query fails
@@ -31,6 +35,7 @@
 #include "App.h"
 #include "api/json_ws.hpp"
 #include "app.hpp"
+#include "core/address.hpp"
 #include "commands.hpp"
 #include "hotel/hotel.hpp"
 #include "libusockets.h"
@@ -41,6 +46,7 @@
 namespace {
 
 const char* TAG = "hotel_server";
+std::vector<core::Network> g_trusted_proxies;  // set before any network thread starts, only read after
 
 std::string env(const char* name, const char* fallback = "") {
     const char* v = std::getenv(name);
@@ -53,6 +59,16 @@ int env_int(const char* name, int fallback) {
 }
 
 // ---- HTTP ----
+
+// The client a request came from: its peer, or, from a trusted proxy, whom its X-Forwarded-For names.
+template <bool SSL>
+std::string client_of(uWS::HttpResponse<SSL>* res, uWS::HttpRequest* req) {
+    const std::string_view raw = res->getRemoteAddress();
+    const auto peer = core::address_from_bytes(std::span(reinterpret_cast<const uint8_t*>(raw.data()), raw.size()));
+    if (!peer) return "";
+    if (g_trusted_proxies.empty()) return core::to_string(*peer);
+    return core::to_string(core::client_address(*peer, req->getHeader("x-forwarded-for"), g_trusted_proxies));
+}
 
 // Everything below that touches uWebSockets is a template on SSL: the process serves either http and ws or https and wss.
 template <bool SSL>
@@ -67,7 +83,7 @@ void respond(uWS::HttpResponse<SSL>* res, const api::Response& r) {
 // thread, and out only while the client is still there, corked, as uWebSockets wants writes from outside its own callbacks.
 // aborted is only touched on the network thread.
 struct PendingRequest {
-    std::string method, path, authorization, body;
+    std::string method, path, authorization, body, client;
     size_t content_length = 0;
     bool aborted = false;
 
@@ -75,7 +91,7 @@ struct PendingRequest {
     void handle(uWS::HttpResponse<SSL>* res, const std::shared_ptr<PendingRequest>& self, bool close_after) {
         const int network = server::network_index();
         server::to_game([res, self, close_after, network] {
-            api::handle({self->method, self->path, self->authorization, self->content_length, self->body},
+            api::handle({self->method, self->path, self->authorization, self->content_length, self->body, self->client},
                         [res, self, close_after, network](api::Response r) {
                             server::to_network(network, [res, self, close_after, r = std::move(r)]() mutable {
                                 if (self->aborted) return;
@@ -93,6 +109,7 @@ void http_handler(uWS::HttpResponse<SSL>* res, uWS::HttpRequest* req) {
     p->method = req->getCaseSensitiveMethod();
     p->path = req->getUrl();
     p->authorization = req->getHeader("authorization");
+    p->client = client_of(res, req);
     const std::string length(req->getHeader("content-length"));
     if (!length.empty()) {
         char* end = nullptr;
@@ -195,6 +212,14 @@ int main() {
         return 2;
     }
     if (!files.cert.empty() && !tls::start(files, threads)) return 2;
+    std::string bad;
+    const auto trusted = core::parse_networks(env("HOTEL_TRUSTED_PROXIES"), &bad);
+    if (!trusted) {
+        std::fprintf(stderr, "HOTEL_TRUSTED_PROXIES: '%s' is not an address or a range\n", bad.c_str());
+        return 2;
+    }
+    g_trusted_proxies = *trusted;
+    if (!g_trusted_proxies.empty()) LOGI(TAG, "X-Forwarded-For believed from %s", env("HOTEL_TRUSTED_PROXIES").c_str());
     config.redis = {env("REDIS_HOST"), env_int("REDIS_PORT", 6379), env("REDIS_PASSWORD")};
     if (env("HOTEL_PERSIST", "1") != "0") {
         config.persist = {env("PERSIST_REDIS_HOST", config.redis.host.c_str()),

@@ -1,6 +1,10 @@
 #include "esp/endpoints.hpp"
 
+#include <sys/socket.h>
+
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -9,6 +13,7 @@
 #include "api/json_ws.hpp"
 #include "esp/server.hpp"
 #include "app.hpp"
+#include "core/address.hpp"
 #include "hotel/hotel.hpp"
 
 namespace esp {
@@ -44,6 +49,22 @@ esp_err_t send_response(httpd_req_t* req, const api::Response& r) {
     return httpd_resp_send(req, r.body.data(), r.body.size());
 }
 
+// The other end of req's connection, as text; empty if it cannot be told. The board is never behind a proxy it should believe.
+std::string client_of(httpd_req_t* req) {
+    sockaddr_storage peer{};
+    socklen_t size = sizeof peer;
+    if (getpeername(httpd_req_to_sockfd(req), reinterpret_cast<sockaddr*>(&peer), &size) != 0) return "";
+    std::optional<core::Address> a;
+    if (peer.ss_family == AF_INET) {
+        const auto& v4 = reinterpret_cast<const sockaddr_in&>(peer);
+        a = core::address_from_bytes(std::span(reinterpret_cast<const uint8_t*>(&v4.sin_addr), 4));
+    } else if (peer.ss_family == AF_INET6) {
+        const auto& v6 = reinterpret_cast<const sockaddr_in6&>(peer);
+        a = core::address_from_bytes(std::span(reinterpret_cast<const uint8_t*>(&v6.sin6_addr), 16));
+    }
+    return a ? core::to_string(*a) : "";
+}
+
 // A request between esp_http_server and api::handle's reply. A reply during the handler answers req; one after it answers the
 // asynchronous copy the handler made, which holds the socket until it is completed.
 struct Pending {
@@ -67,7 +88,8 @@ esp_err_t http_handler(httpd_req_t* req) {
         body.resize(got);
     }
     auto p = std::make_shared<Pending>(Pending{req});
-    api::handle({method_name(req->method), req->uri, authorization, req->content_len, body}, [p](api::Response r) {
+    const std::string client = client_of(req);
+    api::handle({method_name(req->method), req->uri, authorization, req->content_len, body, client}, [p](api::Response r) {
         p->replied = true;
         if (!p->req) return;  // the async copy could not be made: the connection is already closed
         const esp_err_t err = send_response(p->req, r);

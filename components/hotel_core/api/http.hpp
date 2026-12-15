@@ -9,8 +9,10 @@
 //   GET  /api/session   Bearer -> {"user","session_id","expires_in"}
 //   POST /api/logout    Bearer -> {"ok":true}; ends the session, which closes its WebSockets
 //   GET  /              the test page
-// Errors are {"error":"..."}. After a failed login every login is refused (429, Retry-After) for 1, 2, 4 ... 30 s. Registering
-// is not: it fails without hashing anything, or adds one of the few accounts there is room for.
+// Errors are {"error":"..."}. After a failed login, logins from the same client address are refused (429, Retry-After) for 1, 2,
+// 4 ... 30 s, longer with each failure in a row; a login that succeeds, or 15 minutes without a failure, starts the count again.
+// Other clients are not held up. MAX_LOCKOUTS addresses are counted at once: past that, the one forgotten is the one free soonest.
+// Registering is not limited: it fails without hashing anything, or adds one of the few accounts there is room for.
 #pragma once
 
 #include <cstddef>
@@ -35,6 +37,7 @@ struct Request {
     std::string_view authorization;  // the Authorization header, empty when missing
     size_t content_length = 0;
     std::string_view body;  // the whole body when content_length < MAX_BODY; the platform does not read longer ones
+    std::string_view client;  // the client's address (core/address.hpp), as text; empty when the platform does not know it
 };
 
 struct Response {

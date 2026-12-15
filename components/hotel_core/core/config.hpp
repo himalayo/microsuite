@@ -24,6 +24,9 @@ constexpr int SESSION_TTL_MIN_S = 5;  // shortest lifetime a client may request
 #ifndef HOTEL_MAX_PENDING_HASHES
 #define HOTEL_MAX_PENDING_HASHES 4  // logins and registrations being hashed at once; more get 503 (core/hasher.hpp)
 #endif
+#ifndef HOTEL_MAX_LOCKOUTS
+#define HOTEL_MAX_LOCKOUTS 16  // client addresses whose failed logins are counted at once (api/http.hpp)
+#endif
 #ifndef HOTEL_REDIS_MAX_QUEUED
 #define HOTEL_REDIS_MAX_QUEUED 16  // Redis requests waiting at once; more are refused, as when Redis is down (core/redis.hpp)
 #endif
@@ -84,6 +87,7 @@ constexpr size_t MAX_SESSIONS = HOTEL_MAX_SESSIONS;
 constexpr size_t MAX_ROOMS = HOTEL_MAX_ROOMS;
 constexpr size_t MAX_ACCOUNTS = HOTEL_MAX_ACCOUNTS;
 constexpr size_t MAX_PENDING_HASHES = HOTEL_MAX_PENDING_HASHES;
+constexpr size_t MAX_LOCKOUTS = HOTEL_MAX_LOCKOUTS;
 constexpr size_t REDIS_MAX_QUEUED = HOTEL_REDIS_MAX_QUEUED;
 constexpr size_t MAX_OUTBOX = HOTEL_MAX_OUTBOX;
 constexpr size_t RESP_MAX_BULK = HOTEL_RESP_MAX_BULK;
