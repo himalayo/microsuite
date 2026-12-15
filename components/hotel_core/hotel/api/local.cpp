@@ -34,7 +34,7 @@ Local::Local(Api& api, Options options) : api_(api), link_(std::make_shared<Link
             });
         });
     }
-    id_ = api_.connect(link_);
+    id_ = api_.connect(link_, std::move(options.grants));
 }
 
 Local::~Local() {

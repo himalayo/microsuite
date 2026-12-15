@@ -24,6 +24,9 @@ PB_BIND(hotel_users_GetUser, hotel_users_GetUser, AUTO)
 PB_BIND(hotel_users_User, hotel_users_User, AUTO)
 
 
+PB_BIND(hotel_users_Users, hotel_users_Users, AUTO)
+
+
 PB_BIND(hotel_users_HasPermission, hotel_users_HasPermission, AUTO)
 
 
@@ -46,6 +49,29 @@ PB_BIND(hotel_users_ShowMessages, hotel_users_ShowMessages, AUTO)
 
 
 PB_BIND(hotel_users_SendPerks, hotel_users_SendPerks, AUTO)
+
+
+PB_BIND(hotel_users_AlertAll, hotel_users_AlertAll, AUTO)
+
+
+PB_BIND(hotel_users_Disconnect, hotel_users_Disconnect, AUTO)
+
+
+PB_BIND(hotel_users_ListOnline, hotel_users_ListOnline, AUTO)
+
+
+PB_BIND(hotel_users_SetLook, hotel_users_SetLook, AUTO)
+
+
+PB_BIND(hotel_users_Describe, hotel_users_Describe, AUTO)
+
+
+PB_BIND(hotel_users_Details, hotel_users_Details, AUTO)
+
+
+PB_BIND(hotel_users_Currency, hotel_users_Currency, AUTO)
+
+
 
 
 

@@ -50,7 +50,7 @@ if [ ${#steps[@]} -gt 0 ]; then
     for s in "${steps[@]}"; do
         docker run --rm "${TTY[@]}" --init --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$ROOT:/src" --memory="${DOCKER_MEMORY:-4g}" \
             -e HOTEL_SECRETS_FILE=/src/build-docker/ci_secrets.h -e LINUX_BUILD=/src/build-docker/linux \
-            -e FUZZ_OUT=/src/build-docker/fuzz -e FUZZ_SECONDS="${FUZZ_SECONDS:-60}" -e FUZZ_JOBS="${FUZZ_JOBS:-1}" \
+            -e FUZZ_OUT=/src/build-docker/fuzz -e FUZZ_SECONDS="${FUZZ_SECONDS:-60}" -e FUZZ_JOBS="${FUZZ_JOBS:-1}" -e HOTEL_BUILD_JOBS="${HOTEL_BUILD_JOBS:-}" \
             hotel-ci scripts/ci_steps.sh "$s"
     done
 fi

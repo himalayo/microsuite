@@ -13,9 +13,9 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/scripts/jobs.sh"
 CORE_DIR="$ROOT/components/hotel_core"
 
-# The hotel's clients outside hotel_core (the chat commands) include nothing of it but its API: hotel/api/ and the modules'
+# The hotel's clients outside hotel_core (the chat commands, the members' and the staff's) include nothing of it but its API: hotel/api/ and the modules'
 # generated .pb.h. And the API's generated code is what its .proto files say.
-for f in "$ROOT"/components/hotel_commands/*.cpp "$ROOT"/components/hotel_commands/*.hpp; do
+for f in "$ROOT"/components/hotel_commands/*.[ch]pp "$ROOT"/components/hotel_staff/*.[ch]pp; do
     if grep -nE '^#include "hotel/' "$f" | grep -vE '"hotel/api/[a-z_]+\.hpp"|"hotel/[a-z_]+/[a-z_]+\.pb\.h"'; then
         echo "${f#"$ROOT"/} includes hotel_core past its API (hotel/api/)" >&2
         exit 1
@@ -32,7 +32,7 @@ if [ ! -f "$CJSON_DIR/cJSON.c" ]; then
 fi
 # float-cast-overflow is in clang's undefined, not in GCC's.
 FLAGS=(-std=gnu++20 -Wall -Wextra -g -D_GLIBCXX_ASSERTIONS -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all -I"$ROOT/test/host"
-       -I"$CORE_DIR" -I"$CJSON_DIR" -I"$ROOT/components/nanopb" -I"$ROOT/components/hotel_commands" -DPB_FIELD_32BIT -DPB_ENABLE_MALLOC)
+       -I"$CORE_DIR" -I"$CJSON_DIR" -I"$ROOT/components/nanopb" -I"$ROOT/components/hotel_commands" -I"$ROOT/components/hotel_staff" -DPB_FIELD_32BIT -DPB_ENABLE_MALLOC)
 export OUT
 export FLAGS_LINE="${FLAGS[*]}"
 
@@ -45,7 +45,7 @@ compile() {
 }
 export -f compile
 mkdir -p "$OUT/obj"
-{ ls "$CORE_DIR"/core/*.cpp "$CORE_DIR"/api/*.cpp "$ROOT"/components/hotel_commands/*.cpp; find "$CORE_DIR"/hotel -name "*.cpp"
+{ ls "$CORE_DIR"/core/*.cpp "$CORE_DIR"/api/*.cpp "$ROOT"/components/hotel_commands/*.cpp "$ROOT"/components/hotel_staff/*.cpp; find "$CORE_DIR"/hotel -name "*.cpp"
   echo "$ROOT/test/host/fake_platform.cpp"
   echo "$ROOT/test/fuzz/replay_main.cpp"; } |
     xargs -P "$(build_jobs)" -I{} bash -c 'compile "$1" "$2"' _ {} "$ROOT"

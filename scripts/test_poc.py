@@ -11,9 +11,9 @@ Or the protocol conformance suite (hotel-conformance) on the board:  python3 scr
 
 Its esp32-board driver builds this checkout's firmware with secrets of its own (this checkout's Wi-Fi, a Redis it runs, the hotel
 loaded from that Redis at boot), flashes it to the board on SERIAL (default /dev/ttyUSB0), and runs every scenario on it, one at a
-time, each from its own world. The board's own Redis and secrets are not touched. The reference it is compared with is whichever of
-AquariumEmu (AQUARIUM_EMU, first) and Arcturus (ARCTURUS_EMU) is set up; with neither, only the
-scenarios' own checks run. Needs NITRO_RENDERER (a StormRenderer checkout), Node, Docker and esptool; HOTEL_CONFORMANCE_DIR is the
+time, each from its own world. The board's own Redis and secrets are not touched. The reference it is compared with is
+Arcturus-Community (ARCTURUS_EMU, its checkout); without it, only the scenarios' own checks run. CONFORMANCE_REFERENCE=aquarium
+(with AQUARIUM_EMU) compares with AquariumEmu instead. Needs NITRO_RENDERER (a StormRenderer checkout), Node, Docker and esptool; HOTEL_CONFORMANCE_DIR is the
 suite (default ../hotel-conformance), and ARGs go to it, e.g. --test-name-pattern='^login:'. The report is the suite's
 .cache/report/summary.md."""
 import base64, hashlib, http.client, json, os, re, select, socket, ssl, struct, subprocess, sys, termios, time
@@ -30,11 +30,11 @@ def conformance(argv):
         sys.exit(f"no hotel-conformance at {suite}: set HOTEL_CONFORMANCE_DIR")
     if not os.environ.get("NITRO_RENDERER"):
         sys.exit("set NITRO_RENDERER to a StormRenderer checkout")
-    drivers = ["esp32-board"] + [d for d, env in (("aquarium", "AQUARIUM_EMU"), ("arcturus", "ARCTURUS_EMU")) if os.environ.get(env)]
+    reference = os.environ.get("CONFORMANCE_REFERENCE", "arcturus")
+    checkout = {"arcturus": "ARCTURUS_EMU", "aquarium": "AQUARIUM_EMU"}.get(reference)
+    drivers = ["esp32-board"] + ([reference] if checkout and os.environ.get(checkout) else [])
     env = dict(os.environ, ESP32_HOTEL_DIR=root, ESP32_BOARD_SERIAL=serial, CONFORMANCE_SUBJECT="esp32-board",
-               CONFORMANCE_CONCURRENCY="1")  # one board: one hotel at a time
-    if "aquarium" not in drivers and "arcturus" in drivers:
-        env.setdefault("CONFORMANCE_REFERENCE", "arcturus")
+               CONFORMANCE_REFERENCE=reference, CONFORMANCE_CONCURRENCY="1")  # one board: one hotel at a time
     if not os.path.exists(os.path.join(suite, "node_modules")):
         subprocess.run(["npm", "ci"], cwd=suite, check=True)
     return subprocess.run(["node", "run.mjs", "--drivers=" + ",".join(drivers), *rest], cwd=suite, env=env).returncode
@@ -265,6 +265,9 @@ ROOM_ENTER_OWNER = [3783, 758, 2031, 2454, 339, 780, 1284, 482, 1840]
 # Then FurnitureAliases: the maps, rights again, oneself, everyone, the effect, bots, pane, thickness, RoomData, items, badges
 ROOM_ENTRY_OWNER = [2753, 1301, 339, 780, 1284, 374, 1640, 374, 1640, 1167, 374, 749, 3547, 687, 1369, 1778, 2402]
 PKT_USER_CREDITS = 3475
+PKT_GENERIC_ALERT = 3801
+PKT_MODERATOR_MESSAGE = 2030
+PKT_FLOOD_CONTROL = 566  # FloodControl (the hotel's FLOOD_COUNTER)
 PKT_USER_CURRENCY = 2018
 SEASONAL_TYPES = [0, 1, 2, 3, 4, 5, 101, 102, 103, 104, 105]  # Arcturus's default seasonal.types
 # After SecureLoginOK, UserHomeRoom and UserEffectsList, in this order. UserClothes (when the user owns clothing) and
@@ -1580,6 +1583,60 @@ if len(sys.argv) > 2:  # RCON on the serial port, or on a socket
     r = rcon_raw(s, b"x" * 300)
     check("rcon over-long line gives status 1", r == {"status": 1, "message": "line too long"}, r)
     check("rcon errors send the client nothing", nothing_arrives(h2, 1))
+    # Arcturus's RCON messages that go through the hotel's API, with RCON's grants, to the user's connection that is open (h2).
+    uid = ud and ud["id"]
+
+    def frames_for(seconds=2):
+        """every frame that arrives within seconds"""
+        got = []
+        try:
+            while True:
+                f = h2.raw(seconds)
+                got.append(f)
+                if f is None:
+                    break
+        except TimeoutError:
+            pass
+        return got
+
+    def alert_text(f, header):
+        b = body_with(f, header)
+        return b and b.text()
+
+    r = rcon(s, "alertuser", {"user_id": uid, "message": "rcon says hi"})
+    f = h2.raw()
+    check("rcon alertuser: an alert to the user", r == {"status": 0, "message": ""} and alert_text(f, PKT_GENERIC_ALERT) == "rcon says hi",
+          (r, f))
+    r = rcon(s, "alertuser", {"user_id": 99999, "message": "nobody"})
+    check("rcon alertuser to nobody gives status 2", r and r["status"] == 2, r)
+    r = rcon(s, "hotelalert", {"message": "to everyone"})
+    f = h2.raw()
+    check("rcon hotelalert: a plain alert to everyone online", r == {"status": 0, "message": ""}
+          and alert_text(f, PKT_GENERIC_ALERT) == "to everyone", (r, f))
+    r = rcon(s, "hotelalert", {"message": "with a link", "url": "https://example.com/"})
+    b = body_with(h2.raw(), PKT_MODERATOR_MESSAGE)
+    check("  with a url, a staff alert that links it", r == {"status": 0, "message": ""} and b is not None
+          and (b.text(), b.text()) == ("with a link", "https://example.com/"), r)
+    r = rcon(s, "givecredits", {"user_id": uid, "credits": 5})
+    f = h2.raw()
+    check("rcon givecredits: the new balance sent", r == {"status": 0, "message": ""} and header_of(f) == PKT_USER_CREDITS, (r, f))
+    code = "R" + os.urandom(3).hex().upper()
+    r = rcon(s, "givebadge", {"user_id": uid, "badge": code})
+    got = [header_of(f) for f in frames_for()]
+    check("rcon givebadge: the badge sent", r == {"status": 0, "message": ""} and PKT_ADD_USER_BADGE in got, (r, got))
+    r = rcon(s, "givebadge", {"user_id": uid, "badge": code})
+    check("  again: they have it", r == {"status": 1, "message": "already owned: " + code}, r)
+    r = rcon(s, "muteuser", {"user_id": uid, "duration": 30})
+    got = [header_of(f) for f in frames_for()]
+    check("rcon muteuser: muted, and told how long", r == {"status": 0, "message": ""} and PKT_FLOOD_CONTROL in got, (r, got))
+    r = rcon(s, "muteuser", {"user_id": uid, "duration": 0})
+    got = [header_of(f) for f in frames_for()]
+    check("  duration 0 lets them talk again", r == {"status": 0, "message": ""} and PKT_FLOOD_CONTROL in got, (r, got))
+    r = rcon(s, "disconnect", {"username": USER})
+    f = h2.raw()
+    check("rcon disconnect: the connection closed", r == {"status": 0, "message": USER + " disconnected"} and f is None, (r, f))
+    r = rcon(s, "disconnect", {"username": USER})
+    check("  again: offline", r == {"status": 1, "message": "user offline"}, r)
     api("POST", "/api/logout", token=ht)
     time.sleep(1)  # the user goes offline once the server has closed the socket
     r = rcon(s, "progressachievement", {"username": USER, "achievement_id": 981, "progress": 1})

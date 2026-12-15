@@ -4,6 +4,7 @@
 
 #include "hotel/api/codec.hpp"
 #include "hotel/api/services.hpp"
+#include "hotel/commands/api.hpp"
 #include "hotel/rooms/api.hpp"
 #include "platform/platform.hpp"
 
@@ -34,7 +35,7 @@ Api::~Api() {
     for (Entry& e : clients_) e.link->close();
 }
 
-ClientId Api::connect(std::shared_ptr<Link> link) {
+ClientId Api::connect(std::shared_ptr<Link> link, Grants grants) {
     const ClientId id = next_++;
     // Woken from the client's side: the hotel comes for it on the game thread. A link closed by then (the client, or the hotel,
     // gone) is left alone: the hotel may not be there.
@@ -44,7 +45,7 @@ ClientId Api::connect(std::shared_ptr<Link> link) {
             if (l && !l->closed()) take(id);
         });
     });
-    clients_.push_back({id, std::move(link), {}});
+    clients_.push_back({id, std::move(link), std::move(grants), {}});
     return id;
 }
 
@@ -99,8 +100,33 @@ void Api::handle(ClientId from, const hotel_api_ToHotel& message) {
     }
 }
 
+namespace {
+// The call's field number in its module's Request: what a grant names.
+uint32_t call_of(const hotel_api_Request& request) {
+    switch (request.which_module) {
+        case hotel_api_Request_rooms_tag: return request.module.rooms.which_call;
+        case hotel_api_Request_users_tag: return request.module.users.which_call;
+        case hotel_api_Request_inventory_tag: return request.module.inventory.which_call;
+        case hotel_api_Request_bots_tag: return request.module.bots.which_call;
+        case hotel_api_Request_pets_tag: return request.module.pets.which_call;
+        case hotel_api_Request_settings_tag: return request.module.settings.which_call;
+        case hotel_api_Request_commands_tag: return request.module.commands.which_call;
+        case hotel_api_Request_wallet_tag: return request.module.wallet.which_call;
+        case hotel_api_Request_moderation_tag: return request.module.moderation.which_call;
+        default: return 0;
+    }
+}
+}  // namespace
+
 void Api::request(ClientId from, const hotel_api_Request& request) {
     const Reply reply{*this, from, request.id};
+    const Entry* e = find(from);
+    if (!e) return;
+    if (!e->grants.allow(request.which_module, call_of(request))) {
+        LOGW(TAG, "client %u asked for call %u of module %u, which it was not granted", unsigned(from), unsigned(call_of(request)),
+             unsigned(request.which_module));
+        return reply.status(hotel_api_Status_REFUSED);
+    }
     switch (request.which_module) {
         case hotel_api_Request_rooms_tag: return rooms_api::serve(h_, reply, request.module.rooms);
         case hotel_api_Request_users_tag: return users_api::serve(h_, reply, request.module.users);
@@ -108,6 +134,9 @@ void Api::request(ClientId from, const hotel_api_Request& request) {
         case hotel_api_Request_bots_tag: return bots_api::serve(h_, reply, request.module.bots);
         case hotel_api_Request_pets_tag: return pets_api::serve(h_, reply, request.module.pets);
         case hotel_api_Request_settings_tag: return settings_api::serve(h_, reply, request.module.settings);
+        case hotel_api_Request_commands_tag: return commands_api::serve(h_, reply, request.module.commands);
+        case hotel_api_Request_wallet_tag: return wallet_api::serve(h_, reply, request.module.wallet);
+        case hotel_api_Request_moderation_tag: return moderation_api::serve(h_, reply, request.module.moderation);
         default: return reply.status(hotel_api_Status_BAD_REQUEST);
     }
 }

@@ -30,4 +30,10 @@ PB_BIND(hotel_inventory_Refresh, hotel_inventory_Refresh, AUTO)
 PB_BIND(hotel_inventory_NotifyNew, hotel_inventory_NotifyNew, AUTO)
 
 
+PB_BIND(hotel_inventory_GiveBadge, hotel_inventory_GiveBadge, AUTO)
+
+
+PB_BIND(hotel_inventory_Given, hotel_inventory_Given, AUTO)
+
+
 

@@ -8,12 +8,14 @@ message Request {
     ShowItems show_items = 2;
     Refresh refresh = 3;
     NotifyNew notify_new = 4;
+    GiveBadge give_badge = 5;
   }
 }
 
 message Answer {
   oneof result {
     Nothing nothing = 1;
+    Given given = 2;
   }
 }
 
@@ -32,3 +34,8 @@ message ShowItems { int32 to_user = 1; int32 of_user = 2; }
 message Refresh { int32 user_id = 1; }
 // The items shown as new (UnseenItems, furniture).
 message NotifyNew { int32 user_id = 1; repeated int32 item_ids = 2; }
+
+// The badge, online or not, as Arcturus's addBadge: unless they have it; one online is sent it, shown it as new, and told in a
+// bubble (with the text commands.generic.cmd_badge.received).
+message GiveBadge { int32 user_id = 1; string code = 2; }
+message Given { bool given = 1; }  // false: they had it

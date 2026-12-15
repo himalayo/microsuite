@@ -69,6 +69,9 @@ struct RoomUnit {
     bool status_changed = false;   // send a RoomUserStatus on the next tick (a turn of the head)
     int32_t idle_ticks = 0;        // room ticks since the user last did something; idle past IDLE_TICKS
     int32_t effect = 0;            // the avatar effect worn, 0 for none (give_effect)
+    // Set by staff (the API's SetUnit), as Arcturus's RoomUnit: canWalk (:freeze), fastWalk (:fastwalk), cmdTeleport (:teleport),
+    // invisible (:invisible). An invisible unit is not in the users list a newcomer gets.
+    bool can_walk = true, fast_walk = false, teleport = false, invisible = false;
     int32_t hand_item = 0;         // what the user carries (a drink, ...), 0 for nothing (hotel/rooms/hand_items.hpp)
     int64_t hand_item_since_s = 0;
     int64_t effect_until_s = 0;    // when it comes off, in seconds on core::now_us()'s clock

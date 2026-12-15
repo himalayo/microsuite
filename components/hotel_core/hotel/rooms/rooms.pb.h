@@ -18,6 +18,11 @@ typedef enum _hotel_rooms_TileState {
     hotel_rooms_TileState_INVALID = 4
 } hotel_rooms_TileState;
 
+typedef enum _hotel_rooms_RoomAlert_Style {
+    hotel_rooms_RoomAlert_Style_MODERATOR = 0,
+    hotel_rooms_RoomAlert_Style_PLAIN = 1
+} hotel_rooms_RoomAlert_Style;
+
 /* Struct definitions */
 /* A room, by id. */
 typedef struct _hotel_rooms_GetRoom {
@@ -34,6 +39,11 @@ typedef struct _hotel_rooms_Room {
     bool hide_wired; /* its wired is not shown */
     int32_t roller_speed;
     bool allow_bots_walk; /* its bots may walk on their own (not saved) */
+    char *name;
+    int32_t users_max;
+    bool muted; /* only those with rights are heard (not saved) */
+    int32_t door_x;
+    int32_t door_y;
 } hotel_rooms_Room;
 
 /* What is set changes, and is saved; the rest stays. hide_wired removes the wired from everyone's view, or shows it again. */
@@ -47,6 +57,10 @@ typedef struct _hotel_rooms_SetRoom {
     int32_t roller_speed;
     bool has_allow_bots_walk;
     bool allow_bots_walk;
+    bool has_users_max;
+    int32_t users_max;
+    bool has_muted;
+    bool muted;
 } hotel_rooms_SetRoom;
 
 /* What the user may do in the room. */
@@ -86,6 +100,12 @@ typedef struct _hotel_rooms_Unit {
     double sit_height; /* what it sits at, when sitting */
     bool riding; /* on a horse */
     bool can_force_posture; /* may be made to sit or lie where it is (not in water) */
+    int32_t user_id;
+    int32_t effect; /* the effect worn, 0 for none */
+    bool can_walk; /* not frozen */
+    bool fast_walk; /* two tiles a step */
+    bool teleport; /* goes straight to the tile it is sent to */
+    bool invisible; /* nobody sees it */
 } hotel_rooms_Unit;
 
 /* Arcturus's updateHabbo: no longer sitting where there is nothing to sit on, and its status sent to the room. */
@@ -158,6 +178,23 @@ typedef struct _hotel_rooms_Items {
     struct _hotel_rooms_Item *items;
 } hotel_rooms_Items;
 
+typedef struct _hotel_rooms_Item {
+    int32_t id;
+    int32_t owner_id;
+    char *interaction; /* its interaction type (items_base.interaction_type), lower case */
+    bool wall;
+} hotel_rooms_Item;
+
+/* The users' units in the room, in the order they came in. */
+typedef struct _hotel_rooms_GetUnits {
+    int32_t room_id;
+} hotel_rooms_GetUnits;
+
+typedef struct _hotel_rooms_Units {
+    pb_size_t units_count;
+    struct _hotel_rooms_Unit *units;
+} hotel_rooms_Units;
+
 typedef struct _hotel_rooms_Answer {
     pb_size_t which_result;
     union {
@@ -167,15 +204,64 @@ typedef struct _hotel_rooms_Answer {
         hotel_rooms_Tile tile;
         hotel_rooms_Items items;
         hotel_rooms_Count count;
+        hotel_rooms_Units units;
     } result;
 } hotel_rooms_Answer;
 
-typedef struct _hotel_rooms_Item {
-    int32_t id;
-    int32_t owner_id;
-    char *interaction; /* its interaction type (items_base.interaction_type), lower case */
-    bool wall;
-} hotel_rooms_Item;
+/* Out of the room they are in, as Arcturus's kickHabbo: told so (unless not told), and walked to the door. */
+typedef struct _hotel_rooms_Kick {
+    int32_t user_id;
+    bool not_told;
+} hotel_rooms_Kick;
+
+/* Out of the room they are in, and into this one past its door, lock and limit (only a ban keeps them out), as a summons: the
+ client is sent there (ForwardToRoom). */
+typedef struct _hotel_rooms_Forward {
+    int32_t user_id;
+    int32_t room_id;
+} hotel_rooms_Forward;
+
+/* To everyone in the room: as a moderator's (ModToolIssueHandled), or a plain alert. */
+typedef struct _hotel_rooms_RoomAlert {
+    int32_t room_id;
+    char *text;
+    hotel_rooms_RoomAlert_Style style;
+} hotel_rooms_RoomAlert;
+
+/* Dancing (1 to 4), or not (0); the room is shown. */
+typedef struct _hotel_rooms_Dance {
+    int32_t user_id;
+    int32_t dance;
+} hotel_rooms_Dance;
+
+/* What is set changes; the rest stays. invisible hides the unit from the room, or brings it back at the door, as Arcturus's
+ :invisible does. */
+typedef struct _hotel_rooms_SetUnit {
+    int32_t user_id;
+    bool has_can_walk;
+    bool can_walk;
+    bool has_fast_walk;
+    bool fast_walk;
+    bool has_teleport;
+    bool teleport;
+    bool has_invisible;
+    bool invisible;
+} hotel_rooms_SetUnit;
+
+/* Said by the unit to everyone in the room, as Arcturus's RoomUserTalkComposer sent to the room: no chat range, filter or wired. */
+typedef struct _hotel_rooms_Say {
+    int32_t user_id;
+    char *text;
+    int32_t bubble;
+    bool shout;
+} hotel_rooms_Say;
+
+/* Walking to the tile, as a click there. */
+typedef struct _hotel_rooms_WalkTo {
+    int32_t user_id;
+    int32_t x;
+    int32_t y;
+} hotel_rooms_WalkTo;
 
 /* Back to its owner's inventory, as Arcturus's pickUpItem: the room is told, and the owner if they are online. */
 typedef struct _hotel_rooms_PickUp {
@@ -247,6 +333,14 @@ typedef struct _hotel_rooms_Request {
         hotel_rooms_GiveHandItem give_hand_item;
         hotel_rooms_PickUp pick_up;
         hotel_rooms_Reload reload;
+        hotel_rooms_GetUnits get_units;
+        hotel_rooms_Kick kick;
+        hotel_rooms_Forward forward;
+        hotel_rooms_RoomAlert room_alert;
+        hotel_rooms_Dance dance;
+        hotel_rooms_SetUnit set_unit;
+        hotel_rooms_Say say;
+        hotel_rooms_WalkTo walk_to;
     } call;
 } hotel_rooms_Request;
 
@@ -259,6 +353,10 @@ extern "C" {
 #define _hotel_rooms_TileState_MIN hotel_rooms_TileState_OPEN
 #define _hotel_rooms_TileState_MAX hotel_rooms_TileState_INVALID
 #define _hotel_rooms_TileState_ARRAYSIZE ((hotel_rooms_TileState)(hotel_rooms_TileState_INVALID+1))
+
+#define _hotel_rooms_RoomAlert_Style_MIN hotel_rooms_RoomAlert_Style_MODERATOR
+#define _hotel_rooms_RoomAlert_Style_MAX hotel_rooms_RoomAlert_Style_PLAIN
+#define _hotel_rooms_RoomAlert_Style_ARRAYSIZE ((hotel_rooms_RoomAlert_Style)(hotel_rooms_RoomAlert_Style_PLAIN+1))
 
 
 
@@ -290,6 +388,16 @@ extern "C" {
 
 
 
+#define hotel_rooms_RoomAlert_style_ENUMTYPE hotel_rooms_RoomAlert_Style
+
+
+
+
+
+
+
+
+
 
 
 
@@ -298,14 +406,14 @@ extern "C" {
 #define hotel_rooms_Answer_init_default          {0, {hotel_rooms_Room_init_default}}
 #define hotel_rooms_Event_init_default           {0, {hotel_rooms_Intercepted_init_default}}
 #define hotel_rooms_GetRoom_init_default         {0}
-#define hotel_rooms_Room_init_default            {0, 0, 0, 0, 0, 0, 0, 0, 0}
-#define hotel_rooms_SetRoom_init_default         {0, false, 0, false, 0, false, 0, false, 0}
+#define hotel_rooms_Room_init_default            {0, 0, 0, 0, 0, 0, 0, 0, 0, NULL, 0, 0, 0, 0}
+#define hotel_rooms_SetRoom_init_default         {0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define hotel_rooms_GetRights_init_default       {0, 0}
 #define hotel_rooms_Rights_init_default          {0, 0, 0}
 #define hotel_rooms_CountActive_init_default     {0}
 #define hotel_rooms_Count_init_default           {0}
 #define hotel_rooms_GetUnit_init_default         {0}
-#define hotel_rooms_Unit_init_default            {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+#define hotel_rooms_Unit_init_default            {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 #define hotel_rooms_RefreshStatus_init_default   {0}
 #define hotel_rooms_Sit_init_default             {0}
 #define hotel_rooms_Stand_init_default           {0}
@@ -319,6 +427,15 @@ extern "C" {
 #define hotel_rooms_GetItems_init_default        {0}
 #define hotel_rooms_Items_init_default           {0, NULL}
 #define hotel_rooms_Item_init_default            {0, 0, NULL, 0}
+#define hotel_rooms_GetUnits_init_default        {0}
+#define hotel_rooms_Units_init_default           {0, NULL}
+#define hotel_rooms_Kick_init_default            {0, 0}
+#define hotel_rooms_Forward_init_default         {0, 0}
+#define hotel_rooms_RoomAlert_init_default       {0, NULL, _hotel_rooms_RoomAlert_Style_MIN}
+#define hotel_rooms_Dance_init_default           {0, 0}
+#define hotel_rooms_SetUnit_init_default         {0, false, 0, false, 0, false, 0, false, 0}
+#define hotel_rooms_Say_init_default             {0, NULL, 0, 0}
+#define hotel_rooms_WalkTo_init_default          {0, 0, 0}
 #define hotel_rooms_PickUp_init_default          {0, 0}
 #define hotel_rooms_Reload_init_default          {0}
 #define hotel_rooms_Intercept_init_default       {NULL}
@@ -329,14 +446,14 @@ extern "C" {
 #define hotel_rooms_Answer_init_zero             {0, {hotel_rooms_Room_init_zero}}
 #define hotel_rooms_Event_init_zero              {0, {hotel_rooms_Intercepted_init_zero}}
 #define hotel_rooms_GetRoom_init_zero            {0}
-#define hotel_rooms_Room_init_zero               {0, 0, 0, 0, 0, 0, 0, 0, 0}
-#define hotel_rooms_SetRoom_init_zero            {0, false, 0, false, 0, false, 0, false, 0}
+#define hotel_rooms_Room_init_zero               {0, 0, 0, 0, 0, 0, 0, 0, 0, NULL, 0, 0, 0, 0}
+#define hotel_rooms_SetRoom_init_zero            {0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define hotel_rooms_GetRights_init_zero          {0, 0}
 #define hotel_rooms_Rights_init_zero             {0, 0, 0}
 #define hotel_rooms_CountActive_init_zero        {0}
 #define hotel_rooms_Count_init_zero              {0}
 #define hotel_rooms_GetUnit_init_zero            {0}
-#define hotel_rooms_Unit_init_zero               {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+#define hotel_rooms_Unit_init_zero               {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 #define hotel_rooms_RefreshStatus_init_zero      {0}
 #define hotel_rooms_Sit_init_zero                {0}
 #define hotel_rooms_Stand_init_zero              {0}
@@ -350,6 +467,15 @@ extern "C" {
 #define hotel_rooms_GetItems_init_zero           {0}
 #define hotel_rooms_Items_init_zero              {0, NULL}
 #define hotel_rooms_Item_init_zero               {0, 0, NULL, 0}
+#define hotel_rooms_GetUnits_init_zero           {0}
+#define hotel_rooms_Units_init_zero              {0, NULL}
+#define hotel_rooms_Kick_init_zero               {0, 0}
+#define hotel_rooms_Forward_init_zero            {0, 0}
+#define hotel_rooms_RoomAlert_init_zero          {0, NULL, _hotel_rooms_RoomAlert_Style_MIN}
+#define hotel_rooms_Dance_init_zero              {0, 0}
+#define hotel_rooms_SetUnit_init_zero            {0, false, 0, false, 0, false, 0, false, 0}
+#define hotel_rooms_Say_init_zero                {0, NULL, 0, 0}
+#define hotel_rooms_WalkTo_init_zero             {0, 0, 0}
 #define hotel_rooms_PickUp_init_zero             {0, 0}
 #define hotel_rooms_Reload_init_zero             {0}
 #define hotel_rooms_Intercept_init_zero          {NULL}
@@ -368,11 +494,18 @@ extern "C" {
 #define hotel_rooms_Room_hide_wired_tag          7
 #define hotel_rooms_Room_roller_speed_tag        8
 #define hotel_rooms_Room_allow_bots_walk_tag     9
+#define hotel_rooms_Room_name_tag                10
+#define hotel_rooms_Room_users_max_tag           11
+#define hotel_rooms_Room_muted_tag               12
+#define hotel_rooms_Room_door_x_tag              13
+#define hotel_rooms_Room_door_y_tag              14
 #define hotel_rooms_SetRoom_room_id_tag          1
 #define hotel_rooms_SetRoom_move_diagonally_tag  2
 #define hotel_rooms_SetRoom_hide_wired_tag       3
 #define hotel_rooms_SetRoom_roller_speed_tag     4
 #define hotel_rooms_SetRoom_allow_bots_walk_tag  5
+#define hotel_rooms_SetRoom_users_max_tag        6
+#define hotel_rooms_SetRoom_muted_tag            7
 #define hotel_rooms_GetRights_room_id_tag        1
 #define hotel_rooms_GetRights_user_id_tag        2
 #define hotel_rooms_Rights_owner_tag             1
@@ -391,6 +524,12 @@ extern "C" {
 #define hotel_rooms_Unit_sit_height_tag          9
 #define hotel_rooms_Unit_riding_tag              10
 #define hotel_rooms_Unit_can_force_posture_tag   11
+#define hotel_rooms_Unit_user_id_tag             12
+#define hotel_rooms_Unit_effect_tag              13
+#define hotel_rooms_Unit_can_walk_tag            14
+#define hotel_rooms_Unit_fast_walk_tag           15
+#define hotel_rooms_Unit_teleport_tag            16
+#define hotel_rooms_Unit_invisible_tag           17
 #define hotel_rooms_RefreshStatus_user_id_tag    1
 #define hotel_rooms_Sit_user_id_tag              1
 #define hotel_rooms_Stand_user_id_tag            1
@@ -414,16 +553,40 @@ extern "C" {
 #define hotel_rooms_Tile_stack_height_tag        5
 #define hotel_rooms_GetItems_room_id_tag         1
 #define hotel_rooms_Items_items_tag              1
+#define hotel_rooms_Item_id_tag                  1
+#define hotel_rooms_Item_owner_id_tag            2
+#define hotel_rooms_Item_interaction_tag         3
+#define hotel_rooms_Item_wall_tag                4
+#define hotel_rooms_GetUnits_room_id_tag         1
+#define hotel_rooms_Units_units_tag              1
 #define hotel_rooms_Answer_room_tag              1
 #define hotel_rooms_Answer_rights_tag            2
 #define hotel_rooms_Answer_unit_tag              3
 #define hotel_rooms_Answer_tile_tag              4
 #define hotel_rooms_Answer_items_tag             5
 #define hotel_rooms_Answer_count_tag             6
-#define hotel_rooms_Item_id_tag                  1
-#define hotel_rooms_Item_owner_id_tag            2
-#define hotel_rooms_Item_interaction_tag         3
-#define hotel_rooms_Item_wall_tag                4
+#define hotel_rooms_Answer_units_tag             7
+#define hotel_rooms_Kick_user_id_tag             1
+#define hotel_rooms_Kick_not_told_tag            2
+#define hotel_rooms_Forward_user_id_tag          1
+#define hotel_rooms_Forward_room_id_tag          2
+#define hotel_rooms_RoomAlert_room_id_tag        1
+#define hotel_rooms_RoomAlert_text_tag           2
+#define hotel_rooms_RoomAlert_style_tag          3
+#define hotel_rooms_Dance_user_id_tag            1
+#define hotel_rooms_Dance_dance_tag              2
+#define hotel_rooms_SetUnit_user_id_tag          1
+#define hotel_rooms_SetUnit_can_walk_tag         2
+#define hotel_rooms_SetUnit_fast_walk_tag        3
+#define hotel_rooms_SetUnit_teleport_tag         4
+#define hotel_rooms_SetUnit_invisible_tag        5
+#define hotel_rooms_Say_user_id_tag              1
+#define hotel_rooms_Say_text_tag                 2
+#define hotel_rooms_Say_bubble_tag               3
+#define hotel_rooms_Say_shout_tag                4
+#define hotel_rooms_WalkTo_user_id_tag           1
+#define hotel_rooms_WalkTo_x_tag                 2
+#define hotel_rooms_WalkTo_y_tag                 3
 #define hotel_rooms_PickUp_room_id_tag           1
 #define hotel_rooms_PickUp_item_id_tag           2
 #define hotel_rooms_Reload_room_id_tag           1
@@ -459,6 +622,14 @@ extern "C" {
 #define hotel_rooms_Request_give_hand_item_tag   26
 #define hotel_rooms_Request_pick_up_tag          30
 #define hotel_rooms_Request_reload_tag           31
+#define hotel_rooms_Request_get_units_tag        40
+#define hotel_rooms_Request_kick_tag             41
+#define hotel_rooms_Request_forward_tag          42
+#define hotel_rooms_Request_room_alert_tag       43
+#define hotel_rooms_Request_dance_tag            44
+#define hotel_rooms_Request_set_unit_tag         45
+#define hotel_rooms_Request_say_tag              46
+#define hotel_rooms_Request_walk_to_tag          47
 
 /* Struct field encoding specification for nanopb */
 #define hotel_rooms_Request_FIELDLIST(X, a) \
@@ -481,7 +652,15 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (call,set_body_rotation,call.set_body_rotatio
 X(a, STATIC,   ONEOF,    MESSAGE,  (call,give_effect,call.give_effect),  25) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (call,give_hand_item,call.give_hand_item),  26) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (call,pick_up,call.pick_up),  30) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (call,reload,call.reload),  31)
+X(a, STATIC,   ONEOF,    MESSAGE,  (call,reload,call.reload),  31) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (call,get_units,call.get_units),  40) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (call,kick,call.kick),  41) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (call,forward,call.forward),  42) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (call,room_alert,call.room_alert),  43) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (call,dance,call.dance),  44) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (call,set_unit,call.set_unit),  45) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (call,say,call.say),  46) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (call,walk_to,call.walk_to),  47)
 #define hotel_rooms_Request_CALLBACK NULL
 #define hotel_rooms_Request_DEFAULT NULL
 #define hotel_rooms_Request_call_get_room_MSGTYPE hotel_rooms_GetRoom
@@ -504,6 +683,14 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (call,reload,call.reload),  31)
 #define hotel_rooms_Request_call_give_hand_item_MSGTYPE hotel_rooms_GiveHandItem
 #define hotel_rooms_Request_call_pick_up_MSGTYPE hotel_rooms_PickUp
 #define hotel_rooms_Request_call_reload_MSGTYPE hotel_rooms_Reload
+#define hotel_rooms_Request_call_get_units_MSGTYPE hotel_rooms_GetUnits
+#define hotel_rooms_Request_call_kick_MSGTYPE hotel_rooms_Kick
+#define hotel_rooms_Request_call_forward_MSGTYPE hotel_rooms_Forward
+#define hotel_rooms_Request_call_room_alert_MSGTYPE hotel_rooms_RoomAlert
+#define hotel_rooms_Request_call_dance_MSGTYPE hotel_rooms_Dance
+#define hotel_rooms_Request_call_set_unit_MSGTYPE hotel_rooms_SetUnit
+#define hotel_rooms_Request_call_say_MSGTYPE hotel_rooms_Say
+#define hotel_rooms_Request_call_walk_to_MSGTYPE hotel_rooms_WalkTo
 
 #define hotel_rooms_Answer_FIELDLIST(X, a) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (result,room,result.room),   1) \
@@ -511,7 +698,8 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (result,rights,result.rights),   2) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (result,unit,result.unit),   3) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (result,tile,result.tile),   4) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (result,items,result.items),   5) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (result,count,result.count),   6)
+X(a, STATIC,   ONEOF,    MESSAGE,  (result,count,result.count),   6) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (result,units,result.units),   7)
 #define hotel_rooms_Answer_CALLBACK NULL
 #define hotel_rooms_Answer_DEFAULT NULL
 #define hotel_rooms_Answer_result_room_MSGTYPE hotel_rooms_Room
@@ -520,6 +708,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (result,count,result.count),   6)
 #define hotel_rooms_Answer_result_tile_MSGTYPE hotel_rooms_Tile
 #define hotel_rooms_Answer_result_items_MSGTYPE hotel_rooms_Items
 #define hotel_rooms_Answer_result_count_MSGTYPE hotel_rooms_Count
+#define hotel_rooms_Answer_result_units_MSGTYPE hotel_rooms_Units
 
 #define hotel_rooms_Event_FIELDLIST(X, a) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (event,intercepted,event.intercepted),   1)
@@ -541,7 +730,12 @@ X(a, STATIC,   SINGULAR, INT32,    user_count,        5) \
 X(a, STATIC,   SINGULAR, BOOL,     move_diagonally,   6) \
 X(a, STATIC,   SINGULAR, BOOL,     hide_wired,        7) \
 X(a, STATIC,   SINGULAR, INT32,    roller_speed,      8) \
-X(a, STATIC,   SINGULAR, BOOL,     allow_bots_walk,   9)
+X(a, STATIC,   SINGULAR, BOOL,     allow_bots_walk,   9) \
+X(a, POINTER,  SINGULAR, STRING,   name,             10) \
+X(a, STATIC,   SINGULAR, INT32,    users_max,        11) \
+X(a, STATIC,   SINGULAR, BOOL,     muted,            12) \
+X(a, STATIC,   SINGULAR, INT32,    door_x,           13) \
+X(a, STATIC,   SINGULAR, INT32,    door_y,           14)
 #define hotel_rooms_Room_CALLBACK NULL
 #define hotel_rooms_Room_DEFAULT NULL
 
@@ -550,7 +744,9 @@ X(a, STATIC,   SINGULAR, INT32,    room_id,           1) \
 X(a, STATIC,   OPTIONAL, BOOL,     move_diagonally,   2) \
 X(a, STATIC,   OPTIONAL, BOOL,     hide_wired,        3) \
 X(a, STATIC,   OPTIONAL, INT32,    roller_speed,      4) \
-X(a, STATIC,   OPTIONAL, BOOL,     allow_bots_walk,   5)
+X(a, STATIC,   OPTIONAL, BOOL,     allow_bots_walk,   5) \
+X(a, STATIC,   OPTIONAL, INT32,    users_max,         6) \
+X(a, STATIC,   OPTIONAL, BOOL,     muted,             7)
 #define hotel_rooms_SetRoom_CALLBACK NULL
 #define hotel_rooms_SetRoom_DEFAULT NULL
 
@@ -593,7 +789,13 @@ X(a, STATIC,   SINGULAR, INT32,    body_rotation,     7) \
 X(a, STATIC,   SINGULAR, BOOL,     sitting,           8) \
 X(a, STATIC,   SINGULAR, DOUBLE,   sit_height,        9) \
 X(a, STATIC,   SINGULAR, BOOL,     riding,           10) \
-X(a, STATIC,   SINGULAR, BOOL,     can_force_posture,  11)
+X(a, STATIC,   SINGULAR, BOOL,     can_force_posture,  11) \
+X(a, STATIC,   SINGULAR, INT32,    user_id,          12) \
+X(a, STATIC,   SINGULAR, INT32,    effect,           13) \
+X(a, STATIC,   SINGULAR, BOOL,     can_walk,         14) \
+X(a, STATIC,   SINGULAR, BOOL,     fast_walk,        15) \
+X(a, STATIC,   SINGULAR, BOOL,     teleport,         16) \
+X(a, STATIC,   SINGULAR, BOOL,     invisible,        17)
 #define hotel_rooms_Unit_CALLBACK NULL
 #define hotel_rooms_Unit_DEFAULT NULL
 
@@ -677,6 +879,66 @@ X(a, STATIC,   SINGULAR, BOOL,     wall,              4)
 #define hotel_rooms_Item_CALLBACK NULL
 #define hotel_rooms_Item_DEFAULT NULL
 
+#define hotel_rooms_GetUnits_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, INT32,    room_id,           1)
+#define hotel_rooms_GetUnits_CALLBACK NULL
+#define hotel_rooms_GetUnits_DEFAULT NULL
+
+#define hotel_rooms_Units_FIELDLIST(X, a) \
+X(a, POINTER,  REPEATED, MESSAGE,  units,             1)
+#define hotel_rooms_Units_CALLBACK NULL
+#define hotel_rooms_Units_DEFAULT NULL
+#define hotel_rooms_Units_units_MSGTYPE hotel_rooms_Unit
+
+#define hotel_rooms_Kick_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, INT32,    user_id,           1) \
+X(a, STATIC,   SINGULAR, BOOL,     not_told,          2)
+#define hotel_rooms_Kick_CALLBACK NULL
+#define hotel_rooms_Kick_DEFAULT NULL
+
+#define hotel_rooms_Forward_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, INT32,    user_id,           1) \
+X(a, STATIC,   SINGULAR, INT32,    room_id,           2)
+#define hotel_rooms_Forward_CALLBACK NULL
+#define hotel_rooms_Forward_DEFAULT NULL
+
+#define hotel_rooms_RoomAlert_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, INT32,    room_id,           1) \
+X(a, POINTER,  SINGULAR, STRING,   text,              2) \
+X(a, STATIC,   SINGULAR, UENUM,    style,             3)
+#define hotel_rooms_RoomAlert_CALLBACK NULL
+#define hotel_rooms_RoomAlert_DEFAULT NULL
+
+#define hotel_rooms_Dance_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, INT32,    user_id,           1) \
+X(a, STATIC,   SINGULAR, INT32,    dance,             2)
+#define hotel_rooms_Dance_CALLBACK NULL
+#define hotel_rooms_Dance_DEFAULT NULL
+
+#define hotel_rooms_SetUnit_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, INT32,    user_id,           1) \
+X(a, STATIC,   OPTIONAL, BOOL,     can_walk,          2) \
+X(a, STATIC,   OPTIONAL, BOOL,     fast_walk,         3) \
+X(a, STATIC,   OPTIONAL, BOOL,     teleport,          4) \
+X(a, STATIC,   OPTIONAL, BOOL,     invisible,         5)
+#define hotel_rooms_SetUnit_CALLBACK NULL
+#define hotel_rooms_SetUnit_DEFAULT NULL
+
+#define hotel_rooms_Say_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, INT32,    user_id,           1) \
+X(a, POINTER,  SINGULAR, STRING,   text,              2) \
+X(a, STATIC,   SINGULAR, INT32,    bubble,            3) \
+X(a, STATIC,   SINGULAR, BOOL,     shout,             4)
+#define hotel_rooms_Say_CALLBACK NULL
+#define hotel_rooms_Say_DEFAULT NULL
+
+#define hotel_rooms_WalkTo_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, INT32,    user_id,           1) \
+X(a, STATIC,   SINGULAR, INT32,    x,                 2) \
+X(a, STATIC,   SINGULAR, INT32,    y,                 3)
+#define hotel_rooms_WalkTo_CALLBACK NULL
+#define hotel_rooms_WalkTo_DEFAULT NULL
+
 #define hotel_rooms_PickUp_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, INT32,    room_id,           1) \
 X(a, STATIC,   SINGULAR, INT32,    item_id,           2)
@@ -740,6 +1002,15 @@ extern const pb_msgdesc_t hotel_rooms_Tile_msg;
 extern const pb_msgdesc_t hotel_rooms_GetItems_msg;
 extern const pb_msgdesc_t hotel_rooms_Items_msg;
 extern const pb_msgdesc_t hotel_rooms_Item_msg;
+extern const pb_msgdesc_t hotel_rooms_GetUnits_msg;
+extern const pb_msgdesc_t hotel_rooms_Units_msg;
+extern const pb_msgdesc_t hotel_rooms_Kick_msg;
+extern const pb_msgdesc_t hotel_rooms_Forward_msg;
+extern const pb_msgdesc_t hotel_rooms_RoomAlert_msg;
+extern const pb_msgdesc_t hotel_rooms_Dance_msg;
+extern const pb_msgdesc_t hotel_rooms_SetUnit_msg;
+extern const pb_msgdesc_t hotel_rooms_Say_msg;
+extern const pb_msgdesc_t hotel_rooms_WalkTo_msg;
 extern const pb_msgdesc_t hotel_rooms_PickUp_msg;
 extern const pb_msgdesc_t hotel_rooms_Reload_msg;
 extern const pb_msgdesc_t hotel_rooms_Intercept_msg;
@@ -773,6 +1044,15 @@ extern const pb_msgdesc_t hotel_rooms_Whisper_msg;
 #define hotel_rooms_GetItems_fields &hotel_rooms_GetItems_msg
 #define hotel_rooms_Items_fields &hotel_rooms_Items_msg
 #define hotel_rooms_Item_fields &hotel_rooms_Item_msg
+#define hotel_rooms_GetUnits_fields &hotel_rooms_GetUnits_msg
+#define hotel_rooms_Units_fields &hotel_rooms_Units_msg
+#define hotel_rooms_Kick_fields &hotel_rooms_Kick_msg
+#define hotel_rooms_Forward_fields &hotel_rooms_Forward_msg
+#define hotel_rooms_RoomAlert_fields &hotel_rooms_RoomAlert_msg
+#define hotel_rooms_Dance_fields &hotel_rooms_Dance_msg
+#define hotel_rooms_SetUnit_fields &hotel_rooms_SetUnit_msg
+#define hotel_rooms_Say_fields &hotel_rooms_Say_msg
+#define hotel_rooms_WalkTo_fields &hotel_rooms_WalkTo_msg
 #define hotel_rooms_PickUp_fields &hotel_rooms_PickUp_msg
 #define hotel_rooms_Reload_fields &hotel_rooms_Reload_msg
 #define hotel_rooms_Intercept_fields &hotel_rooms_Intercept_msg
@@ -784,35 +1064,44 @@ extern const pb_msgdesc_t hotel_rooms_Whisper_msg;
 /* hotel_rooms_Request_size depends on runtime parameters */
 /* hotel_rooms_Answer_size depends on runtime parameters */
 /* hotel_rooms_Event_size depends on runtime parameters */
+/* hotel_rooms_Room_size depends on runtime parameters */
 /* hotel_rooms_Items_size depends on runtime parameters */
 /* hotel_rooms_Item_size depends on runtime parameters */
+/* hotel_rooms_Units_size depends on runtime parameters */
+/* hotel_rooms_RoomAlert_size depends on runtime parameters */
+/* hotel_rooms_Say_size depends on runtime parameters */
 /* hotel_rooms_Intercept_size depends on runtime parameters */
 /* hotel_rooms_Intercepted_size depends on runtime parameters */
 /* hotel_rooms_Whisper_size depends on runtime parameters */
 #define HOTEL_ROOMS_HOTEL_ROOMS_ROOMS_PB_H_MAX_SIZE hotel_rooms_Unit_size
 #define hotel_rooms_CountActive_size             0
 #define hotel_rooms_Count_size                   11
+#define hotel_rooms_Dance_size                   22
+#define hotel_rooms_Forward_size                 22
 #define hotel_rooms_GetItems_size                11
 #define hotel_rooms_GetRights_size               22
 #define hotel_rooms_GetRoom_size                 11
 #define hotel_rooms_GetTile_size                 33
 #define hotel_rooms_GetUnit_size                 11
+#define hotel_rooms_GetUnits_size                11
 #define hotel_rooms_GiveEffect_size              33
 #define hotel_rooms_GiveHandItem_size            22
+#define hotel_rooms_Kick_size                    13
 #define hotel_rooms_Lie_size                     11
 #define hotel_rooms_PickUp_size                  22
 #define hotel_rooms_RefreshStatus_size           11
 #define hotel_rooms_Reload_size                  11
 #define hotel_rooms_Rights_size                  15
-#define hotel_rooms_Room_size                    63
 #define hotel_rooms_SetBodyRotation_size         22
-#define hotel_rooms_SetRoom_size                 28
+#define hotel_rooms_SetRoom_size                 41
+#define hotel_rooms_SetUnit_size                 19
 #define hotel_rooms_Sit_size                     11
 #define hotel_rooms_Stand_size                   11
 #define hotel_rooms_Tile_size                    35
 #define hotel_rooms_Typing_size                  13
-#define hotel_rooms_Unit_size                    90
+#define hotel_rooms_Unit_size                    122
 #define hotel_rooms_Verdict_size                 8
+#define hotel_rooms_WalkTo_size                  33
 
 #ifdef __cplusplus
 } /* extern "C" */

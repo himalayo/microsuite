@@ -41,6 +41,8 @@
 #include "app.hpp"
 #include "core/address.hpp"
 #include "commands.hpp"
+#include "rcon/commands.hpp"
+#include "staff.hpp"
 #include "hotel/hotel.hpp"
 #include "libusockets.h"
 #include "platform/platform.hpp"
@@ -251,8 +253,12 @@ int main() {
         config.persist_prefix = env("HOTEL_PERSIST_PREFIX", "hotel:");
         if (config.persist.host.empty()) LOGW(TAG, "no Redis: nothing is saved");
     }
-    // The chat commands: a client of the hotel's API, in this process.
-    config.clients = [](hotel::api::Api& api) { static const std::unique_ptr<commands::Commands> chat_commands = commands::start(api); };
+    // The chat commands, the members' and the staff's, and RCON: clients of the hotel's API, in this process.
+    config.clients = [](hotel::api::Api& api) {
+        static const std::unique_ptr<commands::Commands> chat_commands = commands::start(api);
+        static const std::unique_ptr<commands::Commands> staff_commands = staff::start(api);  // registered after the members'
+        static const rcon::Client rcon_client(api);  // RCON's messages that go through the API
+    };
     // Listening, and RCON, once the hotel is loaded: a connection or a command before that could find it half loaded.
     app::start(std::move(config), [threads, files, rcon] {
         const int port = env_int("HOTEL_PORT", 8080);

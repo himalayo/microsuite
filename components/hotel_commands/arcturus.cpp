@@ -36,15 +36,6 @@ bool effect_blocked(int32_t effect, int32_t rank) {
 
 const auto STARTED = std::chrono::steady_clock::now();  // :about's uptime: since the commands started with the hotel
 
-// Java's Integer.parseInt: the whole word, an optional sign and digits, in range.
-std::optional<int32_t> java_int(std::string_view s) {
-    if (!s.empty() && s[0] == '+') s.remove_prefix(1);
-    int32_t n = 0;
-    const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), n);
-    if (s.empty() || ec != std::errc{} || end != s.data() + s.size()) return std::nullopt;
-    return n;
-}
-
 // Java's Short.valueOf.
 std::optional<int16_t> java_short(std::string_view s) {
     const std::optional<int32_t> n = java_int(s);
@@ -179,26 +170,25 @@ void mute_pets(const CallPtr& c) {
 
 // ---- for members ----
 
-const Commands* g_table = nullptr;  // :commands lists the table it is in
 
-// :commands, as CommandsCommand: those the user's rank may use (with a permission), by their permission, in the messages window.
+// :commands, as CommandsCommand: those the user's rank may use (with a permission), from every client that serves commands, by their
+// permission, in the messages window.
 void list_commands(const CallPtr& c) {
     c->taken();
-    if (!g_table) return;
-    std::vector<const Command*> mine;
-    const size_t rank = size_t(c->rank) - 1;
-    for (const Command* command : g_table->all())
-        if (!command->permission.empty() && rank < command->ranks.size() && command->ranks[rank] != '0') mine.push_back(command);
-    const auto lower = [](char ch) { return char(std::tolower(static_cast<unsigned char>(ch))); };
-    std::ranges::stable_sort(mine, [&](const Command* a, const Command* b) {  // compareToIgnoreCase
-        return std::ranges::lexicographical_compare(a->permission, b->permission, {}, lower, lower);
-    });
-    std::vector<std::string> keys{"commands.generic.cmd_commands.text"};
-    for (const Command* command : mine) keys.push_back("commands.description." + std::string(command->permission));
-    c->hotel.texts(keys, [c, keys, n = mine.size()](const Values& t) {
-        std::string message = std::string(t.get(keys[0])) + "(" + std::to_string(n) + "):\r\n";
-        for (size_t i = 1; i < keys.size(); i++) message += std::string(t.get(keys[i], keys[i])) + "\r";
-        c->hotel.show_messages(c->user_id, {message});
+    c->hotel.available(c->user_id, [c](const std::vector<Listed>& listed) {
+        std::vector<std::string> mine;
+        for (const Listed& l : listed) mine.push_back(l.permission);
+        const auto lower = [](char ch) { return char(std::tolower(static_cast<unsigned char>(ch))); };
+        std::ranges::stable_sort(mine, [&](const std::string& a, const std::string& b) {  // compareToIgnoreCase
+            return std::ranges::lexicographical_compare(a, b, {}, lower, lower);
+        });
+        std::vector<std::string> keys{"commands.generic.cmd_commands.text"};
+        for (const std::string& permission : mine) keys.push_back("commands.description." + permission);
+        c->hotel.texts(keys, [c, keys, n = mine.size()](const Values& t) {
+            std::string message = std::string(t.get(keys[0])) + "(" + std::to_string(n) + "):\r\n";
+            for (size_t i = 1; i < keys.size(); i++) message += std::string(t.get(keys[i], keys[i])) + "\r";
+            c->hotel.show_messages(c->user_id, {message});
+        });
     });
 }
 
@@ -540,8 +530,6 @@ void hand_item(const CallPtr& c) {
 
 // ---- the table ----
 
-template <size_t N>
-using Keys = std::array<std::string_view, N>;
 
 // Each command's keys, as the base data's texts have them (commands.keys.cmd_*), or as the command names them itself.
 constexpr Keys<4> ABOUT_KEYS{"about", "info", "online", "server"};
@@ -605,7 +593,6 @@ constexpr Command ARCTURUS[] = {
 }  // namespace
 
 void add_arcturus_commands(Commands& commands) {
-    g_table = &commands;
     for (const Command& command : ARCTURUS) commands.add(command);
 }
 

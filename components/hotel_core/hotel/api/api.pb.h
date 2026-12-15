@@ -5,11 +5,14 @@
 #define PB_HOTEL_API_HOTEL_API_API_PB_H_INCLUDED
 #include <pb.h>
 #include "hotel/bots/bots.pb.h"
+#include "hotel/commands/commands.pb.h"
 #include "hotel/common/settings.pb.h"
 #include "hotel/inventory/inventory.pb.h"
+#include "hotel/moderation/moderation.pb.h"
 #include "hotel/pets/pets.pb.h"
 #include "hotel/rooms/rooms.pb.h"
 #include "hotel/users/users.pb.h"
+#include "hotel/wallet/wallet.pb.h"
 
 #if PB_PROTO_HEADER_VERSION != 40
 #error Regenerate this file with the current version of nanopb generator.
@@ -36,6 +39,9 @@ typedef struct _hotel_api_Request {
         hotel_bots_Request bots;
         hotel_pets_Request pets;
         hotel_settings_Request settings;
+        hotel_commands_Request commands;
+        hotel_wallet_Request wallet;
+        hotel_moderation_Request moderation;
     } module;
 } hotel_api_Request;
 
@@ -51,6 +57,9 @@ typedef struct _hotel_api_Answer {
         hotel_bots_Answer bots;
         hotel_pets_Answer pets;
         hotel_settings_Answer settings;
+        hotel_commands_Answer commands;
+        hotel_wallet_Answer wallet;
+        hotel_moderation_Answer moderation;
     } module;
 } hotel_api_Answer;
 
@@ -64,6 +73,9 @@ typedef struct _hotel_api_Event {
         hotel_bots_Event bots;
         hotel_pets_Event pets;
         hotel_settings_Event settings;
+        hotel_commands_Event commands;
+        hotel_wallet_Event wallet;
+        hotel_moderation_Event moderation;
     } module;
 } hotel_api_Event;
 
@@ -129,6 +141,9 @@ extern "C" {
 #define hotel_api_Request_bots_tag               13
 #define hotel_api_Request_pets_tag               14
 #define hotel_api_Request_settings_tag           15
+#define hotel_api_Request_commands_tag           16
+#define hotel_api_Request_wallet_tag             17
+#define hotel_api_Request_moderation_tag         18
 #define hotel_api_Answer_id_tag                  1
 #define hotel_api_Answer_status_tag              2
 #define hotel_api_Answer_rooms_tag               10
@@ -137,12 +152,18 @@ extern "C" {
 #define hotel_api_Answer_bots_tag                13
 #define hotel_api_Answer_pets_tag                14
 #define hotel_api_Answer_settings_tag            15
+#define hotel_api_Answer_commands_tag            16
+#define hotel_api_Answer_wallet_tag              17
+#define hotel_api_Answer_moderation_tag          18
 #define hotel_api_Event_rooms_tag                10
 #define hotel_api_Event_users_tag                11
 #define hotel_api_Event_inventory_tag            12
 #define hotel_api_Event_bots_tag                 13
 #define hotel_api_Event_pets_tag                 14
 #define hotel_api_Event_settings_tag             15
+#define hotel_api_Event_commands_tag             16
+#define hotel_api_Event_wallet_tag               17
+#define hotel_api_Event_moderation_tag           18
 #define hotel_api_FromHotel_answer_tag           1
 #define hotel_api_FromHotel_event_tag            2
 #define hotel_api_Subscribe_modules_tag          1
@@ -157,7 +178,10 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (module,users,module.users),  11) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (module,inventory,module.inventory),  12) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (module,bots,module.bots),  13) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (module,pets,module.pets),  14) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (module,settings,module.settings),  15)
+X(a, STATIC,   ONEOF,    MESSAGE,  (module,settings,module.settings),  15) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (module,commands,module.commands),  16) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (module,wallet,module.wallet),  17) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (module,moderation,module.moderation),  18)
 #define hotel_api_Request_CALLBACK NULL
 #define hotel_api_Request_DEFAULT NULL
 #define hotel_api_Request_module_rooms_MSGTYPE hotel_rooms_Request
@@ -166,6 +190,9 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (module,settings,module.settings),  15)
 #define hotel_api_Request_module_bots_MSGTYPE hotel_bots_Request
 #define hotel_api_Request_module_pets_MSGTYPE hotel_pets_Request
 #define hotel_api_Request_module_settings_MSGTYPE hotel_settings_Request
+#define hotel_api_Request_module_commands_MSGTYPE hotel_commands_Request
+#define hotel_api_Request_module_wallet_MSGTYPE hotel_wallet_Request
+#define hotel_api_Request_module_moderation_MSGTYPE hotel_moderation_Request
 
 #define hotel_api_Answer_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UINT32,   id,                1) \
@@ -175,7 +202,10 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (module,users,module.users),  11) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (module,inventory,module.inventory),  12) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (module,bots,module.bots),  13) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (module,pets,module.pets),  14) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (module,settings,module.settings),  15)
+X(a, STATIC,   ONEOF,    MESSAGE,  (module,settings,module.settings),  15) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (module,commands,module.commands),  16) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (module,wallet,module.wallet),  17) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (module,moderation,module.moderation),  18)
 #define hotel_api_Answer_CALLBACK NULL
 #define hotel_api_Answer_DEFAULT NULL
 #define hotel_api_Answer_module_rooms_MSGTYPE hotel_rooms_Answer
@@ -184,6 +214,9 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (module,settings,module.settings),  15)
 #define hotel_api_Answer_module_bots_MSGTYPE hotel_bots_Answer
 #define hotel_api_Answer_module_pets_MSGTYPE hotel_pets_Answer
 #define hotel_api_Answer_module_settings_MSGTYPE hotel_settings_Answer
+#define hotel_api_Answer_module_commands_MSGTYPE hotel_commands_Answer
+#define hotel_api_Answer_module_wallet_MSGTYPE hotel_wallet_Answer
+#define hotel_api_Answer_module_moderation_MSGTYPE hotel_moderation_Answer
 
 #define hotel_api_Event_FIELDLIST(X, a) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (module,rooms,module.rooms),  10) \
@@ -191,7 +224,10 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (module,users,module.users),  11) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (module,inventory,module.inventory),  12) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (module,bots,module.bots),  13) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (module,pets,module.pets),  14) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (module,settings,module.settings),  15)
+X(a, STATIC,   ONEOF,    MESSAGE,  (module,settings,module.settings),  15) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (module,commands,module.commands),  16) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (module,wallet,module.wallet),  17) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (module,moderation,module.moderation),  18)
 #define hotel_api_Event_CALLBACK NULL
 #define hotel_api_Event_DEFAULT NULL
 #define hotel_api_Event_module_rooms_MSGTYPE hotel_rooms_Event
@@ -200,6 +236,9 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (module,settings,module.settings),  15)
 #define hotel_api_Event_module_bots_MSGTYPE hotel_bots_Event
 #define hotel_api_Event_module_pets_MSGTYPE hotel_pets_Event
 #define hotel_api_Event_module_settings_MSGTYPE hotel_settings_Event
+#define hotel_api_Event_module_commands_MSGTYPE hotel_commands_Event
+#define hotel_api_Event_module_wallet_MSGTYPE hotel_wallet_Event
+#define hotel_api_Event_module_moderation_MSGTYPE hotel_moderation_Event
 
 #define hotel_api_ToHotel_FIELDLIST(X, a) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (message,request,message.request),   1) \
@@ -238,31 +277,31 @@ extern const pb_msgdesc_t hotel_api_Subscribe_msg;
 #define hotel_api_Subscribe_fields &hotel_api_Subscribe_msg
 
 /* Maximum encoded size of messages (where known) */
-#if defined(hotel_rooms_Request_size) && defined(hotel_users_Request_size) && defined(hotel_inventory_Request_size) && defined(hotel_settings_Request_size)
-union hotel_api_Request_module_size_union {char f10[(6 + hotel_rooms_Request_size)]; char f11[(6 + hotel_users_Request_size)]; char f12[(6 + hotel_inventory_Request_size)]; char f15[(6 + hotel_settings_Request_size)]; char f0[15];};
+#if defined(hotel_rooms_Request_size) && defined(hotel_users_Request_size) && defined(hotel_inventory_Request_size) && defined(hotel_settings_Request_size) && defined(hotel_commands_Request_size) && defined(hotel_wallet_Request_size)
+union hotel_api_Request_module_size_union {char f10[(6 + hotel_rooms_Request_size)]; char f11[(6 + hotel_users_Request_size)]; char f12[(6 + hotel_inventory_Request_size)]; char f15[(6 + hotel_settings_Request_size)]; char f16[(7 + hotel_commands_Request_size)]; char f17[(7 + hotel_wallet_Request_size)]; char f0[27];};
 #endif
-#if defined(hotel_rooms_Answer_size) && defined(hotel_users_Answer_size) && defined(hotel_bots_Answer_size) && defined(hotel_settings_Answer_size)
-union hotel_api_Answer_module_size_union {char f10[(6 + hotel_rooms_Answer_size)]; char f11[(6 + hotel_users_Answer_size)]; char f13[(6 + hotel_bots_Answer_size)]; char f15[(6 + hotel_settings_Answer_size)]; char f0[4];};
+#if defined(hotel_rooms_Answer_size) && defined(hotel_users_Answer_size) && defined(hotel_bots_Answer_size) && defined(hotel_settings_Answer_size) && defined(hotel_commands_Answer_size)
+union hotel_api_Answer_module_size_union {char f10[(6 + hotel_rooms_Answer_size)]; char f11[(6 + hotel_users_Answer_size)]; char f13[(6 + hotel_bots_Answer_size)]; char f15[(6 + hotel_settings_Answer_size)]; char f16[(7 + hotel_commands_Answer_size)]; char f0[16];};
 #endif
-#if defined(hotel_rooms_Event_size)
-union hotel_api_Event_module_size_union {char f10[(6 + hotel_rooms_Event_size)]; char f0[4];};
+#if defined(hotel_rooms_Event_size) && defined(hotel_commands_Event_size)
+union hotel_api_Event_module_size_union {char f10[(6 + hotel_rooms_Event_size)]; char f16[(7 + hotel_commands_Event_size)]; char f0[5];};
 #endif
-#if defined(hotel_rooms_Answer_size) && defined(hotel_users_Answer_size) && defined(hotel_bots_Answer_size) && defined(hotel_settings_Answer_size) && defined(hotel_rooms_Event_size)
+#if defined(hotel_rooms_Answer_size) && defined(hotel_users_Answer_size) && defined(hotel_bots_Answer_size) && defined(hotel_settings_Answer_size) && defined(hotel_commands_Answer_size) && defined(hotel_rooms_Event_size) && defined(hotel_commands_Event_size)
 union hotel_api_FromHotel_message_size_union {char f1[(14 + sizeof(union hotel_api_Answer_module_size_union))]; char f2[(6 + sizeof(union hotel_api_Event_module_size_union))];};
 #endif
 /* hotel_api_ToHotel_size depends on runtime parameters */
 /* hotel_api_Subscribe_size depends on runtime parameters */
-#if defined(hotel_rooms_Request_size) && defined(hotel_users_Request_size) && defined(hotel_inventory_Request_size) && defined(hotel_settings_Request_size)
+#if defined(hotel_rooms_Request_size) && defined(hotel_users_Request_size) && defined(hotel_inventory_Request_size) && defined(hotel_settings_Request_size) && defined(hotel_commands_Request_size) && defined(hotel_wallet_Request_size)
 #define hotel_api_Request_size                   (6 + sizeof(union hotel_api_Request_module_size_union))
 #endif
-#if defined(hotel_rooms_Answer_size) && defined(hotel_users_Answer_size) && defined(hotel_bots_Answer_size) && defined(hotel_settings_Answer_size)
+#if defined(hotel_rooms_Answer_size) && defined(hotel_users_Answer_size) && defined(hotel_bots_Answer_size) && defined(hotel_settings_Answer_size) && defined(hotel_commands_Answer_size)
 #define HOTEL_API_HOTEL_API_API_PB_H_MAX_SIZE    hotel_api_Answer_size
 #define hotel_api_Answer_size                    (8 + sizeof(union hotel_api_Answer_module_size_union))
 #endif
-#if defined(hotel_rooms_Event_size)
+#if defined(hotel_rooms_Event_size) && defined(hotel_commands_Event_size)
 #define hotel_api_Event_size                     (0 + sizeof(union hotel_api_Event_module_size_union))
 #endif
-#if defined(hotel_rooms_Answer_size) && defined(hotel_users_Answer_size) && defined(hotel_bots_Answer_size) && defined(hotel_settings_Answer_size) && defined(hotel_rooms_Event_size)
+#if defined(hotel_rooms_Answer_size) && defined(hotel_users_Answer_size) && defined(hotel_bots_Answer_size) && defined(hotel_settings_Answer_size) && defined(hotel_commands_Answer_size) && defined(hotel_rooms_Event_size) && defined(hotel_commands_Event_size)
 #define hotel_api_FromHotel_size                 (0 + sizeof(union hotel_api_FromHotel_message_size_union))
 #endif
 

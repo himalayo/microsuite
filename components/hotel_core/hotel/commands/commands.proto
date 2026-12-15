@@ -1,0 +1,70 @@
+// The commands module's API (hotel/commands): chat commands, as hAPI's Commands service has them. A client registers each command it
+// serves; the hotel reads every line said in a room (not whispered) that starts with ':', matches its first word against every
+// registered key whatever its case, checks that the user may use the command, holds the line, tells the room the user stopped
+// typing, and sends the client that registered it an Invoked. The line stays held until that client gives its Outcome: taken (never
+// said), a reply (whispered to the user, and taken), or said after all, as Arcturus's handle returning false. A client that does not
+// answer within rooms' HELD_US, or is gone, has its lines said. Anything that is no command a user may use is said.
+syntax = "proto3";
+package hotel.commands;
+
+message Request {
+  oneof call {
+    Register register_command = 1;
+    Available available = 2;
+    Outcome outcome = 3;
+  }
+}
+
+message Answer {
+  oneof result {
+    Commands commands = 1;
+  }
+}
+
+message Event {
+  oneof event {
+    Invoked invoked = 1;
+  }
+}
+
+// A command, matched after those registered before it. REFUSED when one of its keys is another command's, or it has none.
+message Register {
+  repeated string keys = 1;    // its name first, then its aliases
+  // Who may use it: a permission the hotel has (the permissions table's cmd_* columns), or for one it does not, default_ranks. Empty:
+  // everyone, and Available does not list it.
+  string permission = 2;
+  // For a permission the hotel does not have, as a plugin declares its own: one character per rank, from rank 1, '0' no, '1' yes, '2'
+  // only where the user has rights in the room. Empty: no one.
+  string default_ranks = 3;
+}
+
+// The commands with a permission that the user's rank has (anywhere, or where they have rights), in the order registered: what
+// Arcturus's :commands lists.
+message Available { int32 user_id = 1; }
+message Commands { repeated Command commands = 1; }
+message Command {
+  string permission = 1;
+  repeated string keys = 2;
+}
+
+// A command line, held. words: the line after its ':', split as Arcturus splits it (Java's String.split(" "): each single space,
+// trailing empty words dropped), the key as said first.
+message Invoked {
+  uint32 line_id = 1;
+  int32 user_id = 2;
+  int32 room_id = 3;
+  int32 rank = 4;
+  repeated string words = 5;
+}
+
+// What becomes of an Invoked line.
+message Outcome {
+  uint32 line_id = 1;
+  enum Kind {
+    TAKEN = 0;  // never said
+    SAID = 1;   // said after all
+    REPLY = 2;  // reply whispered to the user (Arcturus's ALERT bubble), and taken
+  }
+  Kind kind = 2;
+  string reply = 3;
+}

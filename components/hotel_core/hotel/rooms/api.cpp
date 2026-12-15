@@ -1,16 +1,24 @@
 #include "hotel/rooms/api.hpp"
 
 #include <algorithm>
+#include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
 #include "core/clock.hpp"
+#include "hotel/commands/api.hpp"
 #include "hotel/groups/membership.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/rooms/entry.hpp"
 #include "hotel/rooms/expressions.hpp"
 #include "hotel/rooms/furniture.hpp"
 #include "hotel/rooms/hand_items.hpp"
+#include "hotel/rooms/rights.hpp"
+#include "hotel/rooms/pathfinding.hpp"
+#include "hotel/rooms/walking.hpp"
+#include "hotel/moderation/composers.hpp"
+#include "hotel/users/composers.hpp"
 #include "hotel/wired/wired.hpp"
 #include "platform/platform.hpp"
 #include "hotel/rooms/chat.hpp"
@@ -35,6 +43,8 @@ hotel_rooms_Answer result(pb_size_t which) {
     return a;
 }
 
+constexpr int32_t MAX_USERS_MAX = 9998;  // Arcturus's :setmax allows 1 to 9998
+
 int64_t now_s() { return core::now_us() / core::US_PER_S; }
 
 // The user's unit, in the room they are in.
@@ -53,7 +63,10 @@ void get_room(Hotel& h, const api::Reply& reply, const hotel_rooms_GetRoom& r) {
     hotel_rooms_Answer a = result(hotel_rooms_Answer_room_tag);
     a.result.room = {.id = room->id, .owner_id = room->owner_id, .loaded = room->active, .group_id = room->group ? room->group->id : 0,
                      .user_count = int32_t(room->user_count()), .move_diagonally = room->move_diagonally, .hide_wired = room->hide_wired,
-                     .roller_speed = room->roller_speed, .allow_bots_walk = room->allow_bots_walk};
+                     .roller_speed = room->roller_speed, .allow_bots_walk = room->allow_bots_walk,
+                     .name = const_cast<char*>(room->name.c_str()), .users_max = room->users_max, .muted = room->muted,
+                     .door_x = room->model_data ? room->model_data->door_x() : 0,
+                     .door_y = room->model_data ? room->model_data->door_y() : 0};
     reply(answer_of(a));
 }
 
@@ -63,8 +76,11 @@ void set_room(Hotel& h, const api::Reply& reply, const hotel_rooms_SetRoom& r) {
     if (r.has_move_diagonally) room->move_diagonally = r.move_diagonally;
     if (r.has_roller_speed) room->roller_speed = r.roller_speed;
     if (r.has_allow_bots_walk) room->allow_bots_walk = r.allow_bots_walk;
+    if (r.has_users_max && (r.users_max < 1 || r.users_max > MAX_USERS_MAX)) return reply.status(hotel_api_Status_BAD_REQUEST);
+    if (r.has_users_max) room->users_max = r.users_max;
+    if (r.has_muted) room->muted = r.muted;
     if (r.has_hide_wired && r.hide_wired != room->hide_wired) hide_wired(h, *room, r.hide_wired);
-    if (r.has_move_diagonally || r.has_roller_speed || r.has_hide_wired) h.rooms.changed(*room);
+    if (r.has_move_diagonally || r.has_roller_speed || r.has_hide_wired || r.has_users_max) h.rooms.changed(*room);
     reply.status(hotel_api_Status_OK);
 }
 
@@ -86,15 +102,92 @@ void count_active(Hotel& h, const api::Reply& reply) {
 
 // ---- units ----
 
+hotel_rooms_Unit unit_message(Room& room, RoomUnit& unit) {
+    const bool sits = unit.sitting || unit.furni_sit.has_value();
+    return {.room_id = room.id, .unit_id = unit.id, .x = unit.x, .y = unit.y, .z = unit.z, .head_rotation = unit.head_rotation,
+            .body_rotation = unit.body_rotation, .sitting = sits, .sit_height = unit.furni_sit.value_or(sits ? 0.5 : 0),
+            .riding = unit.riding_pet != 0, .can_force_posture = can_force_posture(room, unit), .user_id = unit.user ? unit.user->id : 0,
+            .effect = unit.effect, .can_walk = unit.can_walk, .fast_walk = unit.fast_walk, .teleport = unit.teleport,
+            .invisible = unit.invisible};
+}
+
 void get_unit(Hotel& h, const api::Reply& reply, const hotel_rooms_GetUnit& r) {
     const auto [room, unit] = unit_of(h, r.user_id);
     if (!unit) return reply.status(hotel_api_Status_NOT_FOUND);
     hotel_rooms_Answer a = result(hotel_rooms_Answer_unit_tag);
-    const bool sits = unit->sitting || unit->furni_sit.has_value();
-    a.result.unit = {.room_id = room->id, .unit_id = unit->id, .x = unit->x, .y = unit->y, .z = unit->z, .head_rotation = unit->head_rotation,
-                     .body_rotation = unit->body_rotation, .sitting = sits, .sit_height = unit->furni_sit.value_or(sits ? 0.5 : 0),
-                     .riding = unit->riding_pet != 0, .can_force_posture = can_force_posture(*room, *unit)};
+    a.result.unit = unit_message(*room, *unit);
     reply(answer_of(a));
+}
+
+void get_units(Hotel& h, const api::Reply& reply, const hotel_rooms_GetUnits& r) {
+    Room* room = h.rooms.find(r.room_id);
+    if (!room) return reply.status(hotel_api_Status_NOT_FOUND);
+    std::vector<hotel_rooms_Unit> units;
+    for (RoomUnit& unit : room->users()) units.push_back(unit_message(*room, unit));
+    hotel_rooms_Answer a = result(hotel_rooms_Answer_units_tag);
+    a.result.units = {.units_count = pb_size_t(units.size()), .units = units.data()};
+    reply(answer_of(a));
+}
+
+// ---- for the staff ----
+
+void kick(Hotel& h, const api::Reply& reply, const hotel_rooms_Kick& r) {
+    User* u = h.users.find_by_id(r.user_id);
+    if (!u || !u->room) return reply.status(hotel_api_Status_NOT_FOUND);
+    kick_from_room(h, *u->room, *u, !r.not_told);
+    reply.status(hotel_api_Status_OK);
+}
+
+// Arcturus's :summon: out of their room, into this one past its checks, and the client sent there.
+void forward(Hotel& h, const api::Reply& reply, const hotel_rooms_Forward& r) {
+    User* u = h.users.find_by_id(r.user_id);
+    Room* room = h.rooms.find(r.room_id);
+    if (!u || !u->online() || !room) return reply.status(hotel_api_Status_NOT_FOUND);
+    if (u->room == room) return reply.status(hotel_api_Status_REFUSED);
+    if (u->room) leave_room(h, *u, false);
+    enter_room_past_checks(h, *u, *room);
+    send_to(*u, RoomIdComposer{packets::out::ROOM_FORWARD, room->id});
+    reply.status(hotel_api_Status_OK);
+}
+
+void room_alert(Hotel& h, const api::Reply& reply, const hotel_rooms_RoomAlert& r) {
+    Room* room = h.rooms.find(r.room_id);
+    if (!room) return reply.status(hotel_api_Status_NOT_FOUND);
+    const std::string text = r.text ? r.text : "";
+    for (RoomUnit& unit : room->users()) {
+        if (r.style == hotel_rooms_RoomAlert_Style_PLAIN) send_to(*unit.user, GenericAlertComposer{text});
+        else send_to(*unit.user, CodeMessageComposer{packets::out::ISSUE_CLOSE_NOTIFICATION, CodeMessageComposer::HANDLED, text});
+    }
+    reply.status(hotel_api_Status_OK);
+}
+
+// What changes is shown: a unit made invisible leaves everyone's view; one made visible comes back at the door, as Arcturus's
+// :invisible (RoomUnitTeleport to the door, then RoomUsers and its status to the room).
+void set_unit(Room& room, RoomUnit& unit, const hotel_rooms_SetUnit& r) {
+    if (r.has_can_walk) {
+        unit.can_walk = r.can_walk;
+        if (!unit.can_walk) walk_to(room, unit, unit.x, unit.y);  // stopped where it is
+    }
+    if (r.has_fast_walk) unit.fast_walk = r.fast_walk;
+    if (r.has_teleport) unit.teleport = r.teleport;
+    if (!r.has_invisible || r.invisible == unit.invisible) return;
+    unit.invisible = r.invisible;
+    if (unit.invisible) return send_room(room, RoomUserRemoveComposer{unit.id});
+    if (room.model_data) {
+        unit.path.clear();
+        unit.x = unit.goal_x = room.model_data->door_x();
+        unit.y = unit.goal_y = room.model_data->door_y();
+        unit.z = tile_stack_height(room, unit.x, unit.y);
+    }
+    const std::span<const RoomUnit> one{&unit, 1};
+    send_room(room, RoomUsersComposer{one});
+    send_room(room, RoomUserStatusComposer{one});
+}
+
+// Said to the room as the unit, as Arcturus's RoomUserTalkComposer sent to the room: no chat range, filter or wired.
+void say(Room& room, RoomUnit& unit, const hotel_rooms_Say& r) {
+    const uint16_t header = r.shout ? packets::out::ROOM_USER_SHOUT : packets::out::ROOM_USER_TALK;
+    send_room(room, RoomChatComposer{header, unit.id, r.text ? r.text : "", 0, r.bubble});
 }
 
 // The request's unit, given to what is done to it; NOT_FOUND when there is none.
@@ -190,17 +283,8 @@ void release(Hotel& h, int32_t user_id) {
     }
 }
 
-// The line's verdict: taken, it is never said; given back, it is said, once the user's lines before it are.
 void give_verdict(Hotel& h, const api::Reply& reply, const hotel_rooms_Verdict& r) {
-    std::vector<HeldLine>& held = h.rooms_api.held;
-    const auto it = std::ranges::find_if(held, [&](const HeldLine& l) {
-        return l.id == r.line_id && l.client == reply.client() && l.verdict == HeldLine::Verdict::Waiting;
-    });
-    if (it == held.end()) return reply.status(hotel_api_Status_NOT_FOUND);  // too late: given back already
-    it->verdict = r.taken ? HeldLine::Verdict::Taken : HeldLine::Verdict::Said;
-    const int32_t user_id = it->user_id;
-    reply.status(hotel_api_Status_OK);
-    release(h, user_id);
+    reply.status(give(h, reply.client(), r.line_id, r.taken) ? hotel_api_Status_OK : hotel_api_Status_NOT_FOUND);
 }
 
 void whisper(Hotel& h, const api::Reply& reply, const hotel_rooms_Whisper& r) {
@@ -251,23 +335,57 @@ void serve(Hotel& h, const api::Reply& reply, const hotel_rooms_Request& request
                              [&](Room& room, RoomUnit& unit) { give_hand_item(room, unit, c.give_hand_item.item); });
         case hotel_rooms_Request_pick_up_tag: return pick_up_item(h, reply, c.pick_up);
         case hotel_rooms_Request_reload_tag: return reload(h, reply, c.reload);
+        case hotel_rooms_Request_get_units_tag: return get_units(h, reply, c.get_units);
+        case hotel_rooms_Request_kick_tag: return kick(h, reply, c.kick);
+        case hotel_rooms_Request_forward_tag: return forward(h, reply, c.forward);
+        case hotel_rooms_Request_room_alert_tag: return room_alert(h, reply, c.room_alert);
+        case hotel_rooms_Request_dance_tag:
+            if (c.dance.dance < 0 || c.dance.dance > 4) return reply.status(hotel_api_Status_BAD_REQUEST);
+            return with_unit(h, reply, c.dance.user_id, [&](Room& room, RoomUnit& unit) { set_dance(room, unit, c.dance.dance); });
+        case hotel_rooms_Request_set_unit_tag:
+            return with_unit(h, reply, c.set_unit.user_id, [&](Room& room, RoomUnit& unit) { set_unit(room, unit, c.set_unit); });
+        case hotel_rooms_Request_say_tag:
+            return with_unit(h, reply, c.say.user_id, [&](Room& room, RoomUnit& unit) { say(room, unit, c.say); });
+        case hotel_rooms_Request_walk_to_tag:
+            return with_unit(h, reply, c.walk_to.user_id, [&](Room& room, RoomUnit& unit) {
+                if (room.model_data && is_tile(*room.model_data, c.walk_to.x, c.walk_to.y)) walk_to(room, unit, c.walk_to.x, c.walk_to.y);
+            });
         default: return reply.status(hotel_api_Status_BAD_REQUEST);
     }
+}
+
+uint32_t hold(Hotel& h, Room& room, RoomUnit& unit, api::ClientId client, const std::string& message, int32_t emotion, int32_t bubble,
+              bool shout) {
+    State& s = h.rooms_api;
+    const uint32_t id = s.next_line++;
+    if (s.next_line == 0) s.next_line = 1;
+    s.held.push_back({id, client, unit.user ? unit.user->id : 0, room.id, message, emotion, bubble, shout, platform::now_us() + HELD_US,
+                      client ? HeldLine::Verdict::Waiting : HeldLine::Verdict::Said});
+    return id;
+}
+
+bool give(Hotel& h, api::ClientId client, uint32_t line_id, bool taken) {
+    std::vector<HeldLine>& held = h.rooms_api.held;
+    const auto it = std::ranges::find_if(held, [&](const HeldLine& l) {
+        return l.id == line_id && l.client == client && l.verdict == HeldLine::Verdict::Waiting;
+    });
+    if (it == held.end()) return false;
+    it->verdict = taken ? HeldLine::Verdict::Taken : HeldLine::Verdict::Said;
+    release(h, it->user_id);
+    return true;
 }
 
 bool intercept(Hotel& h, Room& room, RoomUnit& unit, std::string_view said, const std::string& message, int32_t emotion, int32_t bubble,
                bool shout) {
     State& s = h.rooms_api;
     if (!unit.user) return false;
+    if (commands_api::dispatch(h, room, unit, said, message, emotion, bubble, shout)) return true;  // Arcturus's commands come first
     const int32_t user_id = unit.user->id;
     const auto by = std::ranges::find_if(s.interceptors, [&](const Interceptor& i) { return said.starts_with(i.prefix); });
     const bool behind = std::ranges::find(s.held, user_id, &HeldLine::user_id) != s.held.end();
     if (by == s.interceptors.end() && !behind) return false;
-    const uint32_t id = s.next_line++;
-    if (s.next_line == 0) s.next_line = 1;
     const api::ClientId client = by == s.interceptors.end() ? 0 : by->client;
-    s.held.push_back({id, client, user_id, room.id, message, emotion, bubble, shout, platform::now_us() + HELD_US,
-                      client ? HeldLine::Verdict::Waiting : HeldLine::Verdict::Said});
+    const uint32_t id = hold(h, room, unit, client, message, emotion, bubble, shout);
     if (!client) return true;  // said once those before it are
     const std::string text(said);
     hotel_api_Event e = hotel_api_Event_init_zero;

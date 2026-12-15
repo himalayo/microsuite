@@ -29,6 +29,15 @@ message Request {
 
     PickUp pick_up = 30;
     Reload reload = 31;
+
+    GetUnits get_units = 40;
+    Kick kick = 41;
+    Forward forward = 42;
+    RoomAlert room_alert = 43;
+    Dance dance = 44;
+    SetUnit set_unit = 45;
+    Say say = 46;
+    WalkTo walk_to = 47;
   }
 }
 
@@ -40,6 +49,7 @@ message Answer {
     Tile tile = 4;
     Items items = 5;
     Count count = 6;
+    Units units = 7;
   }
 }
 
@@ -63,6 +73,11 @@ message Room {
   bool hide_wired = 7;       // its wired is not shown
   int32 roller_speed = 8;
   bool allow_bots_walk = 9;  // its bots may walk on their own (not saved)
+  string name = 10;
+  int32 users_max = 11;
+  bool muted = 12;           // only those with rights are heard (not saved)
+  int32 door_x = 13;
+  int32 door_y = 14;
 }
 
 // What is set changes, and is saved; the rest stays. hide_wired removes the wired from everyone's view, or shows it again.
@@ -72,6 +87,8 @@ message SetRoom {
   optional bool hide_wired = 3;
   optional int32 roller_speed = 4;
   optional bool allow_bots_walk = 5;
+  optional int32 users_max = 6;
+  optional bool muted = 7;
 }
 
 // What the user may do in the room.
@@ -101,6 +118,12 @@ message Unit {
   double sit_height = 9;      // what it sits at, when sitting
   bool riding = 10;           // on a horse
   bool can_force_posture = 11;  // may be made to sit or lie where it is (not in water)
+  int32 user_id = 12;
+  int32 effect = 13;          // the effect worn, 0 for none
+  bool can_walk = 14;         // not frozen
+  bool fast_walk = 15;        // two tiles a step
+  bool teleport = 16;         // goes straight to the tile it is sent to
+  bool invisible = 17;        // nobody sees it
 }
 
 // Arcturus's updateHabbo: no longer sitting where there is nothing to sit on, and its status sent to the room.
@@ -147,6 +170,54 @@ message Item {
   string interaction = 3;  // its interaction type (items_base.interaction_type), lower case
   bool wall = 4;
 }
+
+// ---- for the staff ----
+
+// The users' units in the room, in the order they came in.
+message GetUnits { int32 room_id = 1; }
+message Units { repeated Unit units = 1; }
+
+// Out of the room they are in, as Arcturus's kickHabbo: told so (unless not told), and walked to the door.
+message Kick { int32 user_id = 1; bool not_told = 2; }
+
+// Out of the room they are in, and into this one past its door, lock and limit (only a ban keeps them out), as a summons: the
+// client is sent there (ForwardToRoom).
+message Forward { int32 user_id = 1; int32 room_id = 2; }
+
+// To everyone in the room: as a moderator's (ModToolIssueHandled), or a plain alert.
+message RoomAlert {
+  int32 room_id = 1;
+  string text = 2;
+  enum Style {
+    MODERATOR = 0;
+    PLAIN = 1;
+  }
+  Style style = 3;
+}
+
+// Dancing (1 to 4), or not (0); the room is shown.
+message Dance { int32 user_id = 1; int32 dance = 2; }
+
+// What is set changes; the rest stays. invisible hides the unit from the room, or brings it back at the door, as Arcturus's
+// :invisible does.
+message SetUnit {
+  int32 user_id = 1;
+  optional bool can_walk = 2;
+  optional bool fast_walk = 3;
+  optional bool teleport = 4;
+  optional bool invisible = 5;
+}
+
+// Said by the unit to everyone in the room, as Arcturus's RoomUserTalkComposer sent to the room: no chat range, filter or wired.
+message Say {
+  int32 user_id = 1;
+  string text = 2;
+  int32 bubble = 3;
+  bool shout = 4;
+}
+
+// Walking to the tile, as a click there.
+message WalkTo { int32 user_id = 1; int32 x = 2; int32 y = 3; }
 
 // Back to its owner's inventory, as Arcturus's pickUpItem: the room is told, and the owner if they are online.
 message PickUp { int32 room_id = 1; int32 item_id = 2; }

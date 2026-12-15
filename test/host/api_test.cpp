@@ -93,7 +93,8 @@ hotel_api_Request verdict_request(uint32_t line_id, bool taken) {
 
 // A client that intercepts '!' and keeps the ids of the lines it is told of, answering none.
 struct Holder {
-    explicit Holder(Local::Runs runs = Local::Runs::Posted) : api(g_hotel.api, {.runs = runs}) {
+    explicit Holder(Local::Runs runs = Local::Runs::Posted)
+        : api(g_hotel.api, {.runs = runs, .grants = hotel::api::Grants().module(hotel_api_Request_rooms_tag)}) {
         api.on_event([this](const hotel_api_Event& e) {
             if (e.which_module == hotel_api_Event_rooms_tag && e.module.rooms.which_event == hotel_rooms_Event_intercepted_tag)
                 lines.push_back(e.module.rooms.event.intercepted.line_id);
@@ -171,7 +172,7 @@ void too_slow_is_disconnected() {
     enter(83, *room);
     // A client that never reads what it is sent: a bare link, its requests encoded by hand.
     auto link = std::make_shared<hotel::api::Link>();
-    const hotel::api::ClientId id = g_hotel.api.connect(link);
+    const hotel::api::ClientId id = g_hotel.api.connect(link, hotel::api::Grants::all());
     const auto send = [&](const hotel_api_Request& request) {
         hotel_api_ToHotel m = hotel_api_ToHotel_init_zero;
         m.which_message = hotel_api_ToHotel_request_tag;
@@ -215,7 +216,7 @@ void own_thread() {
     enter(85, *room);
     {
         // Answers on its own thread, as soon as it is told: given back.
-        Local client(g_hotel.api, {.runs = Local::Runs::OwnThread, .name = "api_test"});
+        Local client(g_hotel.api, {.runs = Local::Runs::OwnThread, .name = "api_test", .grants = hotel::api::Grants::all()});
         client.on_event([&client](const hotel_api_Event& e) {
             if (e.which_module == hotel_api_Event_rooms_tag && e.module.rooms.which_event == hotel_rooms_Event_intercepted_tag)
                 client.call(verdict_request(e.module.rooms.event.intercepted.line_id, false));
@@ -237,8 +238,54 @@ void own_thread() {
     end({84, 85});
 }
 
+// A client is served what it was granted, and refused the rest: nothing, all of a module, or some of its calls.
+void only_what_is_granted() {
+    begin();
+    hotel_api_Request count = hotel_api_Request_init_zero;
+    count.which_module = hotel_api_Request_users_tag;
+    count.module.users.which_call = hotel_users_Request_count_online_tag;
+    hotel_api_Request alert = hotel_api_Request_init_zero;
+    alert.which_module = hotel_api_Request_users_tag;
+    alert.module.users.which_call = hotel_users_Request_alert_tag;
+    alert.module.users.call.alert = {.user_id = 1, .text = const_cast<char*>("hi")};
+    hotel_api_Request room = hotel_api_Request_init_zero;
+    room.which_module = hotel_api_Request_rooms_tag;
+    room.module.rooms.which_call = hotel_rooms_Request_count_active_tag;
+    const auto status_of = [](Local& client, const hotel_api_Request& r) {
+        hotel_api_Status status = hotel_api_Status_UNAVAILABLE;
+        bool answered = false;
+        CHECK(client.call(r, [&](const hotel_api_Answer& a) {
+            status = a.status;
+            answered = true;
+        }));
+        fake::run_posted();
+        CHECK(answered);
+        return status;
+    };
+    {
+        Local none(g_hotel.api, {.runs = Local::Runs::Posted});
+        CHECK(status_of(none, count) == hotel_api_Status_REFUSED);
+        CHECK(status_of(none, room) == hotel_api_Status_REFUSED);
+    }
+    {
+        Local some(g_hotel.api, {.runs = Local::Runs::Posted,
+                                 .grants = hotel::api::Grants()
+                                               .module(hotel_api_Request_rooms_tag)
+                                               .calls(hotel_api_Request_users_tag, {hotel_users_Request_count_online_tag})});
+        CHECK(status_of(some, count) == hotel_api_Status_OK);
+        CHECK(status_of(some, room) == hotel_api_Status_OK);
+        CHECK(status_of(some, alert) == hotel_api_Status_REFUSED);
+    }
+    {
+        Local all(g_hotel.api, {.runs = Local::Runs::Posted, .grants = hotel::api::Grants::all()});
+        CHECK(status_of(all, alert) != hotel_api_Status_REFUSED);
+    }
+    end({});
+}
+
 }  // namespace
 
 int main() {
-    return run_tests({{"lines_in_order", lines_in_order}, {"too_slow_is_disconnected", too_slow_is_disconnected}, {"own_thread", own_thread}});
+    return run_tests({{"lines_in_order", lines_in_order}, {"too_slow_is_disconnected", too_slow_is_disconnected}, {"own_thread", own_thread},
+                      {"only_what_is_granted", only_what_is_granted}});
 }

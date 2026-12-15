@@ -294,9 +294,10 @@ public:
     explicit RoomUsersComposer(std::span<const RoomUnit> units) : Composer(packets::out::ROOM_USERS), units_(units) {}
 protected:
     void body(Writer& w) const override {
-        w.i32(int32_t(std::ranges::count_if(units_, &RoomUnit::is_user)));
+        const auto shown = [](const RoomUnit& u) { return u.is_user() && !u.invisible; };
+        w.i32(int32_t(std::ranges::count_if(units_, shown)));
         for (const RoomUnit& u : units_)
-            if (u.is_user()) detail::write_room_user(w, u);
+            if (shown(u)) detail::write_room_user(w, u);
     }
 private:
     std::span<const RoomUnit> units_;

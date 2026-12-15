@@ -1,0 +1,31 @@
+// The moderation module's API (hotel/moderation): sanctions, as hAPI's Moderation service.
+syntax = "proto3";
+package hotel.moderation;
+
+message Request {
+  oneof call {
+    Mute mute = 1;
+    Unmute unmute = 2;
+  }
+}
+
+message Answer {
+  oneof result {
+    Unmuted unmuted = 1;
+  }
+}
+
+message Event {
+  oneof event {
+    Nothing nothing = 1;  // none yet
+  }
+}
+message Nothing {}
+
+// Muted hotel-wide for seconds more, as Arcturus's Habbo.mute: told how long (FloodCounter, RemainingMute). REFUSED for a user
+// whose rank may not be muted, NOT_FOUND for one offline.
+message Mute { int32 user_id = 1; int32 seconds = 2; }
+
+// No longer muted, hotel-wide or in the room they are in, as Arcturus's :unmute; told they may talk (FloodCounter).
+message Unmute { int32 user_id = 1; }
+message Unmuted { bool was_muted = 1; }

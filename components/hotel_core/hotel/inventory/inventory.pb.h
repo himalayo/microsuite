@@ -14,13 +14,6 @@ typedef struct _hotel_inventory_Nothing {
     char dummy_field;
 } hotel_inventory_Nothing;
 
-typedef struct _hotel_inventory_Answer {
-    pb_size_t which_result;
-    union {
-        hotel_inventory_Nothing nothing;
-    } result;
-} hotel_inventory_Answer;
-
 typedef struct _hotel_inventory_Event {
     pb_size_t which_event;
     union {
@@ -51,6 +44,13 @@ typedef struct _hotel_inventory_NotifyNew {
     int32_t *item_ids;
 } hotel_inventory_NotifyNew;
 
+/* The badge, online or not, as Arcturus's addBadge: unless they have it; one online is sent it, shown it as new, and told in a
+ bubble (with the text commands.generic.cmd_badge.received). */
+typedef struct _hotel_inventory_GiveBadge {
+    int32_t user_id;
+    char *code;
+} hotel_inventory_GiveBadge;
+
 typedef struct _hotel_inventory_Request {
     pb_size_t which_call;
     union {
@@ -58,8 +58,21 @@ typedef struct _hotel_inventory_Request {
         hotel_inventory_ShowItems show_items;
         hotel_inventory_Refresh refresh;
         hotel_inventory_NotifyNew notify_new;
+        hotel_inventory_GiveBadge give_badge;
     } call;
 } hotel_inventory_Request;
+
+typedef struct _hotel_inventory_Given {
+    bool given;
+} hotel_inventory_Given;
+
+typedef struct _hotel_inventory_Answer {
+    pb_size_t which_result;
+    union {
+        hotel_inventory_Nothing nothing;
+        hotel_inventory_Given given;
+    } result;
+} hotel_inventory_Answer;
 
 
 #ifdef __cplusplus
@@ -75,6 +88,8 @@ extern "C" {
 #define hotel_inventory_ShowItems_init_default   {0, 0}
 #define hotel_inventory_Refresh_init_default     {0}
 #define hotel_inventory_NotifyNew_init_default   {0, 0, NULL}
+#define hotel_inventory_GiveBadge_init_default   {0, NULL}
+#define hotel_inventory_Given_init_default       {0}
 #define hotel_inventory_Request_init_zero        {0, {hotel_inventory_EmptyItems_init_zero}}
 #define hotel_inventory_Answer_init_zero         {0, {hotel_inventory_Nothing_init_zero}}
 #define hotel_inventory_Event_init_zero          {0, {hotel_inventory_Nothing_init_zero}}
@@ -83,9 +98,10 @@ extern "C" {
 #define hotel_inventory_ShowItems_init_zero      {0, 0}
 #define hotel_inventory_Refresh_init_zero        {0}
 #define hotel_inventory_NotifyNew_init_zero      {0, 0, NULL}
+#define hotel_inventory_GiveBadge_init_zero      {0, NULL}
+#define hotel_inventory_Given_init_zero          {0}
 
 /* Field tags (for use in manual encoding/decoding) */
-#define hotel_inventory_Answer_nothing_tag       1
 #define hotel_inventory_Event_none_tag           1
 #define hotel_inventory_EmptyItems_user_id_tag   1
 #define hotel_inventory_ShowItems_to_user_tag    1
@@ -93,29 +109,39 @@ extern "C" {
 #define hotel_inventory_Refresh_user_id_tag      1
 #define hotel_inventory_NotifyNew_user_id_tag    1
 #define hotel_inventory_NotifyNew_item_ids_tag   2
+#define hotel_inventory_GiveBadge_user_id_tag    1
+#define hotel_inventory_GiveBadge_code_tag       2
 #define hotel_inventory_Request_empty_items_tag  1
 #define hotel_inventory_Request_show_items_tag   2
 #define hotel_inventory_Request_refresh_tag      3
 #define hotel_inventory_Request_notify_new_tag   4
+#define hotel_inventory_Request_give_badge_tag   5
+#define hotel_inventory_Given_given_tag          1
+#define hotel_inventory_Answer_nothing_tag       1
+#define hotel_inventory_Answer_given_tag         2
 
 /* Struct field encoding specification for nanopb */
 #define hotel_inventory_Request_FIELDLIST(X, a) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (call,empty_items,call.empty_items),   1) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (call,show_items,call.show_items),   2) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (call,refresh,call.refresh),   3) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (call,notify_new,call.notify_new),   4)
+X(a, STATIC,   ONEOF,    MESSAGE,  (call,notify_new,call.notify_new),   4) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (call,give_badge,call.give_badge),   5)
 #define hotel_inventory_Request_CALLBACK NULL
 #define hotel_inventory_Request_DEFAULT NULL
 #define hotel_inventory_Request_call_empty_items_MSGTYPE hotel_inventory_EmptyItems
 #define hotel_inventory_Request_call_show_items_MSGTYPE hotel_inventory_ShowItems
 #define hotel_inventory_Request_call_refresh_MSGTYPE hotel_inventory_Refresh
 #define hotel_inventory_Request_call_notify_new_MSGTYPE hotel_inventory_NotifyNew
+#define hotel_inventory_Request_call_give_badge_MSGTYPE hotel_inventory_GiveBadge
 
 #define hotel_inventory_Answer_FIELDLIST(X, a) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (result,nothing,result.nothing),   1)
+X(a, STATIC,   ONEOF,    MESSAGE,  (result,nothing,result.nothing),   1) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (result,given,result.given),   2)
 #define hotel_inventory_Answer_CALLBACK NULL
 #define hotel_inventory_Answer_DEFAULT NULL
 #define hotel_inventory_Answer_result_nothing_MSGTYPE hotel_inventory_Nothing
+#define hotel_inventory_Answer_result_given_MSGTYPE hotel_inventory_Given
 
 #define hotel_inventory_Event_FIELDLIST(X, a) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (event,none,event.none),   1)
@@ -150,6 +176,17 @@ X(a, POINTER,  REPEATED, INT32,    item_ids,          2)
 #define hotel_inventory_NotifyNew_CALLBACK NULL
 #define hotel_inventory_NotifyNew_DEFAULT NULL
 
+#define hotel_inventory_GiveBadge_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, INT32,    user_id,           1) \
+X(a, POINTER,  SINGULAR, STRING,   code,              2)
+#define hotel_inventory_GiveBadge_CALLBACK NULL
+#define hotel_inventory_GiveBadge_DEFAULT NULL
+
+#define hotel_inventory_Given_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, BOOL,     given,             1)
+#define hotel_inventory_Given_CALLBACK NULL
+#define hotel_inventory_Given_DEFAULT NULL
+
 extern const pb_msgdesc_t hotel_inventory_Request_msg;
 extern const pb_msgdesc_t hotel_inventory_Answer_msg;
 extern const pb_msgdesc_t hotel_inventory_Event_msg;
@@ -158,6 +195,8 @@ extern const pb_msgdesc_t hotel_inventory_EmptyItems_msg;
 extern const pb_msgdesc_t hotel_inventory_ShowItems_msg;
 extern const pb_msgdesc_t hotel_inventory_Refresh_msg;
 extern const pb_msgdesc_t hotel_inventory_NotifyNew_msg;
+extern const pb_msgdesc_t hotel_inventory_GiveBadge_msg;
+extern const pb_msgdesc_t hotel_inventory_Given_msg;
 
 /* Defines for backwards compatibility with code written before nanopb-0.4.0 */
 #define hotel_inventory_Request_fields &hotel_inventory_Request_msg
@@ -168,14 +207,18 @@ extern const pb_msgdesc_t hotel_inventory_NotifyNew_msg;
 #define hotel_inventory_ShowItems_fields &hotel_inventory_ShowItems_msg
 #define hotel_inventory_Refresh_fields &hotel_inventory_Refresh_msg
 #define hotel_inventory_NotifyNew_fields &hotel_inventory_NotifyNew_msg
+#define hotel_inventory_GiveBadge_fields &hotel_inventory_GiveBadge_msg
+#define hotel_inventory_Given_fields &hotel_inventory_Given_msg
 
 /* Maximum encoded size of messages (where known) */
 /* hotel_inventory_Request_size depends on runtime parameters */
 /* hotel_inventory_NotifyNew_size depends on runtime parameters */
+/* hotel_inventory_GiveBadge_size depends on runtime parameters */
 #define HOTEL_INVENTORY_HOTEL_INVENTORY_INVENTORY_PB_H_MAX_SIZE hotel_inventory_ShowItems_size
-#define hotel_inventory_Answer_size              2
+#define hotel_inventory_Answer_size              4
 #define hotel_inventory_EmptyItems_size          11
 #define hotel_inventory_Event_size               2
+#define hotel_inventory_Given_size               2
 #define hotel_inventory_Nothing_size             0
 #define hotel_inventory_Refresh_size             11
 #define hotel_inventory_ShowItems_size           22

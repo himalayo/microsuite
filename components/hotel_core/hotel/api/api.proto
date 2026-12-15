@@ -4,11 +4,14 @@ syntax = "proto3";
 package hotel.api;
 
 import "hotel/bots/bots.proto";
+import "hotel/commands/commands.proto";
 import "hotel/common/settings.proto";
 import "hotel/inventory/inventory.proto";
+import "hotel/moderation/moderation.proto";
 import "hotel/pets/pets.proto";
 import "hotel/rooms/rooms.proto";
 import "hotel/users/users.proto";
+import "hotel/wallet/wallet.proto";
 
 // A client's request. id comes back on its Answer; 0 for none wanted.
 message Request {
@@ -20,6 +23,9 @@ message Request {
     hotel.bots.Request bots = 13;
     hotel.pets.Request pets = 14;
     hotel.settings.Request settings = 15;
+    hotel.commands.Request commands = 16;
+    hotel.wallet.Request wallet = 17;
+    hotel.moderation.Request moderation = 18;
   }
 }
 
@@ -34,6 +40,9 @@ message Answer {
     hotel.bots.Answer bots = 13;
     hotel.pets.Answer pets = 14;
     hotel.settings.Answer settings = 15;
+    hotel.commands.Answer commands = 16;
+    hotel.wallet.Answer wallet = 17;
+    hotel.moderation.Answer moderation = 18;
   }
 }
 
@@ -54,6 +63,9 @@ message Event {
     hotel.bots.Event bots = 13;
     hotel.pets.Event pets = 14;
     hotel.settings.Event settings = 15;
+    hotel.commands.Event commands = 16;
+    hotel.wallet.Event wallet = 17;
+    hotel.moderation.Event moderation = 18;
   }
 }
 

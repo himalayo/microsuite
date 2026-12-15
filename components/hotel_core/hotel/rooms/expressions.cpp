@@ -16,14 +16,13 @@ constexpr int32_t ACTION_IDLE = 5;
 constexpr int32_t ACTION_THUMB_UP = 7;
 constexpr int32_t ACTION_LAST = 7;  // Arcturus's RoomUserAction: an unknown action is NONE, 0
 
-// Arcturus's Room.dance: told only when it changes.
+}  // namespace
+
 void set_dance(Room& room, RoomUnit& unit, int32_t dance) {
     if (unit.dance == dance) return;
     unit.dance = dance;
     send_room(room, RoomUnitValueComposer{packets::out::ROOM_USER_DANCE, unit.id, dance});
 }
-
-}  // namespace
 
 void send_status(Room& room, RoomUnit& unit) {
     const uint16_t index[] = {uint16_t(&unit - room.units.data())};

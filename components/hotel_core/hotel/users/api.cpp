@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -6,6 +8,9 @@
 #include "hotel/common/text.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/moderation/moderation.hpp"
+#include "hotel/rooms/composers.hpp"
+#include "hotel/rooms/rooms.hpp"
+#include "hotel/users/appearance.hpp"
 #include "hotel/users/composers.hpp"
 
 namespace hotel::users_api {
@@ -74,15 +79,102 @@ User* find(Hotel& h, const hotel_users_GetUser& r) {
     return nullptr;
 }
 
+char* text_of(const std::string& s) { return const_cast<char*>(s.c_str()); }
+
+// A user as the API gives one; its strings point into the user, and into rank_name, which must outlive it.
+hotel_users_User user_of(const User& u, const std::string& rank_name) {
+    return {.id = u.id, .username = text_of(u.username()), .rank = u.rank().id, .online = u.online(),
+            .room_id = u.room ? u.room->id : 0, .club = u.inventory.club.active(core::now_us() / core::US_PER_S),
+            .can_trade = u.can_trade, .ignore_bots = u.settings.ignore_bots, .ignore_pets = u.settings.ignore_pets,
+            .chat_color = u.settings.chat_color, .rank_name = text_of(rank_name), .look = text_of(u.look()),
+            .gender = text_of(u.gender()), .motto = text_of(u.motto())};
+}
+
 void get_user(Hotel& h, const api::Reply& reply, const hotel_users_GetUser& r) {
     const User* u = find(h, r);
     if (!u) return reply.status(hotel_api_Status_NOT_FOUND);
-    const std::string name(u->username());
-    reply(answer_of(hotel_users_Answer_user_tag, [&](auto& a) {
-        a.user = {.id = u->id, .username = const_cast<char*>(name.c_str()), .rank = u->rank().id, .online = u->online(),
-                  .room_id = u->room ? u->room->id : 0, .club = u->inventory.club.active(core::now_us() / core::US_PER_S),
-                  .can_trade = u->can_trade, .ignore_bots = u->settings.ignore_bots, .ignore_pets = u->settings.ignore_pets,
-                  .chat_color = u->settings.chat_color};
+    const std::string rank_name(u->rank().name);
+    reply(answer_of(hotel_users_Answer_user_tag, [&](auto& a) { a.user = user_of(*u, rank_name); }));
+}
+
+// To every online user, as Arcturus's :ha (StaffAlertWithLinkComposer, Nitro's ModeratorMessage), or plain (GenericAlertComposer).
+void alert_all(Hotel& h, const api::Reply& reply, const hotel_users_AlertAll& r) {
+    const std::string text = r.text ? r.text : "", link = r.link ? r.link : "";
+    for (User& u : h.users)
+        if (u.id > 0 && u.online() && r.plain) send_to(u, GenericAlertComposer{text});
+        else if (u.id > 0 && u.online()) send_to(u, ModeratorMessageComposer{text, link});
+    reply.status(hotel_api_Status_OK);
+}
+
+void disconnect_user(Hotel& h, const api::Reply& reply, const hotel_users_Disconnect& r) {
+    const User* u = h.users.find_by_id(r.user_id);
+    Connection* c = u && u->online() ? connection_of(*u) : nullptr;
+    if (!c) return reply.status(hotel_api_Status_NOT_FOUND);
+    disconnect(*c);
+    reply.status(hotel_api_Status_OK);
+}
+
+void list_online(Hotel& h, const api::Reply& reply, const hotel_users_ListOnline& r) {
+    std::vector<const User*> found;
+    for (const User& u : h.users)
+        if (u.id > 0 && u.online() && u.rank().id >= r.min_rank) found.push_back(&u);
+    std::ranges::sort(found, {}, &User::id);
+    std::vector<std::string> rank_names;
+    rank_names.reserve(found.size());
+    std::vector<hotel_users_User> users;
+    for (const User* u : found) users.push_back(user_of(*u, rank_names.emplace_back(u->rank().name)));
+    reply(answer_of(hotel_users_Answer_users_tag, [&](auto& a) {
+        a.users.users_count = pb_size_t(users.size());
+        a.users.users = users.data();
+    }));
+}
+
+void set_look(Hotel& h, const api::Reply& reply, const hotel_users_SetLook& r) {
+    User* u = h.users.find_by_id(r.user_id);
+    if (!u) return reply.status(hotel_api_Status_NOT_FOUND);
+    const std::string_view look = r.look ? r.look : "", gender = r.gender ? r.gender : "";
+    if (look.empty() || look.size() > MAX_LOOK || (!gender.empty() && gender != "M" && gender != "F"))
+        return reply.status(hotel_api_Status_BAD_REQUEST);
+    u->set_look(look);
+    if (!gender.empty()) u->set_gender(gender);
+    if (!u->online()) return reply.status(hotel_api_Status_OK);
+    if (r.told == hotel_users_SetLook_Told_USER_DATA) send_to(*u, UserDataComposer{*u});
+    else send_to(*u, UpdateLookComposer{*u});
+    // The room shown them, as Arcturus's :faceless and :mimic do (RoomUserDataComposer): not LookSaved, which is the wardrobe's, and
+    // counts towards its achievement.
+    if (const RoomUnit* unit = u->room ? u->room->unit_of(*u) : nullptr) send_room(*u->room, RoomUserDataComposer{unit->id, *u});
+    reply.status(hotel_api_Status_OK);
+}
+
+void describe(Hotel& h, const api::Reply& reply, const hotel_users_Describe& r) {
+    hotel_users_GetUser by = hotel_users_GetUser_init_zero;
+    by.which_by = r.which_by == hotel_users_Describe_username_tag ? hotel_users_GetUser_username_tag : hotel_users_GetUser_user_id_tag;
+    if (r.which_by == hotel_users_Describe_username_tag) by.by.username = r.by.username;
+    else by.by.user_id = r.by.user_id;
+    const User* u = find(h, by);
+    if (!u) return reply.status(hotel_api_Status_NOT_FOUND);
+    const int64_t now_s = core::now_us() / core::US_PER_S, to_unix = core::unix_offset_s();
+    const std::string rank_name(u->rank().name);
+    std::vector<hotel_users_Currency> currencies;
+    for (const int32_t type : DEFAULT_CURRENCIES) currencies.push_back({type, u->currency(type)});
+    const std::string none;
+    reply(answer_of(hotel_users_Answer_details_tag, [&](auto& a) {
+        hotel_users_Details& d = a.details;
+        d.has_user = true;
+        d.user = user_of(*u, rank_name);
+        d.achievement_score = u->achievement_score();
+        d.total_bans = u->moderation.bans;
+        d.banned = u->moderation.banned(now_s);
+        d.ban_reason = text_of(u->moderation.ban_reason);
+        d.banned_until_s = u->moderation.banned_until_s ? u->moderation.banned_until_s + to_unix : 0;
+        d.credits = u->credits();
+        d.currencies_count = pb_size_t(currencies.size());
+        d.currencies = currencies.data();
+        d.room_name = text_of(u->room ? u->room->name : none);
+        d.respect_left = int32_t(u->respect_points_to_give());
+        d.pet_respect_left = int32_t(u->pet_respect_points_to_give());
+        d.created_s = u->created_s + to_unix;
+        d.last_online_s = u->last_online_s + to_unix;
     }));
 }
 
@@ -137,6 +229,11 @@ void serve(Hotel& h, const api::Reply& reply, const hotel_users_Request& request
                     messages.emplace_back(c.show_messages.messages[i] ? c.show_messages.messages[i] : "");
                 send_to(u, MessagesForYouComposer{std::move(messages)});
             });
+        case hotel_users_Request_alert_all_tag: return alert_all(h, reply, c.alert_all);
+        case hotel_users_Request_disconnect_tag: return disconnect_user(h, reply, c.disconnect);
+        case hotel_users_Request_list_online_tag: return list_online(h, reply, c.list_online);
+        case hotel_users_Request_set_look_tag: return set_look(h, reply, c.set_look);
+        case hotel_users_Request_describe_tag: return describe(h, reply, c.describe);
         case hotel_users_Request_send_perks_tag:
             return to_online(h, reply, c.send_perks.user_id, [](User& u) { send_to(u, UserPerksComposer{u}); });
         default: return reply.status(hotel_api_Status_BAD_REQUEST);

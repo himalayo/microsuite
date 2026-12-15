@@ -49,10 +49,17 @@ struct State {
 void serve(Hotel& h, const api::Reply& reply, const hotel_rooms_Request& request);
 void listen(Hotel& h);
 
-// The line, said aloud by the unit (said as the packet had it; message as it would be said), held when a client intercepts it:
-// true then, and it is said once the client gives it back, or never.
+// The line, said aloud by the unit (said as the packet had it; message as it would be said), held when it is a command a client
+// serves (hotel/commands/api.hpp) or a client intercepts it: true then, and it is said once the client gives it back, or never.
 bool intercept(Hotel& h, Room& room, RoomUnit& unit, std::string_view said, const std::string& message, int32_t emotion, int32_t bubble,
                bool shout);
+
+// The line held for the client's verdict, behind the user's lines held before it: its id.
+uint32_t hold(Hotel& h, Room& room, RoomUnit& unit, api::ClientId client, const std::string& message, int32_t emotion, int32_t bubble,
+              bool shout);
+// The verdict on a line the client holds: taken, never said; given back, said once the user's lines before it are. False when it
+// has none waiting (given back already, for it was too late).
+bool give(Hotel& h, api::ClientId client, uint32_t line_id, bool taken);
 
 }  // namespace rooms_api
 }  // namespace hotel

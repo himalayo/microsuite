@@ -653,6 +653,19 @@ hotel.update({
         say(":empty Yes Bob", carol=True), say(":about"), say(":REPEAT   "), say(":"), say(": sit"), TICK, say(":ejectall"),
         say(":pickall"), SETTLE, say(":reload"), SETTLE, TICK * 2,
     ]),
+    # Carol, an Administrator, says the staff's commands (components/hotel_staff), to Alice and Bob, and some to nobody.
+    "world_staff_commands": IN_ROOM + b"".join([
+        say(":alert Bob behave", carol=True), say(":ha hello", carol=True), say(":roomalert hi", carol=True),
+        say(":credits Bob 100", carol=True), say(":pixels Bob 5", carol=True), say(":points Bob 5 0", carol=True),
+        say(":badge Bob ADM", carol=True), say(":badge Nobody ADM", carol=True), say(":freeze Bob", carol=True), TICK,
+        say(":freeze Bob", carol=True), say(":mute Bob 2", carol=True), say(":unmute Bob", carol=True), say(":roommute", carol=True),
+        say(":roommute", carol=True), say(":setmax 30", carol=True), say(":roomdance 2", carol=True), say(":roomeffect 4", carol=True),
+        say(":say Bob hi", carol=True), say(":pull Bob", carol=True), say(":push Bob", carol=True), TICK * 2,
+        say(":faceless", carol=True), say(":mimic Alice", carol=True), say(":moonwalk", carol=True), say(":fastwalk", carol=True),
+        say(":teleport", carol=True), TICK, say(":invisible", carol=True), TICK, say(":invisible", carol=True),
+        say(":userinfo Bob", carol=True), say(":staffonline", carol=True), say(":transform", carol=True), say(":summon Bob", carol=True),
+        say(":kickall bye", carol=True), TICK * 4, say(":disconnect Bob", carol=True), SETTLE, TICK,
+    ]),
     "world_room_settings": IN_ROOM + b"".join([
         pkt("GET_ROOM_SETTINGS", i32(ROOM)), pkt("GET_ROOM_FILTER_WORDS", i32(ROOM)),
         pkt("MODIFY_ROOM_FILTER_WORDS", i32(ROOM) + i8(1) + s("worse")), pkt("ROOM_LIKE", bob=True), pkt("SET_HOME_ROOM", i32(ROOM)),
@@ -671,8 +684,9 @@ print("world: test/fuzz/world.inc")
 (ROOT / "test/fuzz/dicts/hotel_fuzz.dict").write_text(
     "# Written by test/fuzz/make_seeds.py: the hotel's incoming headers, big-endian, as hotel_fuzz's packet ops carry them.\n"
     + "".join(f'{name.lower()}="\\x{v >> 8:02X}\\x{v & 0xFF:02X}"\n' for name, v in sorted(IN.items(), key=lambda x: x[1])))
-# And every command key (components/hotel_commands/arcturus.cpp's Keys arrays), as said: ':' and the key.
-COMMAND_KEYS = sorted({k for keys in re.findall(r"constexpr Keys<\d+> \w+\{([^}]*)\}", (ROOT / "components/hotel_commands/arcturus.cpp").read_text())
+# And every command key (the Keys arrays of the members' and the staff's commands), as said: ':' and the key.
+COMMAND_KEYS = sorted({k for source in ("components/hotel_commands/arcturus.cpp", "components/hotel_staff/staff.cpp")
+                       for keys in re.findall(r"constexpr Keys<\d+> \w+\{([^}]*)\}", (ROOT / source).read_text())
                        for k in re.findall(r'"([^"]+)"', keys)})
 with (ROOT / "test/fuzz/dicts/hotel_fuzz.dict").open("a") as f:
     f.write("".join(f'command_{k}=":{k}"\n' for k in COMMAND_KEYS))

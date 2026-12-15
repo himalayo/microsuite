@@ -81,6 +81,33 @@ PB_BIND(hotel_rooms_Items, hotel_rooms_Items, AUTO)
 PB_BIND(hotel_rooms_Item, hotel_rooms_Item, AUTO)
 
 
+PB_BIND(hotel_rooms_GetUnits, hotel_rooms_GetUnits, AUTO)
+
+
+PB_BIND(hotel_rooms_Units, hotel_rooms_Units, AUTO)
+
+
+PB_BIND(hotel_rooms_Kick, hotel_rooms_Kick, AUTO)
+
+
+PB_BIND(hotel_rooms_Forward, hotel_rooms_Forward, AUTO)
+
+
+PB_BIND(hotel_rooms_RoomAlert, hotel_rooms_RoomAlert, AUTO)
+
+
+PB_BIND(hotel_rooms_Dance, hotel_rooms_Dance, AUTO)
+
+
+PB_BIND(hotel_rooms_SetUnit, hotel_rooms_SetUnit, AUTO)
+
+
+PB_BIND(hotel_rooms_Say, hotel_rooms_Say, AUTO)
+
+
+PB_BIND(hotel_rooms_WalkTo, hotel_rooms_WalkTo, AUTO)
+
+
 PB_BIND(hotel_rooms_PickUp, hotel_rooms_PickUp, AUTO)
 
 
@@ -97,6 +124,8 @@ PB_BIND(hotel_rooms_Verdict, hotel_rooms_Verdict, AUTO)
 
 
 PB_BIND(hotel_rooms_Whisper, hotel_rooms_Whisper, AUTO)
+
+
 
 
 

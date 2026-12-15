@@ -12,13 +12,33 @@
 
 namespace hotel {
 
+namespace {
+
+// Arcturus's walk with cmdTeleport: straight onto the tile, at its height, whatever is between; Arcturus shows it rolling there
+// (RoomUnitOnRollerComposer), here it is its status that shows it.
+void teleport_to(Room& room, RoomUnit& unit, int32_t x, int32_t y) {
+    if (!is_tile(*room.model_data, x, y)) return;
+    unit.path.clear();
+    unit.prev_x = unit.x, unit.prev_y = unit.y, unit.prev_z = unit.z;
+    unit.x = unit.goal_x = x;
+    unit.y = unit.goal_y = y;
+    unit.z = tile_stack_height(room, x, y);
+    unit.sitting = unit.laying = false;
+    unit.furni_sit.reset();
+    unit.furni_lay.reset();
+    send_status(room, unit);
+}
+
+}  // namespace
+
 bool on_walk(Hotel&, Connection& c, Reader& r) {
     const int32_t x = r.i32();
     const int32_t y = r.i32();
     if (!r.ok()) return false;
     Room* room = c.user->room;
     RoomUnit* unit = room ? room->unit_of(*c.user) : nullptr;
-    if (!unit || !room->model_data || unit->leaving_by_door) return true;
+    if (!unit || !room->model_data || unit->leaving_by_door || !unit->can_walk) return true;
+    if (unit->teleport) return teleport_to(*room, *unit, x, y), true;
     if (x == unit->x && y == unit->y) return true;
     if (!is_tile(*room->model_data, x, y)) return true;
     if (is_idle(*unit)) un_idle(*room, *unit);
@@ -45,6 +65,7 @@ bool step_unit(Hotel& h, Room& room, RoomUnit& unit) {
         return settle_unit(room, unit) || arrived || changed;
     }
     const int32_t w = m.width();
+    if (unit.fast_walk && unit.path.size() > 1) unit.path.pop_back();  // two tiles a step, as Arcturus's fastWalk
     uint16_t next = unit.path.back();
     int32_t nx = next % w, ny = next / w;
     if (unit.path.size() == 1 && has_other_unit(room, unit, nx, ny)) {  // someone is standing on the goal

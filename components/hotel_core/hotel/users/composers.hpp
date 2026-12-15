@@ -155,6 +155,31 @@ private:
     std::vector<std::string> messages_;
 };
 
+// [str look][str gender]: Arcturus's UpdateUserLookComposer, the user's own new clothes.
+class UpdateLookComposer : public Composer {
+public:
+    explicit UpdateLookComposer(const User& u) : Composer(packets::out::UPDATE_LOOK), user_(u) {}
+
+protected:
+    void body(Writer& w) const override { w.str(user_.look()).str(user_.gender()); }
+
+private:
+    const User& user_;
+};
+
+// [str message][str link]: Arcturus's StaffAlertWithLinkComposer (Nitro's ModeratorMessage): a staff alert, with a link or "".
+class ModeratorMessageComposer : public Composer {
+public:
+    ModeratorMessageComposer(std::string message, std::string link)
+        : Composer(packets::out::MODERATOR_MESSAGE), message_(std::move(message)), link_(std::move(link)) {}
+
+protected:
+    void body(Writer& w) const override { w.str(message_).str(link_); }
+
+private:
+    std::string message_, link_;
+};
+
 // A message box: Arcturus's habbo.alert.
 class GenericAlertComposer : public Composer {
 public:

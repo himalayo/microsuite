@@ -129,6 +129,7 @@ Hotel::Hotel(core::AccountStore& accounts, core::SessionStore& sessions)
     route_games(router);
     route_marketplace(router);
     route_moderation(router);
+    commands_api::listen(*this);  // a client's commands, gone with it
     rooms_api::listen(*this);  // the lines a client intercepts, said when it goes
 }
 

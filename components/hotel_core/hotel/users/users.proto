@@ -12,6 +12,11 @@ message Request {
     Alert alert = 10;
     ShowMessages show_messages = 11;
     SendPerks send_perks = 12;
+    AlertAll alert_all = 13;
+    Disconnect disconnect = 14;
+    ListOnline list_online = 15;
+    SetLook set_look = 16;
+    Describe describe = 17;
   }
 }
 
@@ -20,6 +25,8 @@ message Answer {
     User user = 1;
     Allowed allowed = 2;
     Count count = 3;
+    Users users = 4;
+    Details details = 5;
   }
 }
 
@@ -50,7 +57,12 @@ message User {
   bool ignore_bots = 8;
   bool ignore_pets = 9;
   int32 chat_color = 10;  // their chat bubble
+  string rank_name = 11;
+  string look = 12;
+  string gender = 13;     // "M" or "F"
+  string motto = 14;
 }
+message Users { repeated User users = 1; }
 
 // Whether the user's rank has an Arcturus permission (an acc_ column of the permissions table: acc_enable_others...). One the
 // hotel does not know is refused to everyone, as Arcturus refuses a column its table lacks.
@@ -74,3 +86,49 @@ message Alert { int32 user_id = 1; string text = 2; }
 message ShowMessages { int32 user_id = 1; repeated string messages = 2; }
 // Their perks sent again (UserPerks): what they may do now.
 message SendPerks { int32 user_id = 1; }
+
+// An alert to every online user, hAPI's hotel-wide alert: a staff alert (Arcturus's StaffAlertWithLinkComposer), with a link or ""
+// for none; or plain, a message box (its GenericAlertComposer), as Arcturus's RCON hotelalert sends one without a link.
+message AlertAll { string text = 1; string link = 2; bool plain = 3; }
+
+// Their connection closed, as Arcturus's channel.close(): logged out, out of their room.
+message Disconnect { int32 user_id = 1; }
+
+// The online users from a rank up, by id.
+message ListOnline { int32 min_rank = 1; }
+
+// Their look and gender changed, and saved; the room they are in shown it (RoomUserData). told: what the user is sent.
+message SetLook {
+  int32 user_id = 1;
+  string look = 2;
+  string gender = 3;  // "M" or "F"; "" keeps theirs
+  enum Told {
+    FIGURE = 0;     // their figure (UpdateUserLook), as the wardrobe tells them
+    USER_DATA = 1;  // their whole user data (UserData), as Arcturus's :mimic does
+  }
+  Told told = 4;
+}
+
+// What staff are told of a user (Arcturus's :userinfo): their account, standing and activity.
+message Describe {
+  oneof by {
+    int32 user_id = 1;
+    string username = 2;
+  }
+}
+message Details {
+  User user = 1;
+  int32 achievement_score = 2;
+  int32 total_bans = 3;
+  bool banned = 4;
+  string ban_reason = 5;
+  int64 banned_until_s = 6;       // seconds since the epoch
+  int32 credits = 7;
+  repeated Currency currencies = 8;
+  string room_name = 9;           // the room they are in, "" for none
+  int32 respect_left = 10;
+  int32 pet_respect_left = 11;
+  int64 created_s = 12;           // seconds since the epoch
+  int64 last_online_s = 13;
+}
+message Currency { int32 type = 1; int32 amount = 2; }

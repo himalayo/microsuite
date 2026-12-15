@@ -24,6 +24,7 @@
 #include "hotel/events.hpp"
 #include "hotel/forums/forum.hpp"
 #include "hotel/bots/bot.hpp"
+#include "hotel/commands/api.hpp"
 #include "hotel/marketplace/market.hpp"
 #include "hotel/pets/pet.hpp"
 #include "hotel/trading/trading.hpp"
@@ -81,6 +82,7 @@ struct Hotel {
     Router router;  // which handler each packet goes to (hotel/protocol/router.hpp)
     // The hotel's API (hotel/api/api.hpp): what its clients (chat commands, wired, a socket) ask of the modules, and are told.
     api::Api api{*this};
+    commands_api::State commands_api;  // the chat commands the API's clients serve
     rooms_api::State rooms_api;  // what the rooms module keeps for the API's clients: the lines they intercept
 
     uint32_t next_serial = 0;          // the last Connection::serial given

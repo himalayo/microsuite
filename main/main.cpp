@@ -16,6 +16,8 @@
 
 #include "app.hpp"
 #include "commands.hpp"
+#include "rcon/commands.hpp"
+#include "staff.hpp"
 #include "core/config.hpp"
 #include "esp/endpoints.hpp"
 #include "esp/led.hpp"
@@ -157,8 +159,12 @@ extern "C" void app_main(void) {
 #ifdef REDIS_HOST
     config.redis = {REDIS_HOST, REDIS_PORT, REDIS_PASSWORD};
 #endif
-    // The chat commands: a client of the hotel's API, in this process.
-    config.clients = [](hotel::api::Api& api) { static const std::unique_ptr<commands::Commands> chat_commands = commands::start(api); };
+    // The chat commands, the members' and the staff's, and RCON: clients of the hotel's API, in this process.
+    config.clients = [](hotel::api::Api& api) {
+        static const std::unique_ptr<commands::Commands> chat_commands = commands::start(api);
+        static const std::unique_ptr<commands::Commands> staff_commands = staff::start(api);  // registered after the members'
+        static const rcon::Client rcon_client(api);  // RCON's messages that go through the API
+    };
 #if defined(REDIS_HOST) && defined(PERSIST_PREFIX)
     // A build that keeps the hotel (hotel/persist) in its Redis, under this prefix, loaded at boot: hotel-conformance's esp32-board
     // driver flashes one, to start each test on its world. The board's own builds keep nothing.

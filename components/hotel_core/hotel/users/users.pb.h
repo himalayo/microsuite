@@ -9,6 +9,12 @@
 #error Regenerate this file with the current version of nanopb generator.
 #endif
 
+/* Enum definitions */
+typedef enum _hotel_users_SetLook_Told {
+    hotel_users_SetLook_Told_FIGURE = 0, /* their figure (UpdateUserLook), as the wardrobe tells them */
+    hotel_users_SetLook_Told_USER_DATA = 1 /* their whole user data (UserData), as Arcturus's :mimic does */
+} hotel_users_SetLook_Told;
+
 /* Struct definitions */
 typedef struct _hotel_users_Nothing {
     char dummy_field;
@@ -43,7 +49,16 @@ typedef struct _hotel_users_User {
     bool ignore_bots;
     bool ignore_pets;
     int32_t chat_color; /* their chat bubble */
+    char *rank_name;
+    char *look;
+    char *gender; /* "M" or "F" */
+    char *motto;
 } hotel_users_User;
+
+typedef struct _hotel_users_Users {
+    pb_size_t users_count;
+    struct _hotel_users_User *users;
+} hotel_users_Users;
 
 /* Whether the user's rank has an Arcturus permission (an acc_ column of the permissions table: acc_enable_others...). One the
  hotel does not know is refused to everyone, as Arcturus refuses a column its table lacks. */
@@ -75,15 +90,6 @@ typedef struct _hotel_users_Count {
     int32_t count;
 } hotel_users_Count;
 
-typedef struct _hotel_users_Answer {
-    pb_size_t which_result;
-    union {
-        hotel_users_User user;
-        hotel_users_Allowed allowed;
-        hotel_users_Count count;
-    } result;
-} hotel_users_Answer;
-
 /* A message box (Arcturus's Habbo.alert). */
 typedef struct _hotel_users_Alert {
     int32_t user_id;
@@ -102,6 +108,41 @@ typedef struct _hotel_users_SendPerks {
     int32_t user_id;
 } hotel_users_SendPerks;
 
+/* An alert to every online user, hAPI's hotel-wide alert: a staff alert (Arcturus's StaffAlertWithLinkComposer), with a link or ""
+ for none; or plain, a message box (its GenericAlertComposer), as Arcturus's RCON hotelalert sends one without a link. */
+typedef struct _hotel_users_AlertAll {
+    char *text;
+    char *link;
+    bool plain;
+} hotel_users_AlertAll;
+
+/* Their connection closed, as Arcturus's channel.close(): logged out, out of their room. */
+typedef struct _hotel_users_Disconnect {
+    int32_t user_id;
+} hotel_users_Disconnect;
+
+/* The online users from a rank up, by id. */
+typedef struct _hotel_users_ListOnline {
+    int32_t min_rank;
+} hotel_users_ListOnline;
+
+/* Their look and gender changed, and saved; the room they are in shown it (RoomUserData). told: what the user is sent. */
+typedef struct _hotel_users_SetLook {
+    int32_t user_id;
+    char *look;
+    char *gender; /* "M" or "F"; "" keeps theirs */
+    hotel_users_SetLook_Told told;
+} hotel_users_SetLook;
+
+/* What staff are told of a user (Arcturus's :userinfo): their account, standing and activity. */
+typedef struct _hotel_users_Describe {
+    pb_size_t which_by;
+    union {
+        int32_t user_id;
+        char *username;
+    } by;
+} hotel_users_Describe;
+
 typedef struct _hotel_users_Request {
     pb_size_t which_call;
     union {
@@ -112,13 +153,81 @@ typedef struct _hotel_users_Request {
         hotel_users_Alert alert;
         hotel_users_ShowMessages show_messages;
         hotel_users_SendPerks send_perks;
+        hotel_users_AlertAll alert_all;
+        hotel_users_Disconnect disconnect;
+        hotel_users_ListOnline list_online;
+        hotel_users_SetLook set_look;
+        hotel_users_Describe describe;
     } call;
 } hotel_users_Request;
+
+typedef struct _hotel_users_Details {
+    bool has_user;
+    hotel_users_User user;
+    int32_t achievement_score;
+    int32_t total_bans;
+    bool banned;
+    char *ban_reason;
+    int64_t banned_until_s; /* seconds since the epoch */
+    int32_t credits;
+    pb_size_t currencies_count;
+    struct _hotel_users_Currency *currencies;
+    char *room_name; /* the room they are in, "" for none */
+    int32_t respect_left;
+    int32_t pet_respect_left;
+    int64_t created_s; /* seconds since the epoch */
+    int64_t last_online_s;
+} hotel_users_Details;
+
+typedef struct _hotel_users_Answer {
+    pb_size_t which_result;
+    union {
+        hotel_users_User user;
+        hotel_users_Allowed allowed;
+        hotel_users_Count count;
+        hotel_users_Users users;
+        hotel_users_Details details;
+    } result;
+} hotel_users_Answer;
+
+typedef struct _hotel_users_Currency {
+    int32_t type;
+    int32_t amount;
+} hotel_users_Currency;
 
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* Helper constants for enums */
+#define _hotel_users_SetLook_Told_MIN hotel_users_SetLook_Told_FIGURE
+#define _hotel_users_SetLook_Told_MAX hotel_users_SetLook_Told_USER_DATA
+#define _hotel_users_SetLook_Told_ARRAYSIZE ((hotel_users_SetLook_Told)(hotel_users_SetLook_Told_USER_DATA+1))
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+#define hotel_users_SetLook_told_ENUMTYPE hotel_users_SetLook_Told
+
+
+
+
 
 /* Initializer values for message structs */
 #define hotel_users_Request_init_default         {0, {hotel_users_GetUser_init_default}}
@@ -126,7 +235,8 @@ extern "C" {
 #define hotel_users_Event_init_default           {0, {hotel_users_Nothing_init_default}}
 #define hotel_users_Nothing_init_default         {0}
 #define hotel_users_GetUser_init_default         {0, {0}, 0, 0}
-#define hotel_users_User_init_default            {0, NULL, 0, 0, 0, 0, 0, 0, 0, 0}
+#define hotel_users_User_init_default            {0, NULL, 0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL}
+#define hotel_users_Users_init_default           {0, NULL}
 #define hotel_users_HasPermission_init_default   {0, NULL}
 #define hotel_users_Allowed_init_default         {0}
 #define hotel_users_SetUser_init_default         {0, false, 0, false, 0, false, 0}
@@ -135,12 +245,20 @@ extern "C" {
 #define hotel_users_Alert_init_default           {0, NULL}
 #define hotel_users_ShowMessages_init_default    {0, 0, NULL}
 #define hotel_users_SendPerks_init_default       {0}
+#define hotel_users_AlertAll_init_default        {NULL, NULL, 0}
+#define hotel_users_Disconnect_init_default      {0}
+#define hotel_users_ListOnline_init_default      {0}
+#define hotel_users_SetLook_init_default         {0, NULL, NULL, _hotel_users_SetLook_Told_MIN}
+#define hotel_users_Describe_init_default        {0, {0}}
+#define hotel_users_Details_init_default         {false, hotel_users_User_init_default, 0, 0, 0, NULL, 0, 0, 0, NULL, NULL, 0, 0, 0, 0}
+#define hotel_users_Currency_init_default        {0, 0}
 #define hotel_users_Request_init_zero            {0, {hotel_users_GetUser_init_zero}}
 #define hotel_users_Answer_init_zero             {0, {hotel_users_User_init_zero}}
 #define hotel_users_Event_init_zero              {0, {hotel_users_Nothing_init_zero}}
 #define hotel_users_Nothing_init_zero            {0}
 #define hotel_users_GetUser_init_zero            {0, {0}, 0, 0}
-#define hotel_users_User_init_zero               {0, NULL, 0, 0, 0, 0, 0, 0, 0, 0}
+#define hotel_users_User_init_zero               {0, NULL, 0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL}
+#define hotel_users_Users_init_zero              {0, NULL}
 #define hotel_users_HasPermission_init_zero      {0, NULL}
 #define hotel_users_Allowed_init_zero            {0}
 #define hotel_users_SetUser_init_zero            {0, false, 0, false, 0, false, 0}
@@ -149,6 +267,13 @@ extern "C" {
 #define hotel_users_Alert_init_zero              {0, NULL}
 #define hotel_users_ShowMessages_init_zero       {0, 0, NULL}
 #define hotel_users_SendPerks_init_zero          {0}
+#define hotel_users_AlertAll_init_zero           {NULL, NULL, 0}
+#define hotel_users_Disconnect_init_zero         {0}
+#define hotel_users_ListOnline_init_zero         {0}
+#define hotel_users_SetLook_init_zero            {0, NULL, NULL, _hotel_users_SetLook_Told_MIN}
+#define hotel_users_Describe_init_zero           {0, {0}}
+#define hotel_users_Details_init_zero            {false, hotel_users_User_init_zero, 0, 0, 0, NULL, 0, 0, 0, NULL, NULL, 0, 0, 0, 0}
+#define hotel_users_Currency_init_zero           {0, 0}
 
 /* Field tags (for use in manual encoding/decoding) */
 #define hotel_users_Event_nothing_tag            1
@@ -166,6 +291,11 @@ extern "C" {
 #define hotel_users_User_ignore_bots_tag         8
 #define hotel_users_User_ignore_pets_tag         9
 #define hotel_users_User_chat_color_tag          10
+#define hotel_users_User_rank_name_tag           11
+#define hotel_users_User_look_tag                12
+#define hotel_users_User_gender_tag              13
+#define hotel_users_User_motto_tag               14
+#define hotel_users_Users_users_tag              1
 #define hotel_users_HasPermission_user_id_tag    1
 #define hotel_users_HasPermission_permission_tag 2
 #define hotel_users_Allowed_allowed_tag          1
@@ -174,14 +304,22 @@ extern "C" {
 #define hotel_users_SetUser_ignore_pets_tag      3
 #define hotel_users_SetUser_can_trade_tag        4
 #define hotel_users_Count_count_tag              1
-#define hotel_users_Answer_user_tag              1
-#define hotel_users_Answer_allowed_tag           2
-#define hotel_users_Answer_count_tag             3
 #define hotel_users_Alert_user_id_tag            1
 #define hotel_users_Alert_text_tag               2
 #define hotel_users_ShowMessages_user_id_tag     1
 #define hotel_users_ShowMessages_messages_tag    2
 #define hotel_users_SendPerks_user_id_tag        1
+#define hotel_users_AlertAll_text_tag            1
+#define hotel_users_AlertAll_link_tag            2
+#define hotel_users_AlertAll_plain_tag           3
+#define hotel_users_Disconnect_user_id_tag       1
+#define hotel_users_ListOnline_min_rank_tag      1
+#define hotel_users_SetLook_user_id_tag          1
+#define hotel_users_SetLook_look_tag             2
+#define hotel_users_SetLook_gender_tag           3
+#define hotel_users_SetLook_told_tag             4
+#define hotel_users_Describe_user_id_tag         1
+#define hotel_users_Describe_username_tag        2
 #define hotel_users_Request_get_user_tag         1
 #define hotel_users_Request_has_permission_tag   2
 #define hotel_users_Request_set_user_tag         3
@@ -189,6 +327,31 @@ extern "C" {
 #define hotel_users_Request_alert_tag            10
 #define hotel_users_Request_show_messages_tag    11
 #define hotel_users_Request_send_perks_tag       12
+#define hotel_users_Request_alert_all_tag        13
+#define hotel_users_Request_disconnect_tag       14
+#define hotel_users_Request_list_online_tag      15
+#define hotel_users_Request_set_look_tag         16
+#define hotel_users_Request_describe_tag         17
+#define hotel_users_Details_user_tag             1
+#define hotel_users_Details_achievement_score_tag 2
+#define hotel_users_Details_total_bans_tag       3
+#define hotel_users_Details_banned_tag           4
+#define hotel_users_Details_ban_reason_tag       5
+#define hotel_users_Details_banned_until_s_tag   6
+#define hotel_users_Details_credits_tag          7
+#define hotel_users_Details_currencies_tag       8
+#define hotel_users_Details_room_name_tag        9
+#define hotel_users_Details_respect_left_tag     10
+#define hotel_users_Details_pet_respect_left_tag 11
+#define hotel_users_Details_created_s_tag        12
+#define hotel_users_Details_last_online_s_tag    13
+#define hotel_users_Answer_user_tag              1
+#define hotel_users_Answer_allowed_tag           2
+#define hotel_users_Answer_count_tag             3
+#define hotel_users_Answer_users_tag             4
+#define hotel_users_Answer_details_tag           5
+#define hotel_users_Currency_type_tag            1
+#define hotel_users_Currency_amount_tag          2
 
 /* Struct field encoding specification for nanopb */
 #define hotel_users_Request_FIELDLIST(X, a) \
@@ -198,7 +361,12 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (call,set_user,call.set_user),   3) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (call,count_online,call.count_online),   4) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (call,alert,call.alert),  10) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (call,show_messages,call.show_messages),  11) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (call,send_perks,call.send_perks),  12)
+X(a, STATIC,   ONEOF,    MESSAGE,  (call,send_perks,call.send_perks),  12) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (call,alert_all,call.alert_all),  13) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (call,disconnect,call.disconnect),  14) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (call,list_online,call.list_online),  15) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (call,set_look,call.set_look),  16) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (call,describe,call.describe),  17)
 #define hotel_users_Request_CALLBACK NULL
 #define hotel_users_Request_DEFAULT NULL
 #define hotel_users_Request_call_get_user_MSGTYPE hotel_users_GetUser
@@ -208,16 +376,25 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (call,send_perks,call.send_perks),  12)
 #define hotel_users_Request_call_alert_MSGTYPE hotel_users_Alert
 #define hotel_users_Request_call_show_messages_MSGTYPE hotel_users_ShowMessages
 #define hotel_users_Request_call_send_perks_MSGTYPE hotel_users_SendPerks
+#define hotel_users_Request_call_alert_all_MSGTYPE hotel_users_AlertAll
+#define hotel_users_Request_call_disconnect_MSGTYPE hotel_users_Disconnect
+#define hotel_users_Request_call_list_online_MSGTYPE hotel_users_ListOnline
+#define hotel_users_Request_call_set_look_MSGTYPE hotel_users_SetLook
+#define hotel_users_Request_call_describe_MSGTYPE hotel_users_Describe
 
 #define hotel_users_Answer_FIELDLIST(X, a) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (result,user,result.user),   1) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (result,allowed,result.allowed),   2) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (result,count,result.count),   3)
+X(a, STATIC,   ONEOF,    MESSAGE,  (result,count,result.count),   3) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (result,users,result.users),   4) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (result,details,result.details),   5)
 #define hotel_users_Answer_CALLBACK NULL
 #define hotel_users_Answer_DEFAULT NULL
 #define hotel_users_Answer_result_user_MSGTYPE hotel_users_User
 #define hotel_users_Answer_result_allowed_MSGTYPE hotel_users_Allowed
 #define hotel_users_Answer_result_count_MSGTYPE hotel_users_Count
+#define hotel_users_Answer_result_users_MSGTYPE hotel_users_Users
+#define hotel_users_Answer_result_details_MSGTYPE hotel_users_Details
 
 #define hotel_users_Event_FIELDLIST(X, a) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (event,nothing,event.nothing),   1)
@@ -248,9 +425,19 @@ X(a, STATIC,   SINGULAR, BOOL,     club,              6) \
 X(a, STATIC,   SINGULAR, BOOL,     can_trade,         7) \
 X(a, STATIC,   SINGULAR, BOOL,     ignore_bots,       8) \
 X(a, STATIC,   SINGULAR, BOOL,     ignore_pets,       9) \
-X(a, STATIC,   SINGULAR, INT32,    chat_color,       10)
+X(a, STATIC,   SINGULAR, INT32,    chat_color,       10) \
+X(a, POINTER,  SINGULAR, STRING,   rank_name,        11) \
+X(a, POINTER,  SINGULAR, STRING,   look,             12) \
+X(a, POINTER,  SINGULAR, STRING,   gender,           13) \
+X(a, POINTER,  SINGULAR, STRING,   motto,            14)
 #define hotel_users_User_CALLBACK NULL
 #define hotel_users_User_DEFAULT NULL
+
+#define hotel_users_Users_FIELDLIST(X, a) \
+X(a, POINTER,  REPEATED, MESSAGE,  users,             1)
+#define hotel_users_Users_CALLBACK NULL
+#define hotel_users_Users_DEFAULT NULL
+#define hotel_users_Users_users_MSGTYPE hotel_users_User
 
 #define hotel_users_HasPermission_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, INT32,    user_id,           1) \
@@ -298,12 +485,69 @@ X(a, STATIC,   SINGULAR, INT32,    user_id,           1)
 #define hotel_users_SendPerks_CALLBACK NULL
 #define hotel_users_SendPerks_DEFAULT NULL
 
+#define hotel_users_AlertAll_FIELDLIST(X, a) \
+X(a, POINTER,  SINGULAR, STRING,   text,              1) \
+X(a, POINTER,  SINGULAR, STRING,   link,              2) \
+X(a, STATIC,   SINGULAR, BOOL,     plain,             3)
+#define hotel_users_AlertAll_CALLBACK NULL
+#define hotel_users_AlertAll_DEFAULT NULL
+
+#define hotel_users_Disconnect_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, INT32,    user_id,           1)
+#define hotel_users_Disconnect_CALLBACK NULL
+#define hotel_users_Disconnect_DEFAULT NULL
+
+#define hotel_users_ListOnline_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, INT32,    min_rank,          1)
+#define hotel_users_ListOnline_CALLBACK NULL
+#define hotel_users_ListOnline_DEFAULT NULL
+
+#define hotel_users_SetLook_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, INT32,    user_id,           1) \
+X(a, POINTER,  SINGULAR, STRING,   look,              2) \
+X(a, POINTER,  SINGULAR, STRING,   gender,            3) \
+X(a, STATIC,   SINGULAR, UENUM,    told,              4)
+#define hotel_users_SetLook_CALLBACK NULL
+#define hotel_users_SetLook_DEFAULT NULL
+
+#define hotel_users_Describe_FIELDLIST(X, a) \
+X(a, STATIC,   ONEOF,    INT32,    (by,user_id,by.user_id),   1) \
+X(a, POINTER,  ONEOF,    STRING,   (by,username,by.username),   2)
+#define hotel_users_Describe_CALLBACK NULL
+#define hotel_users_Describe_DEFAULT NULL
+
+#define hotel_users_Details_FIELDLIST(X, a) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  user,              1) \
+X(a, STATIC,   SINGULAR, INT32,    achievement_score,   2) \
+X(a, STATIC,   SINGULAR, INT32,    total_bans,        3) \
+X(a, STATIC,   SINGULAR, BOOL,     banned,            4) \
+X(a, POINTER,  SINGULAR, STRING,   ban_reason,        5) \
+X(a, STATIC,   SINGULAR, INT64,    banned_until_s,    6) \
+X(a, STATIC,   SINGULAR, INT32,    credits,           7) \
+X(a, POINTER,  REPEATED, MESSAGE,  currencies,        8) \
+X(a, POINTER,  SINGULAR, STRING,   room_name,         9) \
+X(a, STATIC,   SINGULAR, INT32,    respect_left,     10) \
+X(a, STATIC,   SINGULAR, INT32,    pet_respect_left,  11) \
+X(a, STATIC,   SINGULAR, INT64,    created_s,        12) \
+X(a, STATIC,   SINGULAR, INT64,    last_online_s,    13)
+#define hotel_users_Details_CALLBACK NULL
+#define hotel_users_Details_DEFAULT NULL
+#define hotel_users_Details_user_MSGTYPE hotel_users_User
+#define hotel_users_Details_currencies_MSGTYPE hotel_users_Currency
+
+#define hotel_users_Currency_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, INT32,    type,              1) \
+X(a, STATIC,   SINGULAR, INT32,    amount,            2)
+#define hotel_users_Currency_CALLBACK NULL
+#define hotel_users_Currency_DEFAULT NULL
+
 extern const pb_msgdesc_t hotel_users_Request_msg;
 extern const pb_msgdesc_t hotel_users_Answer_msg;
 extern const pb_msgdesc_t hotel_users_Event_msg;
 extern const pb_msgdesc_t hotel_users_Nothing_msg;
 extern const pb_msgdesc_t hotel_users_GetUser_msg;
 extern const pb_msgdesc_t hotel_users_User_msg;
+extern const pb_msgdesc_t hotel_users_Users_msg;
 extern const pb_msgdesc_t hotel_users_HasPermission_msg;
 extern const pb_msgdesc_t hotel_users_Allowed_msg;
 extern const pb_msgdesc_t hotel_users_SetUser_msg;
@@ -312,6 +556,13 @@ extern const pb_msgdesc_t hotel_users_Count_msg;
 extern const pb_msgdesc_t hotel_users_Alert_msg;
 extern const pb_msgdesc_t hotel_users_ShowMessages_msg;
 extern const pb_msgdesc_t hotel_users_SendPerks_msg;
+extern const pb_msgdesc_t hotel_users_AlertAll_msg;
+extern const pb_msgdesc_t hotel_users_Disconnect_msg;
+extern const pb_msgdesc_t hotel_users_ListOnline_msg;
+extern const pb_msgdesc_t hotel_users_SetLook_msg;
+extern const pb_msgdesc_t hotel_users_Describe_msg;
+extern const pb_msgdesc_t hotel_users_Details_msg;
+extern const pb_msgdesc_t hotel_users_Currency_msg;
 
 /* Defines for backwards compatibility with code written before nanopb-0.4.0 */
 #define hotel_users_Request_fields &hotel_users_Request_msg
@@ -320,6 +571,7 @@ extern const pb_msgdesc_t hotel_users_SendPerks_msg;
 #define hotel_users_Nothing_fields &hotel_users_Nothing_msg
 #define hotel_users_GetUser_fields &hotel_users_GetUser_msg
 #define hotel_users_User_fields &hotel_users_User_msg
+#define hotel_users_Users_fields &hotel_users_Users_msg
 #define hotel_users_HasPermission_fields &hotel_users_HasPermission_msg
 #define hotel_users_Allowed_fields &hotel_users_Allowed_msg
 #define hotel_users_SetUser_fields &hotel_users_SetUser_msg
@@ -328,20 +580,35 @@ extern const pb_msgdesc_t hotel_users_SendPerks_msg;
 #define hotel_users_Alert_fields &hotel_users_Alert_msg
 #define hotel_users_ShowMessages_fields &hotel_users_ShowMessages_msg
 #define hotel_users_SendPerks_fields &hotel_users_SendPerks_msg
+#define hotel_users_AlertAll_fields &hotel_users_AlertAll_msg
+#define hotel_users_Disconnect_fields &hotel_users_Disconnect_msg
+#define hotel_users_ListOnline_fields &hotel_users_ListOnline_msg
+#define hotel_users_SetLook_fields &hotel_users_SetLook_msg
+#define hotel_users_Describe_fields &hotel_users_Describe_msg
+#define hotel_users_Details_fields &hotel_users_Details_msg
+#define hotel_users_Currency_fields &hotel_users_Currency_msg
 
 /* Maximum encoded size of messages (where known) */
 /* hotel_users_Request_size depends on runtime parameters */
 /* hotel_users_Answer_size depends on runtime parameters */
 /* hotel_users_GetUser_size depends on runtime parameters */
 /* hotel_users_User_size depends on runtime parameters */
+/* hotel_users_Users_size depends on runtime parameters */
 /* hotel_users_HasPermission_size depends on runtime parameters */
 /* hotel_users_Alert_size depends on runtime parameters */
 /* hotel_users_ShowMessages_size depends on runtime parameters */
-#define HOTEL_USERS_HOTEL_USERS_USERS_PB_H_MAX_SIZE hotel_users_SetUser_size
+/* hotel_users_AlertAll_size depends on runtime parameters */
+/* hotel_users_SetLook_size depends on runtime parameters */
+/* hotel_users_Describe_size depends on runtime parameters */
+/* hotel_users_Details_size depends on runtime parameters */
+#define HOTEL_USERS_HOTEL_USERS_USERS_PB_H_MAX_SIZE hotel_users_Currency_size
 #define hotel_users_Allowed_size                 2
 #define hotel_users_CountOnline_size             0
 #define hotel_users_Count_size                   11
+#define hotel_users_Currency_size                22
+#define hotel_users_Disconnect_size              11
 #define hotel_users_Event_size                   2
+#define hotel_users_ListOnline_size              11
 #define hotel_users_Nothing_size                 0
 #define hotel_users_SendPerks_size               11
 #define hotel_users_SetUser_size                 17

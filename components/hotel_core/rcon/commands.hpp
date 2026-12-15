@@ -12,12 +12,18 @@
 
 #include <cstddef>
 #include <functional>
+#include <memory>
 #include <string>
 #include <string_view>
 
 namespace hotel {
 struct Hotel;
-}
+namespace api {
+class Api;
+class Grants;
+class Local;
+}  // namespace api
+}  // namespace hotel
 
 namespace rcon {
 
@@ -33,5 +39,23 @@ void run(hotel::Hotel& h, std::string_view line, Done done);
 
 // A reply, for the platform's own errors such as a line that is too long.
 std::string reply_json(int status, const char* message);
+
+// What RCON's client of the hotel's API may ask: alerts, disconnecting and muting users, badges and currencies given.
+hotel::api::Grants grants();
+
+// RCON's client of the hotel's API (hotel/api/local.hpp), on a thread of its own: Arcturus's alertuser, disconnect, hotelalert,
+// muteuser, givebadge, givecredits, givepixels and givepoints go through it, with what grants() allows, and reply once the hotel
+// has answered. Made on the game thread once the hotel is, and kept until before it is destroyed; without one those answer
+// SYSTEM_ERROR.
+class Client {
+public:
+    explicit Client(hotel::api::Api& api);
+    ~Client();
+    Client(const Client&) = delete;
+    Client& operator=(const Client&) = delete;
+
+private:
+    std::unique_ptr<hotel::api::Local> local_;
+};
 
 }  // namespace rcon

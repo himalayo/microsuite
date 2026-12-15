@@ -60,7 +60,8 @@ add_compile_definitions(HOTEL_MAX_SESSIONS=4096 HOTEL_MAX_SOCKETS=4096 HOTEL_MAX
 add_subdirectory(../components/nanopb nanopb)
 add_subdirectory(../components/hotel_core hotel_core)
 add_subdirectory(../components/hotel_commands hotel_commands)
+add_subdirectory(../components/hotel_staff hotel_staff)
 
 add_executable(hotel_server main.cpp platform_linux.cpp rcon.cpp tls.cpp)
 target_compile_options(hotel_server PRIVATE -Wall -Wextra)
-target_link_libraries(hotel_server PRIVATE hotel_core hotel_commands uwebsockets OpenSSL::Crypto Threads::Threads)
+target_link_libraries(hotel_server PRIVATE hotel_core hotel_commands hotel_staff uwebsockets OpenSSL::Crypto Threads::Threads)

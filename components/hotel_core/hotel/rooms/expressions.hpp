@@ -15,6 +15,9 @@ namespace hotel {
 constexpr int32_t IDLE_TICKS = 300;       // hotel.roomuser.idle.cycles
 constexpr int32_t IDLE_KICK_TICKS = 900;  // hotel.roomuser.idle.cycles.kick
 
+// Arcturus's Room.dance: told only when it changes.
+void set_dance(Room& room, RoomUnit& unit, int32_t dance);
+
 // [int32 dance]
 bool on_dance(Hotel& h, Connection& c, Reader& r);
 // [int32 action]

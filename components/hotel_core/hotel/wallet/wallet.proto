@@ -1,0 +1,36 @@
+// The wallet module's API (hotel/wallet): what a user has to spend, as hAPI's Wallet service. A currency is "credits", or an
+// activity point type by number: "0" duckets (Arcturus's pixels), "5" diamonds, or a seasonal one.
+syntax = "proto3";
+package hotel.wallet;
+
+message Request {
+  oneof call {
+    Balance balance = 1;
+    Credit credit = 2;
+  }
+}
+
+message Answer {
+  oneof result {
+    Amount amount = 1;
+  }
+}
+
+message Event {
+  oneof event {
+    Nothing nothing = 1;  // none yet
+  }
+}
+message Nothing {}
+
+// What the user has of the currency.
+message Balance { int32 user_id = 1; string currency = 2; }
+message Amount { int32 amount = 1; }
+
+// amount added (or taken, when negative), online or not, as Arcturus's giveCredits, givePixels and givePoints; a user online is
+// sent the new balance. Answers it. BAD_REQUEST for an amount of 0 or a currency that is none of these.
+message Credit {
+  int32 user_id = 1;
+  string currency = 2;
+  int32 amount = 3;
+}

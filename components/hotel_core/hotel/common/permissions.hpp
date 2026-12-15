@@ -131,6 +131,38 @@ constexpr const Rank* find_rank(int32_t id) {
     return nullptr;
 }
 
+// Who may use each chat command, by its permission (the permissions table's cmd_* columns), for the commands the hotel's API serves
+// (hotel/commands/api.hpp): one character per rank, from rank 1, as the column has them: '0' no, '1' yes, '2' only where the user
+// has rights in the room. A rank past the end may not. A permission not here is had by no one, unless the client that registered
+// the command said who has it, as a plugin declares its own.
+struct CommandAccess {
+    std::string_view permission;
+    std::string_view ranks;
+};
+inline constexpr CommandAccess COMMAND_ACCESS[] = {
+    // members'
+    {"cmd_allow_trading", "1111111"}, {"cmd_bots", "1111111"}, {"cmd_commands", "1111111"}, {"cmd_coords", "1000001"},
+    {"cmd_diagonal", "1111111"}, {"cmd_ejectall", "1111111"}, {"cmd_empty", "1111111"}, {"cmd_empty_bots", "1111111"},
+    {"cmd_empty_pets", "1111111"}, {"cmd_enable", "1111111"}, {"cmd_freeze_bots", "0111111"}, {"cmd_hand_item", "0111111"},
+    {"cmd_hidewired", "2222221"}, {"cmd_pickall", "1111111"}, {"cmd_reload_room", "2222221"}, {"cmd_setspeed", "1111111"},
+    // staff's
+    {"cmd_alert", "0000001"}, {"cmd_badge", "0000001"}, {"cmd_credits", "0000001"}, {"cmd_danceall", "0000001"},
+    {"cmd_disconnect", "0000001"}, {"cmd_duckets", "0000001"}, {"cmd_faceless", "0000001"}, {"cmd_fastwalk", "0000001"},
+    {"cmd_freeze", "0000001"}, {"cmd_ha", "0000001"}, {"cmd_invisible", "0000001"}, {"cmd_kickall", "0000001"},
+    {"cmd_mimic", "0000001"}, {"cmd_moonwalk", "0000001"}, {"cmd_mute", "0000001"}, {"cmd_points", "0000001"},
+    {"cmd_pull", "0000001"}, {"cmd_push", "0000001"}, {"cmd_roomalert", "0000001"}, {"cmd_roomeffect", "0000001"},
+    {"cmd_roommute", "0000001"}, {"cmd_say", "0000001"}, {"cmd_setmax", "0000001"}, {"cmd_staffonline", "0000001"},
+    {"cmd_summon", "0000001"}, {"cmd_teleport", "0000001"}, {"cmd_transform", "0000001"}, {"cmd_unmute", "0000001"},
+    {"cmd_userinfo", "0000001"},
+};
+
+// The command permission's row, or nullptr for one the hotel does not have.
+constexpr const CommandAccess* find_command_access(std::string_view permission) {
+    for (const CommandAccess& a : COMMAND_ACCESS)
+        if (a.permission == permission) return &a;
+    return nullptr;
+}
+
 static_assert(
     [] {
         for (size_t i = 0; i < std::size(RANKS); i++)

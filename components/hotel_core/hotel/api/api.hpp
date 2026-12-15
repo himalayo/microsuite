@@ -9,11 +9,17 @@
 // disconnected, as a slow WebSocket is. Clients run wherever their Link is read: their own thread (local.hpp), or a socket.
 //
 // Modules handle requests on the game thread, and must not block there: what they ask Redis for, they answer once it answers.
+//
+// What a client may ask is what it was granted when it connected (Grants), as hAPI grants each plugin its capabilities: a module's
+// every call, or some of them. Anything else is REFUSED, whatever the user it acts for may do. Reading is cheap to grant; what moves
+// value, speaks to the whole hotel or sanctions users is for the clients that need it (the staff's commands, the remote console).
 #pragma once
 
 #include <cstdint>
 #include <functional>
+#include <initializer_list>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "hotel/api/api.pb.h"
@@ -26,6 +32,37 @@ struct Hotel;
 namespace api {
 
 using ClientId = uint32_t;  // never 0, never reused
+
+// What a client may ask: modules and calls by their field numbers in api.proto's Request (hotel_api_Request_rooms_tag...) and in
+// the module's own Request (hotel_rooms_Request_whisper_tag...). None, unless granted.
+class Grants {
+public:
+    static Grants all() {
+        Grants g;
+        g.all_ = true;
+        return g;
+    }
+    // Every call of the module.
+    Grants& module(uint32_t module) {
+        granted_.push_back({module, 0});
+        return *this;
+    }
+    // These calls of the module.
+    Grants& calls(uint32_t module, std::initializer_list<uint32_t> calls) {
+        for (const uint32_t call : calls) granted_.push_back({module, call});
+        return *this;
+    }
+    bool allow(uint32_t module, uint32_t call) const {
+        if (all_) return true;
+        for (const auto& [m, c] : granted_)
+            if (m == module && (c == 0 || c == call)) return true;
+        return false;
+    }
+
+private:
+    bool all_ = false;
+    std::vector<std::pair<uint32_t, uint32_t>> granted_;  // call 0: all of the module's
+};
 
 class Api;
 
@@ -55,8 +92,8 @@ public:
     Api(const Api&) = delete;
     Api& operator=(const Api&) = delete;
 
-    // Game thread. The client's side of the link may then send.
-    ClientId connect(std::shared_ptr<Link> link);
+    // Game thread. The client's side of the link may then send what it was granted.
+    ClientId connect(std::shared_ptr<Link> link, Grants grants);
     // Its link is closed, and each module forgets what it kept for it (on_disconnect).
     void disconnect(ClientId id);
     bool connected(ClientId id) const;
@@ -76,6 +113,7 @@ private:
     struct Entry {
         ClientId id;
         std::shared_ptr<Link> link;
+        Grants grants;
         std::vector<uint32_t> modules;
         bool behind = false;  // its queue was full: disconnected at once (or at housekeeping)
     };

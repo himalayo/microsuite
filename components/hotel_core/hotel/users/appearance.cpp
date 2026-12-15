@@ -8,25 +8,10 @@
 #include "hotel/protocol/codec.hpp"
 #include "hotel/protocol/composer.hpp"
 #include "hotel/protocol/packets.hpp"
+#include "hotel/users/composers.hpp"
 #include "hotel/users/users.hpp"
 
 namespace hotel {
-
-namespace {
-
-// [str look][str gender]: Arcturus's UpdateUserLookComposer, the user's own new clothes.
-class UpdateLookComposer : public Composer {
-public:
-    explicit UpdateLookComposer(const User& u) : Composer(packets::out::UPDATE_LOOK), user_(u) {}
-
-protected:
-    void body(Writer& w) const override { w.str(user_.look()).str(user_.gender()); }
-
-private:
-    const User& user_;
-};
-
-}  // namespace
 
 bool on_save_look(Hotel& h, Connection& c, Reader& r) {
     const std::string gender(r.str());
