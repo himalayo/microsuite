@@ -91,7 +91,7 @@ bool step_unit(Hotel& h, Room& room, RoomUnit& unit) {
     // Off the item it stands on, unless that item is under the next tile too (Arcturus's onWalkOff).
     const RoomItem* left = top_item_at(room, unit.x, unit.y);
     if (left && (left != item || !item_rect(*left).covers(nx, ny)))
-        h.events.publish(h, UnitWalkedOff{room, unit, *find_item(room, left->id)});
+        h.rooms.events.publish(h, UnitWalkedOff{room, unit, *find_item(room, left->id)});
     const bool walked_on = item && (item != left || !item_rect(*item).covers(unit.x, unit.y));
     unit.path.pop_back();
     unit.head_rotation = unit.body_rotation = rotation_towards(unit.x, unit.y, nx, ny);
@@ -115,7 +115,7 @@ bool step_unit(Hotel& h, Room& room, RoomUnit& unit) {
         unit.path.clear();
     }
     // Onto the item, from a tile it does not cover (Arcturus's onWalkOn; Arcturus calls it before the unit's new place is set).
-    if (walked_on) h.events.publish(h, UnitWalkedOn{room, unit, *find_item(room, item->id)});
+    if (walked_on) h.rooms.events.publish(h, UnitWalkedOn{room, unit, *find_item(room, item->id)});
     return true;
 }
 

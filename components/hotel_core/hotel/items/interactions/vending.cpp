@@ -165,7 +165,7 @@ const Interaction& vending_machine_no_sides() {
     return m;
 }
 
-void listen_vending(Events& events) {
+void listen_vending(RoomEvents& events) {
     events.listen<FurnitureClicked>(on_clicked);
     events.listen<StepsShown>(on_steps_shown);
     events.listen<RoomTicked>(on_ticked);

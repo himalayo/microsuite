@@ -6,10 +6,10 @@
 //   their room shown their new clothes, motto, achievement score (RoomUserData) and worn badges.
 #pragma once
 
-#include "hotel/events.hpp"
-
 namespace hotel {
 
-void listen_rooms(Events& events);
+struct Hotel;
+
+void listen_rooms(Hotel& h);
 
 }  // namespace hotel

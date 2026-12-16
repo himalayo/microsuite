@@ -105,7 +105,7 @@ void speak(Hotel& h, Room& room, RoomUnit& unit, std::string message, int32_t em
     // alone sees what they said.
     if (type != ChatType::Whisper) {
         bool taken = false;
-        h.events.publish(h, UnitSaying{room, unit, message, taken});
+        h.rooms.events.publish(h, UnitSaying{room, unit, message, taken});
         if (taken) {
             if (u.online()) send_to(u, RoomChatComposer{packets::out::ROOM_USER_WHISPER, unit.id, message, emotion, bubble});
             return;
@@ -183,7 +183,7 @@ bool on_chat(Hotel& h, Connection& c, Reader& r, ChatType type) {
     if (type == ChatType::Whisper && !target) return true;
     talk(h, *room, *unit, std::move(message), text, emotion, bubble, type, target);
     // As Arcturus logs it: the text as the user wrote it, heard or not.
-    h.events.publish(h, UserChatted{*room, u, text, target ? target->id : 0});
+    h.rooms.events.publish(h, UserChatted{*room, u, text, target ? target->id : 0});
     return true;
 }
 

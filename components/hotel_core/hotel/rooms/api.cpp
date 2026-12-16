@@ -99,7 +99,7 @@ void set_room(Hotel& h, const msg::SetRoom& r, api::Answer<msg::Done> answer) {
     if (r.muted) room->muted = *r.muted;
     if (r.hide_wired && *r.hide_wired != room->hide_wired) {
         room->hide_wired = *r.hide_wired;
-        h.events.publish(h, RoomWiredHidden{*room, room->hide_wired});
+        h.rooms.events.publish(h, RoomWiredHidden{*room, room->hide_wired});
     }
     if (r.move_diagonally || r.roller_speed || r.hide_wired || r.users_max) h.rooms.changed(*room);
     answer({});
@@ -111,7 +111,7 @@ void get_rights(Hotel& h, const msg::GetRights& r, api::Answer<msg::Rights> answ
     if (!room || !u) return answer.status(api::Status::NOT_FOUND);
     // What the room's group gives them: its listeners' answer, from none (in a room with no group, none).
     int32_t group_rights = RIGHTS_NONE;
-    if (room->group) h.events.publish(h, RightsFiguring{*room, *u, group_rights});
+    if (room->group) h.rooms.events.publish(h, RightsFiguring{*room, *u, group_rights});
     answer({.owner = is_room_owner(*room, *u), .rights = has_rights(*room, *u), .group_rights = group_rights});
 }
 
@@ -345,7 +345,7 @@ bool intercept(Hotel& h, Room& room, RoomUnit& unit, std::string_view said, cons
     State& s = h.rooms_api;
     if (!unit.user) return false;
     bool taken = false;  // Arcturus's commands come first
-    h.events.publish(h, CommandOffered{room, unit, said, message, emotion, bubble, shout, taken});
+    h.rooms.events.publish(h, CommandOffered{room, unit, said, message, emotion, bubble, shout, taken});
     if (taken) return true;
     const int32_t user_id = unit.user->id;
     const auto by = std::ranges::find_if(s.interceptors, [&](const Interceptor& i) { return said.starts_with(i.prefix); });

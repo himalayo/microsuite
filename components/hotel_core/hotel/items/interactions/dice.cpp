@@ -65,7 +65,7 @@ const Interaction& dice() {
 
 const Interaction& color_wheel() { return WHEEL; }
 
-void listen_dice(Events& events) {
+void listen_dice(RoomEvents& events) {
     events.listen<RoomTicked>(on_ticked);
     events.listen<RoomItemsUnloading>(on_unloading);
 }

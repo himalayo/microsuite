@@ -563,14 +563,14 @@ void on_wired_hidden(Hotel& h, const RoomWiredHidden& e) {
 
 void listen_wired(Hotel& h) {
     set_wired_boxes(is_wired);
-    h.events.listen<RoomWiredHidden>(on_wired_hidden);
-    h.events.listen<UnitSaying>(on_saying);
-    h.events.listen<RoomTicked>(on_ticked);
-    h.events.listen<FurnitureClicked>(on_clicked);
-    h.events.listen<FurniturePickingUp>(on_picking_up);
-    h.events.listen<RoomItemsUnloading>(on_unloading);
-    h.events.listen<RoomSaving>(on_saving);
-    h.events.listen<RoomLoading>(on_loading);
+    h.rooms.events.listen<RoomWiredHidden>(on_wired_hidden);
+    h.rooms.events.listen<UnitSaying>(on_saying);
+    h.rooms.events.listen<RoomTicked>(on_ticked);
+    h.rooms.events.listen<FurnitureClicked>(on_clicked);
+    h.rooms.events.listen<FurniturePickingUp>(on_picking_up);
+    h.rooms.events.listen<RoomItemsUnloading>(on_unloading);
+    h.rooms.events.listen<RoomSaving>(on_saving);
+    h.rooms.events.listen<RoomLoading>(on_loading);
 }
 
 void route_wired(Router& router) {

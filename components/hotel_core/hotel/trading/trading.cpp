@@ -372,7 +372,7 @@ bool on_trade_stop(Hotel& h, Connection& c, Reader&) {
 
 void listen_trading(Hotel& h) {
     h.events.listen<UserLoggedIn>(start_cooldown);
-    h.events.listen<VisitorLeft>(left_room);
+    h.rooms.events.listen<VisitorLeft>(left_room);
 }
 
 void route_trading(Router& router) {

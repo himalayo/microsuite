@@ -163,12 +163,12 @@ void listen_achievement_rules(Hotel& h) {
     h.events.listen<UserLoggedIn>(on_logged_in);
     h.events.listen<ClubJoined>(on_club_joined);
     h.events.listen<FriendshipMade>(on_friendship);
-    h.events.listen<FurniturePlaced>(on_placed);
-    h.events.listen<StickyPlaced>(on_sticky);
-    h.events.listen<RoomPainted>(on_painted);
-    h.events.listen<VisitorLeft>(on_visitor_left);
-    h.events.listen<UserKicked>(on_kicked);
-    h.events.listen<UserMuted>(on_muted);
+    h.rooms.events.listen<FurniturePlaced>(on_placed);
+    h.rooms.events.listen<StickyPlaced>(on_sticky);
+    h.rooms.events.listen<RoomPainted>(on_painted);
+    h.rooms.events.listen<VisitorLeft>(on_visitor_left);
+    h.rooms.events.listen<UserKicked>(on_kicked);
+    h.rooms.events.listen<UserMuted>(on_muted);
     h.events.listen<RoomModerationSeen>(on_moderation_seen);
     h.events.listen<LookSaved>(on_look_saved);
     h.events.listen<MottoSaved>(on_motto_saved);

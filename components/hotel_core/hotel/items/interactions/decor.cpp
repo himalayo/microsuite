@@ -144,7 +144,7 @@ void place_paint(Hotel& h, UserRef ref, int32_t item_id, const Definition& def) 
     else if (name == "wallpaper") room.paper_wall = extradata;
     else if (name == "landscape") room.paper_landscape = extradata;
     else return;
-    h.events.publish(h, RoomPainted{room, *u, name});
+    h.rooms.events.publish(h, RoomPainted{room, *u, name});
     u->inventory.items.remove(item_id);
     u->mark_saved();
     h.rooms.changed(room);
@@ -179,7 +179,7 @@ const Interaction& clothing() {
     return i;
 }
 
-void listen_decor(Events& events) { events.listen<FurnitureShown>(on_shown); }
+void listen_decor(RoomEvents& events) { events.listen<FurnitureShown>(on_shown); }
 
 }  // namespace hotel::items::interactions
 

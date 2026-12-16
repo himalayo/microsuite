@@ -181,11 +181,11 @@ void load_room(Hotel&, const RoomLoading& e) {
 
 }  // namespace
 
-void listen_rooms_record(Events& events) {
-    events.listen<UserSaving>(save_visits);
-    events.listen<UserLoading>(load_visits);
-    events.listen<RoomSaving>(save_room);
-    events.listen<RoomLoading>(load_room);
+void listen_rooms_record(Hotel& h) {
+    h.events.listen<UserSaving>(save_visits);
+    h.events.listen<UserLoading>(load_visits);
+    h.rooms.events.listen<RoomSaving>(save_room);
+    h.rooms.events.listen<RoomLoading>(load_room);
 }
 
 }  // namespace hotel

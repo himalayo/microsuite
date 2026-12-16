@@ -23,7 +23,7 @@ void cycle_room(Hotel& h, Room& room) {
     for (size_t i = room.units.size(); i-- > 0;)
         if (room.units[i].leaving_by_door) leave_room(h, *room.units[i].user, true);
     if (!room.has_users() || !room.model_data) return;
-    h.events.publish(h, RoomTicked{room});  // the furniture's turn (hotel/items/interactions/)
+    h.rooms.events.publish(h, RoomTicked{room});  // the furniture's turn (hotel/items/interactions/)
     // Idling, and the chat flood count (Arcturus's per-user part of the room cycle); those idle too long go after this tick.
     std::vector<User*> idle_out;
     const int64_t now_s = core::now_us() / core::US_PER_S;
@@ -43,12 +43,12 @@ void cycle_room(Hotel& h, Room& room) {
     std::vector<uint16_t> updated;
     for (size_t i = 0; i < room.units.size(); i++)
         if (step_unit(h, room, room.units[i])) updated.push_back(uint16_t(i));
-    h.events.publish(h, UnitsStepped{room, updated});  // what its pets do (hotel/pets/)
+    h.rooms.events.publish(h, UnitsStepped{room, updated});  // what its pets do (hotel/pets/)
     if (!updated.empty()) {
         send_room(room, RoomUserStatusComposer{room.units, updated});
         for (const uint16_t i : updated) status_sent(room.units[i]);
     }
-    h.events.publish(h, StepsShown{room});  // who walked up to a pet respects it (hotel/pets/)
+    h.rooms.events.publish(h, StepsShown{room});  // who walked up to a pet respects it (hotel/pets/)
     for (User* u : idle_out) leave_room(h, *u, true);
 }
 

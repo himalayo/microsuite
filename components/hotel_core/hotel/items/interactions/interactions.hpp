@@ -29,8 +29,8 @@ class Router;
 
 namespace hotel::items {
 
-// Adds every module's listeners to the hotel's events (the Hotel constructor).
-void listen(Events& events);
+// Adds every module's listeners to the rooms' events (the Hotel constructor).
+void listen(RoomEvents& events);
 // The packets furniture of particular kinds takes (dice, mood lights, stickies, ...: hotel/protocol/router.hpp).
 void route(Router& router);
 
@@ -59,13 +59,13 @@ const Interaction& vending_machine_no_sides();
 const Interaction& youtube_tv();
 
 // What each module listens for.
-void listen_default(Events& events);
-void listen_dice(Events& events);
-void listen_decor(Events& events);
-void listen_rentable(Events& events);
-void listen_gifts(Events& events);
-void listen_jukebox(Events& events);
-void listen_vending(Events& events);
+void listen_default(RoomEvents& events);
+void listen_dice(RoomEvents& events);
+void listen_decor(RoomEvents& events);
+void listen_rentable(RoomEvents& events);
+void listen_gifts(RoomEvents& events);
+void listen_jukebox(RoomEvents& events);
+void listen_vending(RoomEvents& events);
 
 }  // namespace interactions
 

@@ -64,7 +64,7 @@ void place_postit(Hotel& h, UserRef ref, int32_t item_id, const std::string& pos
     send_to(*u, InventoryItemRemovedComposer{item_id});
     u->inventory.items.remove(item_id);
     u->mark_saved();
-    h.events.publish(h, StickyPlaced{room, *u});
+    h.rooms.events.publish(h, StickyPlaced{room, *u});
 }
 
 // Arcturus's hotel.room.stickypole.prefix, "%timestamp%, %username%:\r": the day (LocalDate) and who wrote it.

@@ -22,6 +22,6 @@ void show_next_tour_step(User& u);
 bool on_tour_proceed(Hotel& h, Connection& c, Reader& r);
 
 // On UserLoggedIn: the tour's steps from the first again.
-void listen_tour(Events& events);
+void listen_tour(Hotel& h);
 
 }  // namespace hotel

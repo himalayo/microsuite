@@ -82,7 +82,7 @@ Hotel::Hotel(core::AccountStore& accounts, core::SessionStore& sessions)
       bots([this](int32_t id) { events.publish(*this, BotChanged{id}); }),
       marketplace([this](int32_t id) { events.publish(*this, MarketOfferChanged{id}); }) {
     // The hotel's own listeners, in the order they are told: what a listener sends goes out in this order.
-    listen_rooms(events);             // rooms follow the users in them (hotel/rooms/listeners.hpp)
+    listen_rooms(*this);              // rooms follow the users in them (hotel/rooms/listeners.hpp)
     listen_messenger(events);         // friends told of a user's changes; a removed user's friendships gone
     listen_groups(*this);             // a group's rights and badges in its room; a removed user's or room's groups gone
     listen_forums(*this);             // a removed group's forum gone
@@ -93,19 +93,19 @@ Hotel::Hotel(core::AccountStore& accounts, core::SessionStore& sessions)
     listen_guides(*this);             // logging out ends one's guide session
     listen_trading(*this);            // a trade ends with its room; its cooldown starts at login
     listen_login(*this);              // a removed user logged out, after the others let go; the login follows a rename
-    items::listen(events);            // what each kind of furniture does (hotel/items/interactions/)
+    items::listen(rooms.events);      // what each kind of furniture does (hotel/items/interactions/)
     listen_achievement_rules(*this);  // what counts toward which achievement
     listen_talents(events);           // talent tracks, which follow achievements
     listen_club_gifts(events);        // the monthly club gift's notice
     listen_badges(events);            // the staff badges a user may keep
-    listen_tour(events);              // the new-user tour, from its first step at every login
+    listen_tour(*this);               // the new-user tour, from its first step at every login
     listen_moderation(*this);         // the mod tool for staff and a sanction's status at login; chat logged; bans kept out
     listen_navigator(events);         // the default saved searches, last of the login packets
     // What each module saves of a user or a room (hotel/common/record.hpp), in the order it is written.
     listen_user_record(events);
     inventory::listen_record(events);
     listen_navigator_record(events);
-    listen_rooms_record(events);
+    listen_rooms_record(*this);
     listen_user_moderation_records(*this);
     listen_user_forum_records(*this);
 

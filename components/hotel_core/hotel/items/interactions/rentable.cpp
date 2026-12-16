@@ -83,7 +83,7 @@ const Interaction& rentable_space() {
     return r;
 }
 
-void listen_rentable(Events& events) { events.listen<FurnitureShown>(on_shown); }
+void listen_rentable(RoomEvents& events) { events.listen<FurnitureShown>(on_shown); }
 
 }  // namespace hotel::items::interactions
 

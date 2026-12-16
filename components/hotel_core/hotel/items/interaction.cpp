@@ -123,7 +123,7 @@ const Interaction& interaction_for(std::string_view type) {
     return ORDINARY;
 }
 
-void listen(Events& events) {
+void listen(RoomEvents& events) {
     interactions::listen_default(events);
     interactions::listen_dice(events);
     interactions::listen_decor(events);

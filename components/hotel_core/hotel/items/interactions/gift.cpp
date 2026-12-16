@@ -232,7 +232,7 @@ const Interaction& gift() {
     return g;
 }
 
-void listen_gifts(Events& events) {
+void listen_gifts(RoomEvents& events) {
     events.listen<RoomTicked>(on_ticked);
     events.listen<RoomItemsUnloading>(on_unloading);
 }

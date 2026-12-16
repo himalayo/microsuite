@@ -449,10 +449,10 @@ void start_inventory(Hotel& h, const UserLoggedIn& e) {
 
 void listen_bots(Hotel& h) {
     h.events.listen<UserLoggedIn>(start_inventory);
-    h.events.listen<RoomStarted>(load_bots);
-    h.events.listen<UsersShown>(show_bots);
-    h.events.listen<UnitsStepped>(cycle_bots);
-    h.events.listen<RoomDisposed>(put_bots_away);
+    h.rooms.events.listen<RoomStarted>(load_bots);
+    h.rooms.events.listen<UsersShown>(show_bots);
+    h.rooms.events.listen<UnitsStepped>(cycle_bots);
+    h.rooms.events.listen<RoomDisposed>(put_bots_away);
     h.events.listen<RoomChanged>(room_removed);
 }
 

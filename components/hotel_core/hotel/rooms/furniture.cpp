@@ -243,10 +243,10 @@ void place_floor(Hotel& h, User& u, Room& room, const inventory::Item& from, con
     const int32_t id = item.id, shown_id = from.from_gift ? -from.id : from.id;  // getGiftAdjustedId
     room.items.push_back(std::move(item));
     h.rooms.changed(room);
-    h.events.publish(h, FurniturePlaced{room, u, room.items.back()});
+    h.rooms.events.publish(h, FurniturePlaced{room, u, room.items.back()});
     update_tiles(room, tiles);
     send_room(room, floor_added(room.items.back(), u.username()));
-    h.events.publish(h, FurnitureShown{room});
+    h.rooms.events.publish(h, FurnitureShown{room});
     send_to(u, InventoryItemRemovedComposer{shown_id});
     u.inventory.items.remove(id);
 }
@@ -261,7 +261,7 @@ void place_wall(Hotel& h, User& u, Room& room, const inventory::Item& from, cons
     room.items.push_back(std::move(item));
     h.rooms.changed(room);
     send_room(room, WallItemComposer{packets::out::WALL_ITEM_ADD, room.items.back(), std::string(u.username())});
-    h.events.publish(h, FurniturePlaced{room, u, room.items.back()});
+    h.rooms.events.publish(h, FurniturePlaced{room, u, room.items.back()});
     send_to(u, InventoryItemRemovedComposer{shown_id});
     u.inventory.items.remove(id);
 }
@@ -297,7 +297,7 @@ void pick_up(Hotel& h, Room& room, int32_t item_id) {
         LOGW(TAG, "item %ld: user %ld's inventory is full, left in room %ld", long(it->id), long(owner->id), long(room.id));
         return;
     }
-    h.events.publish(h, FurniturePickingUp{room, *it});
+    h.rooms.events.publish(h, FurniturePickingUp{room, *it});
     const RoomItem item = std::move(*it);
     room.items.erase(it);
     h.rooms.changed(room);
@@ -516,7 +516,7 @@ bool load_room_items(Hotel& h, Room& room, std::function<void(Hotel&)> done) {
 }
 
 void unload_room_items(Hotel& h, Room& room) {
-    h.events.publish(h, RoomItemsUnloading{room});
+    h.rooms.events.publish(h, RoomItemsUnloading{room});
     for (RoomItem& item : room.items) {
         item.ticks = 0;
         item.definition.reset();
@@ -706,7 +706,7 @@ bool on_toggle_floor_item(Hotel& h, Connection& c, Reader& r) {
     if (!r.ok()) return false;
     ItemInRoom at = item_in_room(*c.user, id);
     if (!at.item || !at.item->on_floor()) return true;
-    h.events.publish(h, FurnitureClicked{*at.room, *c.user, *at.item, state});
+    h.rooms.events.publish(h, FurnitureClicked{*at.room, *c.user, *at.item, state});
     return true;
 }
 
@@ -718,7 +718,7 @@ bool on_toggle_wall_item(Hotel& h, Connection& c, Reader& r) {
     if (!at.item || text::iequals(at.item->definition->name(), "poster")) return true;
     // The click may take the item away (a listener in another module): only what is still there is sent.
     const int32_t room_id = at.room->id;
-    h.events.publish(h, FurnitureClicked{*at.room, *c.user, *at.item, state});
+    h.rooms.events.publish(h, FurnitureClicked{*at.room, *c.user, *at.item, state});
     if (Room* room = h.rooms.find(room_id))
         if (const RoomItem* item = find_item(*room, id)) update_item(*room, *item);
     return true;

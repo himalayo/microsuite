@@ -335,7 +335,7 @@ const Interaction& jukebox() {
     return j;
 }
 
-void listen_jukebox(Events& events) {
+void listen_jukebox(RoomEvents& events) {
     events.listen<RoomTicked>(on_ticked);
     events.listen<FurnitureClicked>(on_clicked);
     events.listen<FurniturePlaced>(on_placed);

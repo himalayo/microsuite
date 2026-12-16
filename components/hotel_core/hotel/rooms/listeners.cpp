@@ -55,18 +55,18 @@ void show_user_data(User& u, bool show_alone) {
 
 }  // namespace
 
-void listen_rooms(Events& events) {
-    events.listen<UserLoggingIn>(on_logging_in);
-    events.listen<UserLoggedOut>(on_logged_out);
-    events.listen<UserRemoving>(rooms_on_user_removing);
-    events.listen<UserRenamed>(rooms_on_user_renamed);
-    events.listen<UnitEntered>([](Hotel&, const UnitEntered& e) { wear_selected_effect(e.room, e.unit); });
-    events.listen<EffectChosen>(on_effect_chosen);
+void listen_rooms(Hotel& h) {
+    h.events.listen<UserLoggingIn>(on_logging_in);
+    h.events.listen<UserLoggedOut>(on_logged_out);
+    h.events.listen<UserRemoving>(rooms_on_user_removing);
+    h.events.listen<UserRenamed>(rooms_on_user_renamed);
+    h.rooms.events.listen<UnitEntered>([](Hotel&, const UnitEntered& e) { wear_selected_effect(e.room, e.unit); });
+    h.events.listen<EffectChosen>(on_effect_chosen);
     // Arcturus tells the room of new clothes, and only the room; a motto to the user too when in none.
-    events.listen<LookSaved>([](Hotel&, const LookSaved& e) { show_user_data(e.user, false); });
-    events.listen<MottoSaved>([](Hotel&, const MottoSaved& e) { show_user_data(e.user, true); });
-    events.listen<AchievementLevelledUp>([](Hotel&, const AchievementLevelledUp& e) { show_user_data(e.user, false); });
-    events.listen<BadgesWorn>([](Hotel&, const BadgesWorn& e) {
+    h.events.listen<LookSaved>([](Hotel&, const LookSaved& e) { show_user_data(e.user, false); });
+    h.events.listen<MottoSaved>([](Hotel&, const MottoSaved& e) { show_user_data(e.user, true); });
+    h.events.listen<AchievementLevelledUp>([](Hotel&, const AchievementLevelledUp& e) { show_user_data(e.user, false); });
+    h.events.listen<BadgesWorn>([](Hotel&, const BadgesWorn& e) {
         const UserBadgesComposer worn{e.user.id, e.worn};
         if (e.user.room) send_room(*e.user.room, worn);
         else send_to(e.user, worn);

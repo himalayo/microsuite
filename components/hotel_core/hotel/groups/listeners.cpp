@@ -64,9 +64,9 @@ void listen_groups(Hotel& h) {
     h.events.listen<Housekeeping>([](Hotel& h, const Housekeeping&) {
         if (h.groups.size() > 0) load_group_colours(h);
     });
-    h.events.listen<RightsFiguring>(group_rights);
+    h.rooms.events.listen<RightsFiguring>(group_rights);
     h.events.listen<ProfileShowing>(profile_groups);
-    h.events.listen<RoomEntered>(badges_worn);
+    h.rooms.events.listen<RoomEntered>(badges_worn);
     h.events.listen<UserRemoving>(user_removing);
     h.events.listen<RoomChanged>(room_changed);
 }

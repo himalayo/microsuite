@@ -99,8 +99,8 @@ bool on_drop_hand_item(Hotel&, Connection& c, Reader&) {
 }
 
 void listen_hand_items(Hotel& h) {
-    h.events.listen<StepsShown>(on_steps_shown);
-    h.events.listen<RoomTicked>(on_ticked);
+    h.rooms.events.listen<StepsShown>(on_steps_shown);
+    h.rooms.events.listen<RoomTicked>(on_ticked);
 }
 
 }  // namespace hotel

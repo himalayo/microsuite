@@ -19,6 +19,7 @@
 
 #include "core/config.hpp"
 #include "hotel/items/definitions.hpp"
+#include "hotel/rooms/events.hpp"
 #include "hotel/rooms/models.hpp"
 
 namespace hotel {
@@ -284,6 +285,9 @@ public:
     auto all() {
         return rooms_ | std::views::transform([](std::unique_ptr<Room>& r) -> Room& { return *r; });
     }
+
+    // What happens in the rooms, for the features to hear (hotel/rooms/events.hpp).
+    RoomEvents events;
 
 private:
     std::function<void(int32_t)> on_change_;

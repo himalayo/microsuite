@@ -54,7 +54,7 @@ void release_model_if_unused(Hotel& h, Room& room) {
 void unload_room(Hotel& h, Room& room) {
     if (!std::exchange(room.loaded, false)) return;
     room.mutes.clear();
-    h.events.publish(h, RoomDisposed{room});  // its pets' units go (hotel/pets/)
+    h.rooms.events.publish(h, RoomDisposed{room});  // its pets' units go (hotel/pets/)
     std::erase_if(room.units, [](const RoomUnit& u) { return !u.is_user(); });
     room.pet_owners_shown.clear();
 }
@@ -71,7 +71,7 @@ void leave_removed_room(Hotel& h, User& u, Again how) {
     if (how == Again::Entering) return;
     if (how == Again::HotelView)
         if (Connection* c = connection_of(u)) send(*c, Composer{packets::out::HOTEL_VIEW});
-    h.events.publish(h, VisitorLeft{*room, u});
+    h.rooms.events.publish(h, VisitorLeft{*room, u});
 }
 
 void stop_loading(Hotel& h, User& u) {
@@ -206,15 +206,15 @@ void enter_room(Hotel& h, User& u, Room& room) {
     send_to(u, RoomUsersComposer{room.units});  // their users
     send_to(u, RoomUserStatusComposer{room.units, RoomUserStatusComposer::USERS});
     for (RoomUnit& x : room.users()) status_sent(x);
-    h.events.publish(h, UnitEntered{room, room.units.back()});  // what the unit wears (hotel/rooms/listeners.hpp)
-    h.events.publish(h, UsersShown{room, u});  // its bots (hotel/bots/)
+    h.rooms.events.publish(h, UnitEntered{room, room.units.back()});  // what the unit wears (hotel/rooms/listeners.hpp)
+    h.rooms.events.publish(h, UsersShown{room, u});  // its bots (hotel/bots/)
     send_to(u, RoomPaneComposer{room.id, is_room_owner(room, u)});
     send_to(u, RoomThicknessComposer{room});
     send_to(u, RoomDataComposer{room, u, false, true});
     send_to(u, RoomWallItemsComposer{room, h.users});
     send_to(u, RoomFloorItemsComposer{room, h.users});
-    h.events.publish(h, FurnitureShown{room});
-    h.events.publish(h, OtherUnitsShowing{room, u});  // its pets (hotel/pets/)
+    h.rooms.events.publish(h, FurnitureShown{room});
+    h.rooms.events.publish(h, OtherUnitsShowing{room, u});  // its pets (hotel/pets/)
     // What everyone in the room, the newcomer too, is doing: dancing, carrying something, wearing an effect, idle. And who ignores whom, both ways, so
     // each client knows whose chat it will not get.
     for (const RoomUnit& x : room.users()) {
@@ -225,7 +225,7 @@ void enter_room(Hotel& h, User& u, Room& room) {
         if (x.user->ignores(u)) send_to(*x.user, IgnoreResultComposer{IgnoreResultComposer::IGNORED, u.username()});
         if (u.ignores(*x.user)) send_to(u, IgnoreResultComposer{IgnoreResultComposer::IGNORED, x.user->username()});
     }
-    h.events.publish(h, RoomEntered{room, u});  // the group badges worn in the room (hotel/groups/), the tour
+    h.rooms.events.publish(h, RoomEntered{room, u});  // the group badges worn in the room (hotel/groups/), the tour
 }
 
 }  // namespace
@@ -244,7 +244,7 @@ void leave_room(Hotel& h, User& u, bool hotel_view, bool hosted) {
             send_room(*room, RoomUserRemoveComposer{id});
         }
         u.set_in_room(false);
-        if (hosted) h.events.publish(h, VisitorLeft{*room, u});  // Arcturus's leaveRoom, not its removeHabbo alone
+        if (hosted) h.rooms.events.publish(h, VisitorLeft{*room, u});  // Arcturus's leaveRoom, not its removeHabbo alone
         release_model_if_unused(h, *room);
     }
     if (hotel_view) send_to(u, Composer{packets::out::HOTEL_VIEW});
@@ -334,7 +334,7 @@ bool on_room_enter(Hotel& h, Connection& c, Reader& r) {
     if (!room->loaded) {  // Arcturus's loadData: unit ids from 0, its pets' first
         room->loaded = true;
         room->next_unit_id = 0;
-        h.events.publish(h, RoomStarted{*room});
+        h.rooms.events.publish(h, RoomStarted{*room});
     }
     if (banned_from(*room, u)) {
         send(c, RoomEnterErrorComposer{RoomEnterErrorComposer::BANNED});

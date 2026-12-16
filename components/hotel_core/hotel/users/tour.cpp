@@ -53,13 +53,13 @@ bool on_tour_proceed(Hotel&, Connection& c, Reader&) {
     return true;
 }
 
-void listen_tour(Events& events) {
-    events.listen<UserLoggedIn>([](Hotel&, const UserLoggedIn& e) {
+void listen_tour(Hotel& h) {
+    h.events.listen<UserLoggedIn>([](Hotel&, const UserLoggedIn& e) {
         e.user.nux_step = 1;
         e.user.nux_reward = e.user.nux;
     });
     // The tour begins the first time a user enters a room of their own. (There are no public rooms here, which begin it too.)
-    events.listen<RoomEntered>([](Hotel&, const RoomEntered& e) {
+    h.rooms.events.listen<RoomEntered>([](Hotel&, const RoomEntered& e) {
         if (!e.user.nux && is_room_owner(e.room, e.user)) show_next_tour_step(e.user);
     });
 }

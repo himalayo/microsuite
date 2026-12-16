@@ -100,7 +100,7 @@ void on_housekeeping(Hotel& h, const Housekeeping& e) { self_handle_tickets(h, e
 }  // namespace
 
 void listen_moderation(Hotel& h) {
-    h.events.listen<UserChatted>(log_chat);
+    h.rooms.events.listen<UserChatted>(log_chat);
     h.events.listen<RoomChanged>(forget_removed_room);
     h.events.listen<UserRemoving>(forget_removed_user);
     h.events.listen<LoginChecking>(refuse_banned);

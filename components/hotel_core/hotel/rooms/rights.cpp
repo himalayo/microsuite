@@ -94,7 +94,7 @@ int32_t send_rights(Hotel& h, User& u, Room& room) {
         level = RIGHTS_MODERATOR;
     } else {
         if (has_rights(room, u)) level = RIGHTS_RIGHTS;
-        h.events.publish(h, RightsFiguring{room, u, level});
+        h.rooms.events.publish(h, RightsFiguring{room, u, level});
     }
     send_to(u, RoomRightsComposer{level});
     if (RoomUnit* unit = room.unit_of(u)) {
@@ -219,7 +219,7 @@ bool on_kick(Hotel& h, Connection& c, Reader& r) {
     if (is_room_owner(room, *target)) return true;
     if (has_rights(room, u) || u.rank().any_room_owner == Access::Yes || u.rank().ambassador == Access::Yes) {
         kick_from_room(h, room, *target, true);
-        h.events.publish(h, UserKicked{room, u, *target});
+        h.rooms.events.publish(h, UserKicked{room, u, *target});
     }
     return true;
 }
@@ -283,7 +283,7 @@ bool on_mute_user(Hotel& h, Connection& c, Reader& r) {
     if (const auto it = std::ranges::find(room->mutes, user_id, &Room::Mute::user_id); it != room->mutes.end()) it->end_s = end;
     else room->mutes.push_back({user_id, end});
     send_to(*target, SecondsComposer{packets::out::USER_MUTED, int32_t(int64_t(minutes) * 60)});
-    h.events.publish(h, UserMuted{*room, *c.user, *target, minutes});
+    h.rooms.events.publish(h, UserMuted{*room, *c.user, *target, minutes});
     return true;
 }
 

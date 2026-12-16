@@ -43,6 +43,6 @@ bool with_definition(Hotel& h, const User& u, int32_t definition_id, std::string
     return queued;
 }
 
-void listen_default(Events& events) { events.listen<FurnitureClicked>(step_on_click); }
+void listen_default(RoomEvents& events) { events.listen<FurnitureClicked>(step_on_click); }
 
 }  // namespace hotel::items::interactions

@@ -144,7 +144,7 @@ bool user_from_json(Hotel& h, std::string_view json, User& u) {
 bool room_from_json(Hotel& h, std::string_view json, Room& r) {
     const Parsed p(json);
     if (!p.object()) return false;
-    h.events.publish(h, RoomLoading{r, p.root});
+    h.rooms.events.publish(h, RoomLoading{r, p.root});
     return true;
 }
 
@@ -191,9 +191,9 @@ struct Saved<Room> {
     static constexpr const char* KEY = "rooms";
     static constexpr const char* SKIPPED = "unreadable, its id taken, or the room table full";
     static Room* find(Hotel& h, int32_t id) { return h.rooms.find(id); }
-    static void write(Hotel& h, const Room& r, cJSON* o) { h.events.publish(h, RoomSaving{r, o}); }
+    static void write(Hotel& h, const Room& r, cJSON* o) { h.rooms.events.publish(h, RoomSaving{r, o}); }
     static Room* restore(Hotel& h, int32_t id, const cJSON*) { return h.rooms.restore(id); }
-    static void read(Hotel& h, const cJSON* o, Room& r) { h.events.publish(h, RoomLoading{r, o}); }
+    static void read(Hotel& h, const cJSON* o, Room& r) { h.rooms.events.publish(h, RoomLoading{r, o}); }
     static void listen(Hotel& h, auto mark) {
         h.events.listen<RoomChanged>([mark](Hotel&, const RoomChanged& e) { mark(e.room_id); });
     }

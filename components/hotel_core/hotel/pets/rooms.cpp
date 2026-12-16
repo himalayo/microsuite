@@ -386,11 +386,11 @@ void room_removed(Hotel& h, const RoomChanged& e) {
 }  // namespace
 
 void listen_pets(Hotel& h) {
-    h.events.listen<RoomStarted>(load_pets);
-    h.events.listen<OtherUnitsShowing>(show_pets);
-    h.events.listen<StepsShown>([](Hotel& h, const StepsShown& e) { walks_up(h, e.room); });
-    h.events.listen<UnitsStepped>(cycle_pets);
-    h.events.listen<RoomDisposed>(put_pets_away);
+    h.rooms.events.listen<RoomStarted>(load_pets);
+    h.rooms.events.listen<OtherUnitsShowing>(show_pets);
+    h.rooms.events.listen<StepsShown>([](Hotel& h, const StepsShown& e) { walks_up(h, e.room); });
+    h.rooms.events.listen<UnitsStepped>(cycle_pets);
+    h.rooms.events.listen<RoomDisposed>(put_pets_away);
     h.events.listen<RoomChanged>(room_removed);
 }
 

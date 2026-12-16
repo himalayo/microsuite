@@ -126,7 +126,7 @@ void outcome(Hotel& h, const msg::Outcome& r, api::Answer<msg::Done> answer) {
 void listen(Hotel& h) {
     // A client gone: its commands are no longer (the lines it held are said by the rooms module).
     h.api.on_disconnect([&h](api::ClientId id) { std::erase_if(h.commands_api.commands, [id](const Command& c) { return c.client == id; }); });
-    h.events.listen<CommandOffered>([](Hotel& h, const CommandOffered& e) {
+    h.rooms.events.listen<CommandOffered>([](Hotel& h, const CommandOffered& e) {
         if (!e.taken) e.taken = dispatch(h, e.room, e.unit, e.said, e.message, e.emotion, e.bubble, e.shout);
     });
 }
