@@ -15,6 +15,9 @@ PB_BIND(hotel_bots_Answer, hotel_bots_Answer, AUTO)
 PB_BIND(hotel_bots_Event, hotel_bots_Event, AUTO)
 
 
+PB_BIND(hotel_bots_Done, hotel_bots_Done, AUTO)
+
+
 PB_BIND(hotel_bots_Nothing, hotel_bots_Nothing, AUTO)
 
 

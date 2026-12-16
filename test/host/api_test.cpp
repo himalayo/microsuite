@@ -2,16 +2,18 @@
 // Host tests for the hotel's API (hotel/api) as a client sees it: nothing it does runs inside the hotel, and nothing the hotel does
 // waits for it. A line it intercepts is held, with the user's lines after it, until its verdict, or until HELD_US goes by; a
 // client that does not keep up with what it is sent is disconnected, and what it held is said; a client on a thread of its own
-// gets there all the same. Run with scripts/host_test.sh.
+// gets there all the same. A client is served only what it was granted. The typed client (hotel/api/client.hpp) carries each
+// call's request and answer, the modules' events, and a status that says why there is no answer. Run with scripts/host_test.sh.
 #include <chrono>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "fake_redis.hpp"
 #include "helpers.hpp"
+#include "hotel/api/client.hpp"
 #include "hotel/api/codec.hpp"
-#include "hotel/api/local.hpp"
 #include "hotel/rooms/api.hpp"
 #include "hotel/rooms/models.hpp"
 
@@ -20,6 +22,12 @@ namespace {
 namespace in = hotel::packets::in;
 using hotel::User;
 using hotel::api::Local;
+using hotel::api::Result;
+using hotel::api::Status;
+namespace rooms = hotel::api::rooms;
+namespace users = hotel::api::users;
+namespace settings = hotel::api::settings;
+namespace commands = hotel::api::commands;
 
 void send_from(int fd, uint16_t header, const std::vector<uint8_t>& body) {
     CHECK(hotel::on_message(g_hotel, fd, packet_with(header, body)));
@@ -75,34 +83,15 @@ std::vector<std::string> heard(int fd) {
     return out;
 }
 
-hotel_api_Request intercept_request(const char* prefix) {
-    hotel_api_Request r = hotel_api_Request_init_zero;
-    r.which_module = hotel_api_Request_rooms_tag;
-    r.module.rooms.which_call = hotel_rooms_Request_intercept_tag;
-    r.module.rooms.call.intercept.prefix = const_cast<char*>(prefix);
-    return r;
-}
-
-hotel_api_Request verdict_request(uint32_t line_id, bool taken) {
-    hotel_api_Request r = hotel_api_Request_init_zero;
-    r.which_module = hotel_api_Request_rooms_tag;
-    r.module.rooms.which_call = hotel_rooms_Request_verdict_tag;
-    r.module.rooms.call.verdict = {.line_id = line_id, .taken = taken};
-    return r;
-}
-
 // A client that intercepts '!' and keeps the ids of the lines it is told of, answering none.
 struct Holder {
     explicit Holder(Local::Runs runs = Local::Runs::Posted)
-        : api(g_hotel.api, {.runs = runs, .grants = hotel::api::Grants().module(hotel_api_Request_rooms_tag)}) {
-        api.on_event([this](const hotel_api_Event& e) {
-            if (e.which_module == hotel_api_Event_rooms_tag && e.module.rooms.which_event == hotel_rooms_Event_intercepted_tag)
-                lines.push_back(e.module.rooms.event.intercepted.line_id);
-        });
-        api.call(intercept_request("!"));
+        : api(g_hotel.api, {.runs = runs, .grants = hotel::api::Grants().module<rooms::Api>()}) {
+        api.rooms.on_intercepted([this](const rooms::Intercepted& line) { lines.push_back(line.line_id); });
+        api.rooms.intercept({.prefix = "!"});
         fake::run_posted();
     }
-    Local api;
+    hotel::api::Client api;
     std::vector<uint32_t> lines;
 };
 
@@ -125,7 +114,7 @@ void lines_in_order() {
         say(81, "hi");
         CHECK(heard(80) == std::vector<std::string>{"hi"});  // nobody else waits
         fake::sent.clear();
-        holder.api.call(verdict_request(holder.lines[0], false));
+        holder.api.rooms.verdict({.line_id = holder.lines[0], .taken = false});
         fake::run_posted();
         CHECK((heard(81) == std::vector<std::string>{"!one", "hello"}));  // given back: said, and then what waited behind it
 
@@ -133,7 +122,7 @@ void lines_in_order() {
         fake::sent.clear();
         say(80, "!two");
         say(80, "after");
-        holder.api.call(verdict_request(holder.lines[1], true));
+        holder.api.rooms.verdict({.line_id = holder.lines[1], .taken = true});
         fake::run_posted();
         CHECK((heard(81) == std::vector<std::string>{"after"}));
 
@@ -148,7 +137,7 @@ void lines_in_order() {
         hotel::housekeeping(g_hotel, fake::now_us);
         fake::run_posted();
         CHECK((heard(81) == std::vector<std::string>{"!three"}));
-        holder.api.call(verdict_request(holder.lines[2], true));  // too late: nothing
+        holder.api.rooms.verdict({.line_id = holder.lines[2], .taken = true});  // too late: nothing
         fake::run_posted();
         CHECK(heard(81).size() == 1);
 
@@ -181,7 +170,11 @@ void too_slow_is_disconnected() {
         CHECK(hotel::api::encode(hotel_api_ToHotel_fields, &m, bytes));
         return link->to_hotel(std::move(bytes));
     };
-    CHECK(send(intercept_request("!")));
+    hotel_api_Request intercept = hotel_api_Request_init_zero;
+    intercept.which_module = hotel_api_Request_rooms_tag;
+    intercept.module.rooms.which_call = hotel_rooms_Request_intercept_tag;
+    intercept.module.rooms.call.intercept.prefix = const_cast<char*>("!");
+    CHECK(send(intercept));
     fake::run_posted();
     fake::sent.clear();
     say(82, "!held");
@@ -216,12 +209,9 @@ void own_thread() {
     enter(85, *room);
     {
         // Answers on its own thread, as soon as it is told: given back.
-        Local client(g_hotel.api, {.runs = Local::Runs::OwnThread, .name = "api_test", .grants = hotel::api::Grants::all()});
-        client.on_event([&client](const hotel_api_Event& e) {
-            if (e.which_module == hotel_api_Event_rooms_tag && e.module.rooms.which_event == hotel_rooms_Event_intercepted_tag)
-                client.call(verdict_request(e.module.rooms.event.intercepted.line_id, false));
-        });
-        client.call(intercept_request("!"));
+        hotel::api::Client client(g_hotel.api, {.runs = Local::Runs::OwnThread, .name = "api_test", .grants = hotel::api::Grants::all()});
+        client.rooms.on_intercepted([&client](const rooms::Intercepted& line) { client.rooms.verdict({.line_id = line.line_id, .taken = false}); });
+        client.rooms.intercept({.prefix = "!"});
         fake::sent.clear();
         const auto wait_for = [](auto done) {
             for (int i = 0; i < 2000 && !done(); i++) {
@@ -241,51 +231,125 @@ void own_thread() {
 // A client is served what it was granted, and refused the rest: nothing, all of a module, or some of its calls.
 void only_what_is_granted() {
     begin();
-    hotel_api_Request count = hotel_api_Request_init_zero;
-    count.which_module = hotel_api_Request_users_tag;
-    count.module.users.which_call = hotel_users_Request_count_online_tag;
-    hotel_api_Request alert = hotel_api_Request_init_zero;
-    alert.which_module = hotel_api_Request_users_tag;
-    alert.module.users.which_call = hotel_users_Request_alert_tag;
-    alert.module.users.call.alert = {.user_id = 1, .text = const_cast<char*>("hi")};
-    hotel_api_Request room = hotel_api_Request_init_zero;
-    room.which_module = hotel_api_Request_rooms_tag;
-    room.module.rooms.which_call = hotel_rooms_Request_count_active_tag;
-    const auto status_of = [](Local& client, const hotel_api_Request& r) {
-        hotel_api_Status status = hotel_api_Status_UNAVAILABLE;
-        bool answered = false;
-        CHECK(client.call(r, [&](const hotel_api_Answer& a) {
-            status = a.status;
-            answered = true;
-        }));
+    // Each call's status, once answered.
+    const auto status_of = [](auto call) {
+        std::optional<Status> status;
+        CHECK(call([&](Status s) { status = s; }));
         fake::run_posted();
-        CHECK(answered);
-        return status;
+        CHECK(status.has_value());
+        return status.value_or(Status::UNAVAILABLE);
+    };
+    const auto count = [](hotel::api::Client& c) {
+        return [&c](auto got) { return c.users.count_online({}, [got](const Result<users::Count>& r) { got(r.status); }); };
+    };
+    const auto alert = [](hotel::api::Client& c) {
+        return [&c](auto got) { return c.users.alert({.user_id = 1, .text = "hi"}, [got](const Result<users::Done>& r) { got(r.status); }); };
+    };
+    const auto active = [](hotel::api::Client& c) {
+        return [&c](auto got) { return c.rooms.count_active({}, [got](const Result<rooms::Count>& r) { got(r.status); }); };
     };
     {
-        Local none(g_hotel.api, {.runs = Local::Runs::Posted});
-        CHECK(status_of(none, count) == hotel_api_Status_REFUSED);
-        CHECK(status_of(none, room) == hotel_api_Status_REFUSED);
+        hotel::api::Client none(g_hotel.api, {.runs = Local::Runs::Posted});
+        CHECK(status_of(count(none)) == Status::REFUSED);
+        CHECK(status_of(active(none)) == Status::REFUSED);
     }
     {
-        Local some(g_hotel.api, {.runs = Local::Runs::Posted,
-                                 .grants = hotel::api::Grants()
-                                               .module(hotel_api_Request_rooms_tag)
-                                               .calls(hotel_api_Request_users_tag, {hotel_users_Request_count_online_tag})});
-        CHECK(status_of(some, count) == hotel_api_Status_OK);
-        CHECK(status_of(some, room) == hotel_api_Status_OK);
-        CHECK(status_of(some, alert) == hotel_api_Status_REFUSED);
+        hotel::api::Client some(g_hotel.api, {.runs = Local::Runs::Posted,
+                                              .grants = hotel::api::Grants().module<rooms::Api>().allow<users::CountOnline>()});
+        CHECK(status_of(count(some)) == Status::OK);
+        CHECK(status_of(active(some)) == Status::OK);
+        CHECK(status_of(alert(some)) == Status::REFUSED);
     }
     {
-        Local all(g_hotel.api, {.runs = Local::Runs::Posted, .grants = hotel::api::Grants::all()});
-        CHECK(status_of(all, alert) != hotel_api_Status_REFUSED);
+        hotel::api::Client all(g_hotel.api, {.runs = Local::Runs::Posted, .grants = hotel::api::Grants::all()});
+        CHECK(status_of(alert(all)) != Status::REFUSED);
     }
     end({});
+}
+
+// The typed client: a call's answer read into plain C++ (a oneof's member, repeated messages, strings), NOT_FOUND with no value,
+// a request's lists and optional fields carried to the hotel, and a module's event to its handler.
+void typed_client() {
+    begin();
+    User* ann = online(86, "ann");
+    User* ben = online(87, "ben");
+    if (!ann || !ben) return end({86, 87});
+    hotel::Room* room = room_of(*ann);
+    if (!room) return end({86, 87});
+    enter(86, *room);
+    enter(87, *room);
+    hotel::api::Client api(g_hotel.api, {.runs = Local::Runs::Posted,
+                                         .grants = hotel::api::Grants()
+                                                       .module<users::Api>()
+                                                       .module<commands::Api>()
+                                                       .allow<rooms::GetRoom, rooms::SetRoom, rooms::GetUnits, rooms::Whisper>()});
+
+    // By name (a oneof's member), only one online and in the room.
+    std::optional<Result<users::User>> found;
+    api.users.get_user({.username = "ANN", .online = true, .room_id = room->id}, [&](const Result<users::User>& r) { found = r; });
+    fake::run_posted();
+    CHECK(found && found->ok() && found->status == Status::OK);
+    if (found && *found) CHECK((*found)->id == ann->id && (*found)->username == "ann" && (*found)->online && (*found)->room_id == room->id);
+    found.reset();
+    api.users.get_user({.username = "nobody"}, [&](const Result<users::User>& r) { found = r; });
+    fake::run_posted();
+    CHECK(found && !found->ok() && found->status == Status::NOT_FOUND);
+
+    // Repeated messages back.
+    std::vector<int32_t> unit_users;
+    api.rooms.get_units({.room_id = room->id}, [&](const Result<rooms::Units>& r) {
+        CHECK(r.ok());
+        if (r)
+            for (const rooms::Unit& u : r->units) unit_users.push_back(u.user_id);
+    });
+    fake::run_posted();
+    CHECK((unit_users == std::vector<int32_t>{ann->id, ben->id}));
+
+    // Optional fields: what is set changes, the rest stays.
+    const bool diagonal = room->move_diagonally;
+    const int32_t speed = room->roller_speed;
+    std::optional<Status> set;
+    api.rooms.set_room({.room_id = room->id, .roller_speed = 3}, [&](const Result<rooms::Done>& r) { set = r.status; });
+    fake::run_posted();
+    CHECK(set == Status::OK && room->roller_speed == 3 && room->move_diagonally == diagonal && speed != 3);
+
+    // Repeated strings out: the messages window, with both.
+    fake::sent.clear();
+    api.users.show_messages({.user_id = ann->id, .messages = {"one", "two"}});
+    fake::run_posted();
+    CHECK(headers_sent_to(86).size() == 1);
+
+    // A module's event to its handler: a command registered, said, and its line given to the client.
+    std::vector<commands::Invoked> invoked;
+    api.commands.on_invoked([&](const commands::Invoked& line) {
+        invoked.push_back(line);
+        api.commands.outcome({.line_id = line.line_id, .kind = commands::Outcome::Kind::TAKEN});
+    });
+    std::optional<Status> registered;
+    api.commands.register_command({.keys = {"typed", "t"}, .permission = "", .default_ranks = "1111111"},
+                                  [&](const Result<commands::Done>& r) { registered = r.status; });
+    fake::run_posted();
+    CHECK(registered == Status::OK);
+    fake::sent.clear();
+    say(87, ":T one two");
+    fake::run_posted();
+    CHECK(invoked.size() == 1);
+    if (!invoked.empty())
+        CHECK(invoked[0].user_id == ben->id && invoked[0].room_id == room->id &&
+              (invoked[0].words == std::vector<std::string>{"T", "one", "two"}));
+    CHECK(heard(86).empty());  // taken: not said
+
+    // Refused when not granted, with no value.
+    std::optional<Result<settings::Values>> texts;
+    api.settings.get_texts({.keys = {"generic.yes"}}, [&](const Result<settings::Values>& r) { texts = r; });
+    fake::run_posted();
+    CHECK(texts && texts->status == Status::REFUSED && !texts->ok());
+    end({86, 87});
 }
 
 }  // namespace
 
 int main() {
     return run_tests({{"lines_in_order", lines_in_order}, {"too_slow_is_disconnected", too_slow_is_disconnected}, {"own_thread", own_thread},
-                      {"only_what_is_granted", only_what_is_granted}});
+                      {"only_what_is_granted", only_what_is_granted}, {"typed_client", typed_client}});
 }

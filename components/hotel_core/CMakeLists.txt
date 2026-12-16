@@ -23,6 +23,9 @@ set(HOTEL_CORE_SOURCES
     hotel/common/settings_api.cpp hotel/common/settings.pb.cpp
     hotel/commands/api.cpp hotel/commands/commands.pb.cpp hotel/wallet/api.cpp hotel/wallet/wallet.pb.cpp
     hotel/moderation/api.cpp hotel/moderation/moderation.pb.cpp
+    hotel/api/client.cpp hotel/rooms/rooms.api.cpp hotel/users/users.api.cpp hotel/inventory/inventory.api.cpp hotel/bots/bots.api.cpp
+    hotel/pets/pets.api.cpp hotel/common/settings.api.cpp hotel/commands/commands.api.cpp hotel/wallet/wallet.api.cpp
+    hotel/moderation/moderation.api.cpp
     hotel/games/games.cpp hotel/bots/bot.cpp hotel/bots/bots.cpp hotel/trading/trading.cpp hotel/guides/guides.cpp hotel/wired/wired.cpp
     hotel/marketplace/market.cpp hotel/marketplace/marketplace.cpp
     hotel/pets/handlers.cpp hotel/pets/horses.cpp hotel/pets/kinds.cpp hotel/pets/packages.cpp hotel/pets/pet.cpp hotel/pets/plants.cpp hotel/pets/record.cpp hotel/pets/rooms.cpp hotel/pets/routes.cpp hotel/pets/types.cpp

@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "hotel/api/api.hpp"
-#include "hotel/commands/commands.pb.h"
+#include "hotel/commands/commands.api.hpp"
 
 namespace hotel {
 
@@ -31,7 +31,6 @@ struct State {
     std::vector<Command> commands;  // in the order registered: the first with a key is the one
 };
 
-void serve(Hotel& h, const api::Reply& reply, const hotel_commands_Request& request);
 void listen(Hotel& h);
 
 // The line said aloud (said as the packet had it; message as it would be said), when it is a command the user may use: held for

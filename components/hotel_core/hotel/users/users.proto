@@ -35,6 +35,24 @@ message Event {
     Nothing nothing = 1;  // none yet
   }
 }
+
+// The users module's calls, each with what it answers (Done: its status alone). Every call of Request, under its name: the typed
+// API (hotel/users/users.api.hpp, hotel/api/client.hpp) is written from it by scripts/gen_protos.sh.
+service Api {
+  rpc GetUser(hotel.users.GetUser) returns (hotel.users.User);
+  rpc HasPermission(hotel.users.HasPermission) returns (hotel.users.Allowed);
+  rpc SetUser(hotel.users.SetUser) returns (hotel.users.Done);
+  rpc CountOnline(hotel.users.CountOnline) returns (hotel.users.Count);
+  rpc Alert(hotel.users.Alert) returns (hotel.users.Done);
+  rpc ShowMessages(hotel.users.ShowMessages) returns (hotel.users.Done);
+  rpc SendPerks(hotel.users.SendPerks) returns (hotel.users.Done);
+  rpc AlertAll(hotel.users.AlertAll) returns (hotel.users.Done);
+  rpc Disconnect(hotel.users.Disconnect) returns (hotel.users.Done);
+  rpc ListOnline(hotel.users.ListOnline) returns (hotel.users.Users);
+  rpc SetLook(hotel.users.SetLook) returns (hotel.users.Done);
+  rpc Describe(hotel.users.Describe) returns (hotel.users.Details);
+}
+message Done {}  // the answer of a call whose status is all there is to say
 message Nothing {}
 
 // By id, or by name (any case). online: only a user who is online; room_id: only one in that room.

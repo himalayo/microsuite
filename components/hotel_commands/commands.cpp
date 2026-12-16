@@ -23,15 +23,14 @@ std::string replace(std::string text, std::string_view what, std::string_view wi
 }
 
 Commands::Commands(hotel::api::Api& api, hotel::api::Local::Options options) : client_(api, std::move(options)) {
-    client_.api().on_event([this](const hotel_api_Event& e) {
-        if (e.which_module == hotel_api_Event_commands_tag && e.module.commands.which_event == hotel_commands_Event_invoked_tag)
-            on_invoked(e.module.commands.event.invoked);
-    });
+    client_.commands.on_invoked([this](const api::commands::Invoked& invoked) { on_invoked(invoked); });
 }
 
 void Commands::add(const Command& command) {
     table_.push_back(&command);
-    client_.register_command(command.keys, command.permission, command.ranks);
+    client_.commands.register_command({.keys = std::vector<std::string>(command.keys.begin(), command.keys.end()),
+                                       .permission = std::string(command.permission),
+                                       .default_ranks = std::string(command.ranks)});
 }
 
 const Command* Commands::find(std::string_view key) const {
@@ -42,12 +41,13 @@ const Command* Commands::find(std::string_view key) const {
 }
 
 // The hotel has checked the user may use the command (Arcturus's handleCommand), and told the room they stopped typing: it runs.
-void Commands::on_invoked(const hotel_commands_Invoked& invoked) {
-    std::vector<std::string> words;
-    for (pb_size_t i = 0; i < invoked.words_count; i++) words.emplace_back(invoked.words[i] ? invoked.words[i] : "");
-    const Command* command = words.empty() ? nullptr : find(words[0]);
-    if (!command) return client_.outcome(invoked.line_id, Outcome::Said);
-    command->handle(std::make_shared<Call>(client_, invoked.line_id, invoked.user_id, invoked.room_id, invoked.rank, std::move(words)));
+void Commands::on_invoked(const api::commands::Invoked& invoked) {
+    const Command* command = invoked.words.empty() ? nullptr : find(invoked.words[0]);
+    if (!command) {
+        client_.commands.outcome({.line_id = invoked.line_id, .kind = api::commands::Outcome::Kind::SAID});
+        return;
+    }
+    command->handle(std::make_shared<Call>(client_, invoked.line_id, invoked.user_id, invoked.room_id, invoked.rank, invoked.words));
 }
 
 std::optional<int32_t> java_int(std::string_view s) {
@@ -59,23 +59,17 @@ std::optional<int32_t> java_int(std::string_view s) {
 }
 
 hotel::api::Grants member_grants() {
-    hotel::api::Grants g;
-    g.calls(hotel_api_Request_rooms_tag,
-            {hotel_rooms_Request_get_room_tag, hotel_rooms_Request_set_room_tag, hotel_rooms_Request_get_rights_tag,
-             hotel_rooms_Request_get_unit_tag, hotel_rooms_Request_get_tile_tag, hotel_rooms_Request_get_items_tag,
-             hotel_rooms_Request_count_active_tag, hotel_rooms_Request_whisper_tag, hotel_rooms_Request_typing_tag,
-             hotel_rooms_Request_refresh_status_tag, hotel_rooms_Request_sit_tag, hotel_rooms_Request_stand_tag, hotel_rooms_Request_lie_tag,
-             hotel_rooms_Request_set_body_rotation_tag, hotel_rooms_Request_give_effect_tag, hotel_rooms_Request_give_hand_item_tag,
-             hotel_rooms_Request_pick_up_tag, hotel_rooms_Request_reload_tag});
-    g.calls(hotel_api_Request_users_tag,
-            {hotel_users_Request_get_user_tag, hotel_users_Request_has_permission_tag, hotel_users_Request_set_user_tag,
-             hotel_users_Request_count_online_tag, hotel_users_Request_alert_tag, hotel_users_Request_show_messages_tag,
-             hotel_users_Request_send_perks_tag});
-    g.calls(hotel_api_Request_inventory_tag, {hotel_inventory_Request_empty_items_tag, hotel_inventory_Request_show_items_tag,
-                                              hotel_inventory_Request_refresh_tag, hotel_inventory_Request_notify_new_tag});
-    g.module(hotel_api_Request_bots_tag).module(hotel_api_Request_pets_tag).module(hotel_api_Request_settings_tag);
-    g.module(hotel_api_Request_commands_tag);
-    return g;
+    return hotel::api::Grants()
+        .allow<rooms::GetRoom, rooms::SetRoom, rooms::GetRights, rooms::GetUnit, rooms::GetTile, rooms::GetItems, rooms::CountActive,
+               rooms::Whisper, rooms::Typing, rooms::RefreshStatus, rooms::Sit, rooms::Stand, rooms::Lie, rooms::SetBodyRotation,
+               rooms::GiveEffect, rooms::GiveHandItem, rooms::PickUp, rooms::Reload>()
+        .allow<users::GetUser, users::HasPermission, users::SetUser, users::CountOnline, users::Alert, users::ShowMessages,
+               users::SendPerks>()
+        .allow<inventory::EmptyItems, inventory::ShowItems, inventory::Refresh, inventory::NotifyNew>()
+        .module<bots::Api>()
+        .module<pets::Api>()
+        .module<settings::Api>()
+        .module<api::commands::Api>();
 }
 
 std::unique_ptr<Commands> start(hotel::api::Api& api, hotel::api::Local::Runs runs) {

@@ -10,6 +10,10 @@
 #endif
 
 /* Struct definitions */
+typedef struct _hotel_bots_Done {
+    char dummy_field;
+} hotel_bots_Done;
+
 typedef struct _hotel_bots_Nothing {
     char dummy_field;
 } hotel_bots_Nothing;
@@ -71,6 +75,7 @@ extern "C" {
 #define hotel_bots_Request_init_default          {0, {hotel_bots_GetRoomBots_init_default}}
 #define hotel_bots_Answer_init_default           {0, {hotel_bots_Bots_init_default}}
 #define hotel_bots_Event_init_default            {0, {hotel_bots_Nothing_init_default}}
+#define hotel_bots_Done_init_default             {0}
 #define hotel_bots_Nothing_init_default          {0}
 #define hotel_bots_GetRoomBots_init_default      {0}
 #define hotel_bots_Bots_init_default             {0, NULL}
@@ -80,6 +85,7 @@ extern "C" {
 #define hotel_bots_Request_init_zero             {0, {hotel_bots_GetRoomBots_init_zero}}
 #define hotel_bots_Answer_init_zero              {0, {hotel_bots_Bots_init_zero}}
 #define hotel_bots_Event_init_zero               {0, {hotel_bots_Nothing_init_zero}}
+#define hotel_bots_Done_init_zero                {0}
 #define hotel_bots_Nothing_init_zero             {0}
 #define hotel_bots_GetRoomBots_init_zero         {0}
 #define hotel_bots_Bots_init_zero                {0, NULL}
@@ -123,6 +129,11 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (event,none,event.none),   1)
 #define hotel_bots_Event_DEFAULT NULL
 #define hotel_bots_Event_event_none_MSGTYPE hotel_bots_Nothing
 
+#define hotel_bots_Done_FIELDLIST(X, a) \
+
+#define hotel_bots_Done_CALLBACK NULL
+#define hotel_bots_Done_DEFAULT NULL
+
 #define hotel_bots_Nothing_FIELDLIST(X, a) \
 
 #define hotel_bots_Nothing_CALLBACK NULL
@@ -158,6 +169,7 @@ X(a, STATIC,   SINGULAR, INT32,    user_id,           1)
 extern const pb_msgdesc_t hotel_bots_Request_msg;
 extern const pb_msgdesc_t hotel_bots_Answer_msg;
 extern const pb_msgdesc_t hotel_bots_Event_msg;
+extern const pb_msgdesc_t hotel_bots_Done_msg;
 extern const pb_msgdesc_t hotel_bots_Nothing_msg;
 extern const pb_msgdesc_t hotel_bots_GetRoomBots_msg;
 extern const pb_msgdesc_t hotel_bots_Bots_msg;
@@ -169,6 +181,7 @@ extern const pb_msgdesc_t hotel_bots_ShowInventory_msg;
 #define hotel_bots_Request_fields &hotel_bots_Request_msg
 #define hotel_bots_Answer_fields &hotel_bots_Answer_msg
 #define hotel_bots_Event_fields &hotel_bots_Event_msg
+#define hotel_bots_Done_fields &hotel_bots_Done_msg
 #define hotel_bots_Nothing_fields &hotel_bots_Nothing_msg
 #define hotel_bots_GetRoomBots_fields &hotel_bots_GetRoomBots_msg
 #define hotel_bots_Bots_fields &hotel_bots_Bots_msg
@@ -181,6 +194,7 @@ extern const pb_msgdesc_t hotel_bots_ShowInventory_msg;
 /* hotel_bots_Bots_size depends on runtime parameters */
 /* hotel_bots_Bot_size depends on runtime parameters */
 #define HOTEL_BOTS_HOTEL_BOTS_BOTS_PB_H_MAX_SIZE hotel_bots_Request_size
+#define hotel_bots_Done_size                     0
 #define hotel_bots_EmptyInventory_size           11
 #define hotel_bots_Event_size                    2
 #define hotel_bots_GetRoomBots_size              11

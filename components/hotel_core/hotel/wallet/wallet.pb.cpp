@@ -15,6 +15,9 @@ PB_BIND(hotel_wallet_Answer, hotel_wallet_Answer, AUTO)
 PB_BIND(hotel_wallet_Event, hotel_wallet_Event, AUTO)
 
 
+PB_BIND(hotel_wallet_Done, hotel_wallet_Done, AUTO)
+
+
 PB_BIND(hotel_wallet_Nothing, hotel_wallet_Nothing, AUTO)
 
 

@@ -10,6 +10,10 @@
 #endif
 
 /* Struct definitions */
+typedef struct _hotel_moderation_Done {
+    char dummy_field;
+} hotel_moderation_Done;
+
 typedef struct _hotel_moderation_Nothing {
     char dummy_field;
 } hotel_moderation_Nothing;
@@ -61,6 +65,7 @@ extern "C" {
 #define hotel_moderation_Request_init_default    {0, {hotel_moderation_Mute_init_default}}
 #define hotel_moderation_Answer_init_default     {0, {hotel_moderation_Unmuted_init_default}}
 #define hotel_moderation_Event_init_default      {0, {hotel_moderation_Nothing_init_default}}
+#define hotel_moderation_Done_init_default       {0}
 #define hotel_moderation_Nothing_init_default    {0}
 #define hotel_moderation_Mute_init_default       {0, 0}
 #define hotel_moderation_Unmute_init_default     {0}
@@ -68,6 +73,7 @@ extern "C" {
 #define hotel_moderation_Request_init_zero       {0, {hotel_moderation_Mute_init_zero}}
 #define hotel_moderation_Answer_init_zero        {0, {hotel_moderation_Unmuted_init_zero}}
 #define hotel_moderation_Event_init_zero         {0, {hotel_moderation_Nothing_init_zero}}
+#define hotel_moderation_Done_init_zero          {0}
 #define hotel_moderation_Nothing_init_zero       {0}
 #define hotel_moderation_Mute_init_zero          {0, 0}
 #define hotel_moderation_Unmute_init_zero        {0}
@@ -104,6 +110,11 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (event,nothing,event.nothing),   1)
 #define hotel_moderation_Event_DEFAULT NULL
 #define hotel_moderation_Event_event_nothing_MSGTYPE hotel_moderation_Nothing
 
+#define hotel_moderation_Done_FIELDLIST(X, a) \
+
+#define hotel_moderation_Done_CALLBACK NULL
+#define hotel_moderation_Done_DEFAULT NULL
+
 #define hotel_moderation_Nothing_FIELDLIST(X, a) \
 
 #define hotel_moderation_Nothing_CALLBACK NULL
@@ -128,6 +139,7 @@ X(a, STATIC,   SINGULAR, BOOL,     was_muted,         1)
 extern const pb_msgdesc_t hotel_moderation_Request_msg;
 extern const pb_msgdesc_t hotel_moderation_Answer_msg;
 extern const pb_msgdesc_t hotel_moderation_Event_msg;
+extern const pb_msgdesc_t hotel_moderation_Done_msg;
 extern const pb_msgdesc_t hotel_moderation_Nothing_msg;
 extern const pb_msgdesc_t hotel_moderation_Mute_msg;
 extern const pb_msgdesc_t hotel_moderation_Unmute_msg;
@@ -137,6 +149,7 @@ extern const pb_msgdesc_t hotel_moderation_Unmuted_msg;
 #define hotel_moderation_Request_fields &hotel_moderation_Request_msg
 #define hotel_moderation_Answer_fields &hotel_moderation_Answer_msg
 #define hotel_moderation_Event_fields &hotel_moderation_Event_msg
+#define hotel_moderation_Done_fields &hotel_moderation_Done_msg
 #define hotel_moderation_Nothing_fields &hotel_moderation_Nothing_msg
 #define hotel_moderation_Mute_fields &hotel_moderation_Mute_msg
 #define hotel_moderation_Unmute_fields &hotel_moderation_Unmute_msg
@@ -145,6 +158,7 @@ extern const pb_msgdesc_t hotel_moderation_Unmuted_msg;
 /* Maximum encoded size of messages (where known) */
 #define HOTEL_MODERATION_HOTEL_MODERATION_MODERATION_PB_H_MAX_SIZE hotel_moderation_Request_size
 #define hotel_moderation_Answer_size             4
+#define hotel_moderation_Done_size               0
 #define hotel_moderation_Event_size              2
 #define hotel_moderation_Mute_size               22
 #define hotel_moderation_Nothing_size            0

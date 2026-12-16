@@ -16,24 +16,26 @@
 
 namespace hotel::moderation_api {
 
+namespace msg = api::moderation;
+
 namespace {
-
 constexpr int32_t TALK_AGAIN = 3;  // Arcturus's unMute: FloodCounterComposer(3)
+}  // namespace
 
-void mute(Hotel& h, const api::Reply& reply, const hotel_moderation_Mute& r) {
+void mute(Hotel& h, const msg::Mute& r, api::Answer<msg::Done> answer) {
     User* u = h.users.find_by_id(r.user_id);
-    if (!u || !u->online()) return reply.status(hotel_api_Status_NOT_FOUND);
-    if (r.seconds <= 0) return reply.status(hotel_api_Status_BAD_REQUEST);
-    if (u->rank().no_mute == Access::Yes) return reply.status(hotel_api_Status_REFUSED);
+    if (!u || !u->online()) return answer.status(api::Status::NOT_FOUND);
+    if (r.seconds <= 0) return answer.status(api::Status::BAD_REQUEST);
+    if (u->rank().no_mute == Access::Yes) return answer.status(api::Status::REFUSED);
     mute_user(*u, r.seconds);
-    reply.status(hotel_api_Status_OK);
+    answer({});
 }
 
 // Muted hotel-wide, or in the room they are in (Arcturus's Room.isMuted: its list of muted users; not the whole room muted), and no
 // longer. Arcturus's :unmute mutes them in the room for a minute instead (muteHabbo(habbo, 1)): here they are let talk.
-void unmute(Hotel& h, const api::Reply& reply, const hotel_moderation_Unmute& r) {
+void unmute(Hotel& h, const msg::Unmute& r, api::Answer<msg::Unmuted> answer) {
     User* u = h.users.find_by_id(r.user_id);
-    if (!u || !u->online()) return reply.status(hotel_api_Status_NOT_FOUND);
+    if (!u || !u->online()) return answer.status(api::Status::NOT_FOUND);
     const int64_t now_s = core::now_us() / core::US_PER_S;
     const bool hotel_wide = mute_left(*u) > 0;
     bool in_room = false;
@@ -47,21 +49,7 @@ void unmute(Hotel& h, const api::Reply& reply, const hotel_moderation_Unmute& r)
         u->room_state.mute_end_s = 0;
         send_to(*u, SecondsComposer{packets::out::FLOOD_COUNTER, TALK_AGAIN});
     }
-    hotel_api_Answer a = hotel_api_Answer_init_zero;
-    a.which_module = hotel_api_Answer_moderation_tag;
-    a.module.moderation.which_result = hotel_moderation_Answer_unmuted_tag;
-    a.module.moderation.result.unmuted.was_muted = hotel_wide || in_room;
-    reply(a);
-}
-
-}  // namespace
-
-void serve(Hotel& h, const api::Reply& reply, const hotel_moderation_Request& request) {
-    switch (request.which_call) {
-        case hotel_moderation_Request_mute_tag: return mute(h, reply, request.call.mute);
-        case hotel_moderation_Request_unmute_tag: return unmute(h, reply, request.call.unmute);
-        default: return reply.status(hotel_api_Status_BAD_REQUEST);
-    }
+    answer({.was_muted = hotel_wide || in_room});
 }
 
 }  // namespace hotel::moderation_api

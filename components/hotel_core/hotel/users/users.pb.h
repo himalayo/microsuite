@@ -16,6 +16,10 @@ typedef enum _hotel_users_SetLook_Told {
 } hotel_users_SetLook_Told;
 
 /* Struct definitions */
+typedef struct _hotel_users_Done {
+    char dummy_field;
+} hotel_users_Done;
+
 typedef struct _hotel_users_Nothing {
     char dummy_field;
 } hotel_users_Nothing;
@@ -223,6 +227,7 @@ extern "C" {
 
 
 
+
 #define hotel_users_SetLook_told_ENUMTYPE hotel_users_SetLook_Told
 
 
@@ -233,6 +238,7 @@ extern "C" {
 #define hotel_users_Request_init_default         {0, {hotel_users_GetUser_init_default}}
 #define hotel_users_Answer_init_default          {0, {hotel_users_User_init_default}}
 #define hotel_users_Event_init_default           {0, {hotel_users_Nothing_init_default}}
+#define hotel_users_Done_init_default            {0}
 #define hotel_users_Nothing_init_default         {0}
 #define hotel_users_GetUser_init_default         {0, {0}, 0, 0}
 #define hotel_users_User_init_default            {0, NULL, 0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL}
@@ -255,6 +261,7 @@ extern "C" {
 #define hotel_users_Request_init_zero            {0, {hotel_users_GetUser_init_zero}}
 #define hotel_users_Answer_init_zero             {0, {hotel_users_User_init_zero}}
 #define hotel_users_Event_init_zero              {0, {hotel_users_Nothing_init_zero}}
+#define hotel_users_Done_init_zero               {0}
 #define hotel_users_Nothing_init_zero            {0}
 #define hotel_users_GetUser_init_zero            {0, {0}, 0, 0}
 #define hotel_users_User_init_zero               {0, NULL, 0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL}
@@ -402,6 +409,11 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (event,nothing,event.nothing),   1)
 #define hotel_users_Event_DEFAULT NULL
 #define hotel_users_Event_event_nothing_MSGTYPE hotel_users_Nothing
 
+#define hotel_users_Done_FIELDLIST(X, a) \
+
+#define hotel_users_Done_CALLBACK NULL
+#define hotel_users_Done_DEFAULT NULL
+
 #define hotel_users_Nothing_FIELDLIST(X, a) \
 
 #define hotel_users_Nothing_CALLBACK NULL
@@ -544,6 +556,7 @@ X(a, STATIC,   SINGULAR, INT32,    amount,            2)
 extern const pb_msgdesc_t hotel_users_Request_msg;
 extern const pb_msgdesc_t hotel_users_Answer_msg;
 extern const pb_msgdesc_t hotel_users_Event_msg;
+extern const pb_msgdesc_t hotel_users_Done_msg;
 extern const pb_msgdesc_t hotel_users_Nothing_msg;
 extern const pb_msgdesc_t hotel_users_GetUser_msg;
 extern const pb_msgdesc_t hotel_users_User_msg;
@@ -568,6 +581,7 @@ extern const pb_msgdesc_t hotel_users_Currency_msg;
 #define hotel_users_Request_fields &hotel_users_Request_msg
 #define hotel_users_Answer_fields &hotel_users_Answer_msg
 #define hotel_users_Event_fields &hotel_users_Event_msg
+#define hotel_users_Done_fields &hotel_users_Done_msg
 #define hotel_users_Nothing_fields &hotel_users_Nothing_msg
 #define hotel_users_GetUser_fields &hotel_users_GetUser_msg
 #define hotel_users_User_fields &hotel_users_User_msg
@@ -607,6 +621,7 @@ extern const pb_msgdesc_t hotel_users_Currency_msg;
 #define hotel_users_Count_size                   11
 #define hotel_users_Currency_size                22
 #define hotel_users_Disconnect_size              11
+#define hotel_users_Done_size                    0
 #define hotel_users_Event_size                   2
 #define hotel_users_ListOnline_size              11
 #define hotel_users_Nothing_size                 0

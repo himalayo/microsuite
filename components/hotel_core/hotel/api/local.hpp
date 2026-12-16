@@ -31,7 +31,7 @@ public:
         Runs runs = Runs::OwnThread;
         const char* name = "api client";
         size_t stack_bytes = 12 * 1024;
-        Grants grants;  // what it may ask (api.hpp): nothing, unless granted
+        Grants grants = {};  // what it may ask (api.hpp): nothing, unless granted
     };
 
     Local(Api& api, Options options);

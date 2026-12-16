@@ -15,6 +15,9 @@ PB_BIND(hotel_pets_Answer, hotel_pets_Answer, AUTO)
 PB_BIND(hotel_pets_Event, hotel_pets_Event, AUTO)
 
 
+PB_BIND(hotel_pets_Done, hotel_pets_Done, AUTO)
+
+
 PB_BIND(hotel_pets_Nothing, hotel_pets_Nothing, AUTO)
 
 

@@ -1,7 +1,10 @@
 #!/bin/bash
-# Writes the C++ for every .proto of the hotel's API (components/hotel_core/hotel/**/<module>.proto) with nanopb's generator,
-# next to it: <module>.pb.h and <module>.pb.cpp, committed, so no build needs protoc or the generator. Run it after changing a
-# .proto; scripts/host_test.sh fails when what is committed is not what this writes.
+# Writes the C++ for every .proto of the hotel's API (components/hotel_core/hotel/**/<module>.proto), next to it, committed, so no
+# build needs protoc or a generator. Run it after changing a .proto; scripts/host_test.sh fails when what is committed is not what
+# this writes.
+#   <module>.pb.h, <module>.pb.cpp   nanopb's: the wire format, C structs
+#   <module>.api.hpp, <module>.api.cpp   scripts/gen_api.py's: the module's typed API over them (plain C++ types, its calls)
+#   hotel/api/client.hpp, client.cpp   a client with every module's calls
 #
 # Every string, bytes and repeated field is a pointer (nanopb's FT_POINTER), whatever its size: within the hotel, a message points at
 # the hotel's own data, valid while it is being handled, and nothing is copied or sized in advance; one decoded from a socket
@@ -30,7 +33,7 @@ OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
 
 # The options: FT_POINTER for each string, bytes or repeated field, read from the descriptors.
-protoc -I"$CORE_DIR" -I"$NANOPB_DIR/generator/proto" --include_imports --descriptor_set_out="$OUT/all.desc" "${PROTOS[@]/#/$CORE_DIR/}"
+protoc -I"$CORE_DIR" -I"$NANOPB_DIR/generator/proto" --include_imports --include_source_info --descriptor_set_out="$OUT/all.desc" "${PROTOS[@]/#/$CORE_DIR/}"
 python3 - "$OUT/all.desc" > "$OUT/pointers.options" <<'EOF'
 import sys
 from google.protobuf import descriptor_pb2
@@ -51,18 +54,17 @@ EOF
 
 mkdir -p "$OUT/gen"
 (cd "$CORE_DIR" && python3 "$NANOPB_DIR/generator/nanopb_generator.py" -q -I. -D "$OUT/gen" -S .cpp -f "$OUT/pointers.options" "${PROTOS[@]}")
+python3 "$ROOT/scripts/gen_api.py" "$OUT/all.desc" "$OUT/gen"
 
 stale=0
-for proto in "${PROTOS[@]}"; do
-    for ext in .pb.h .pb.cpp; do
-        generated="$OUT/gen/${proto%.proto}$ext"
-        committed="$CORE_DIR/${proto%.proto}$ext"
-        if ! cmp -s "$generated" "$committed"; then
-            stale=1
-            if [ $check -eq 1 ]; then echo "stale: ${committed#"$ROOT"/}"; else cp "$generated" "$committed"; echo "wrote ${committed#"$ROOT"/}"; fi
-        fi
-    done
-done
+while IFS= read -r rel; do
+    generated="$OUT/gen/$rel"
+    committed="$CORE_DIR/$rel"
+    if ! cmp -s "$generated" "$committed"; then
+        stale=1
+        if [ $check -eq 1 ]; then echo "stale: ${committed#"$ROOT"/}"; else cp "$generated" "$committed"; echo "wrote ${committed#"$ROOT"/}"; fi
+    fi
+done < <(cd "$OUT/gen" && find . -type f -printf '%P\n' | sort)
 if [ $check -eq 1 ] && [ $stale -eq 1 ]; then
     echo "the API's generated code is not what its .proto files say: run scripts/gen_protos.sh" >&2
     exit 1

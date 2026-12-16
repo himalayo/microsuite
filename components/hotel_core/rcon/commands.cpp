@@ -20,7 +20,7 @@
 #include "hotel/users/appearance.hpp"
 #include "hotel/users/composers.hpp"
 #include "hotel/users/users.hpp"
-#include "hotel/api/local.hpp"
+#include "hotel/api/client.hpp"
 #include "platform/platform.hpp"
 
 namespace rcon {
@@ -216,45 +216,39 @@ void set_user(hotel::Hotel& h, const cJSON* data) {
 
 // ---- through the hotel's API, as its client ----
 
-hotel::api::Local* g_api = nullptr;  // RCON's client, while there is one (Client)
+hotel::api::Client* g_api = nullptr;  // RCON's client, while there is one (Client)
 
-using Answer = hotel_api_Answer;
+namespace api = hotel::api;
+namespace users = hotel::api::users;
 
 // The reply sent from the game thread (an answer comes on RCON's client thread).
 void finish(const Done& done, std::string reply) {
     if (!platform::post([done, reply = std::move(reply)] { done(reply); })) done(reply);  // the queue full: from here, as the hotel does
 }
 
-int status_of(const Answer& a) {
-    if (a.status == hotel_api_Status_OK) return OK;
-    return a.status == hotel_api_Status_NOT_FOUND ? USER_NOT_FOUND : ERROR;
-}
-const char* message_of(const Answer& a) {
-    switch (a.status) {
-        case hotel_api_Status_OK: return "";
-        case hotel_api_Status_NOT_FOUND: return "user not found";
-        case hotel_api_Status_REFUSED: return "refused";
-        default: return "bad request";
+// A call's reply as its status says.
+template <typename T>
+std::string reply_of(const api::Result<T>& r) {
+    switch (r.status) {
+        case api::Status::OK: return reply_json(OK, "");
+        case api::Status::NOT_FOUND: return reply_json(USER_NOT_FOUND, "user not found");
+        case api::Status::REFUSED: return reply_json(ERROR, "refused");
+        default: return reply_json(ERROR, "bad request");
     }
 }
 
-// The request; its answer made into the reply by make (on RCON's client thread), or the reply as its status says.
-void ask(const hotel_api_Request& request, std::function<std::string(const Answer&)> make = {}) {
+// The reply deferred, the call made with done (or a reply now: no client, or the hotel would not take it).
+template <typename Call>
+void ask(Call call) {
     Done done = defer();
     if (!g_api) return done(reply_json(SYSTEM_ERROR, "no API client"));
-    const bool sent = g_api->call(request, [done, make](const Answer& a) {
-        finish(done, make ? make(a) : reply_json(status_of(a), message_of(a)));
-    });
-    if (!sent) done(reply_json(SYSTEM_ERROR, "busy"));
+    if (!call(*g_api, done)) done(reply_json(SYSTEM_ERROR, "busy"));
 }
 
-template <typename Fill>
-hotel_api_Request users_request(pb_size_t which, Fill fill) {
-    hotel_api_Request r = hotel_api_Request_init_zero;
-    r.which_module = hotel_api_Request_users_tag;
-    r.module.users.which_call = which;
-    fill(r.module.users.call);
-    return r;
+// The reply its status gives.
+template <typename T>
+api::Then<T> replied(const Done& done) {
+    return [done](const api::Result<T>& r) { finish(done, reply_of(r)); };
 }
 
 int32_t int_of(const cJSON* data, const char* key, int32_t fallback = 0) {
@@ -268,18 +262,15 @@ std::string str_of(const cJSON* data, const char* key) {
 
 // {"user_id", "message"}: Arcturus's alertuser, an alert to one online.
 void alert_user(hotel::Hotel&, const cJSON* data) {
-    const std::string message = str_of(data, "message");
-    ask(users_request(hotel_users_Request_alert_tag, [&](auto& c) {
-        c.alert = {.user_id = int_of(data, "user_id"), .text = const_cast<char*>(message.c_str())};
-    }));
+    users::Alert alert{.user_id = int_of(data, "user_id"), .text = str_of(data, "message")};
+    ask([&](api::Client& c, const Done& done) { return c.users.alert(alert, replied<users::Done>(done)); });
 }
 
 // {"message", "url" (optional)}: Arcturus's hotelalert, to everyone online: a plain alert, or with a url a staff alert linking it.
 void hotel_alert(hotel::Hotel&, const cJSON* data) {
-    const std::string message = str_of(data, "message"), url = str_of(data, "url");
-    ask(users_request(hotel_users_Request_alert_all_tag, [&](auto& c) {
-        c.alert_all = {.text = const_cast<char*>(message.c_str()), .link = const_cast<char*>(url.c_str()), .plain = url.empty()};
-    }));
+    const std::string url = str_of(data, "url");
+    users::AlertAll alert{.text = str_of(data, "message"), .link = url, .plain = url.empty()};
+    ask([&](api::Client& c, const Done& done) { return c.users.alert_all(alert, replied<users::Done>(done)); });
 }
 
 // {"user_id"} or {"username"}: Arcturus's disconnect, of one online.
@@ -287,61 +278,34 @@ void disconnect(hotel::Hotel&, const cJSON* data) {
     const int32_t id = int_of(data, "user_id", -1);
     const std::string name = str_of(data, "username");
     if (id < 0 && name.empty()) return reply(USER_NOT_FOUND, "user not found");
-    Done done = defer();
-    if (!g_api) return done(reply_json(SYSTEM_ERROR, "no API client"));
-    hotel::api::Local* api = g_api;
-    const bool sent = api->call(users_request(hotel_users_Request_get_user_tag,
-                                              [&](auto& c) {
-                                                  c.get_user.online = true;
-                                                  if (id >= 0) {
-                                                      c.get_user.which_by = hotel_users_GetUser_user_id_tag;
-                                                      c.get_user.by.user_id = id;
-                                                  } else {
-                                                      c.get_user.which_by = hotel_users_GetUser_username_tag;
-                                                      c.get_user.by.username = const_cast<char*>(name.c_str());
-                                                  }
-                                              }),
-                                [api, done](const Answer& a) {
-                                    if (a.status != hotel_api_Status_OK || a.which_module != hotel_api_Answer_users_tag ||
-                                        a.module.users.which_result != hotel_users_Answer_user_tag)
-                                        return finish(done, reply_json(ERROR, "user offline"));
-                                    const int32_t user_id = a.module.users.result.user.id;
-                                    const std::string username = a.module.users.result.user.username ? a.module.users.result.user.username : "";
-                                    const bool sent = api->call(
-                                        users_request(hotel_users_Request_disconnect_tag, [&](auto& c) { c.disconnect.user_id = user_id; }),
-                                        [done, username](const Answer& b) {
-                                            finish(done, b.status == hotel_api_Status_OK ? reply_json(OK, (username + " disconnected").c_str())
-                                                                                         : reply_json(ERROR, "user offline"));
-                                        });
-                                    if (!sent) finish(done, reply_json(SYSTEM_ERROR, "busy"));
-                                });
-    if (!sent) done(reply_json(SYSTEM_ERROR, "busy"));
+    users::GetUser who{.online = true};
+    if (id >= 0) who.user_id = id;
+    else who.username = name;
+    ask([&](api::Client& c, const Done& done) {
+        return c.users.get_user(who, [c = &c, done](const api::Result<users::User>& user) {
+            if (!user) return finish(done, reply_json(ERROR, "user offline"));
+            const bool sent = c->users.disconnect({.user_id = user->id}, [done, username = user->username](const api::Result<users::Done>& out) {
+                finish(done, out ? reply_json(OK, (username + " disconnected").c_str()) : reply_json(ERROR, "user offline"));
+            });
+            if (!sent) finish(done, reply_json(SYSTEM_ERROR, "busy"));
+        });
+    });
 }
 
 // {"user_id", "duration"}: Arcturus's muteuser: muted for duration seconds, or no longer with 0. Online only (Arcturus also writes an
 // offline user's mute to the database, which the hotel does not keep).
 void mute_user(hotel::Hotel&, const cJSON* data) {
     const int32_t user_id = int_of(data, "user_id"), duration = int_of(data, "duration");
-    hotel_api_Request r = hotel_api_Request_init_zero;
-    r.which_module = hotel_api_Request_moderation_tag;
-    if (duration == 0) {
-        r.module.moderation.which_call = hotel_moderation_Request_unmute_tag;
-        r.module.moderation.call.unmute.user_id = user_id;
-    } else {
-        r.module.moderation.which_call = hotel_moderation_Request_mute_tag;
-        r.module.moderation.call.mute = {.user_id = user_id, .seconds = duration};
-    }
-    ask(r);
+    ask([&](api::Client& c, const Done& done) {
+        if (duration == 0) return c.moderation.unmute({.user_id = user_id}, replied<api::moderation::Unmuted>(done));
+        return c.moderation.mute({.user_id = user_id, .seconds = duration}, replied<api::moderation::Done>(done));
+    });
 }
 
 // A currency added, as Arcturus's givecredits, givepixels and givepoints: online or not.
 void give_currency(const cJSON* data, std::string currency, const char* amount_key) {
-    const int32_t user_id = int_of(data, "user_id"), amount = int_of(data, amount_key);
-    hotel_api_Request r = hotel_api_Request_init_zero;
-    r.which_module = hotel_api_Request_wallet_tag;
-    r.module.wallet.which_call = hotel_wallet_Request_credit_tag;
-    r.module.wallet.call.credit = {.user_id = user_id, .currency = currency.data(), .amount = amount};
-    ask(r);
+    api::wallet::Credit credit{.user_id = int_of(data, "user_id"), .currency = std::move(currency), .amount = int_of(data, amount_key)};
+    ask([&](api::Client& c, const Done& done) { return c.wallet.credit(credit, replied<api::wallet::Amount>(done)); });
 }
 void give_credits(hotel::Hotel&, const cJSON* data) { give_currency(data, "credits", "credits"); }
 void give_pixels(hotel::Hotel&, const cJSON* data) { give_currency(data, "0", "pixels"); }
@@ -362,7 +326,7 @@ void give_badge(hotel::Hotel&, const cJSON* data) {
     Done done = defer();
     if (!g_api) return done(reply_json(SYSTEM_ERROR, "no API client"));
     struct Giving {
-        hotel::api::Local* api;
+        api::Client* api;
         Done done;
         int32_t user_id;
         std::vector<std::string> codes;
@@ -384,14 +348,9 @@ void give_badge(hotel::Hotel&, const cJSON* data) {
             return finish(g->done, g->had.empty() ? reply_json(OK, "") : reply_json(ERROR, ("already owned: " + g->had).c_str()));
         }
         const std::string code = g->codes[g->next++];
-        hotel_api_Request r = hotel_api_Request_init_zero;
-        r.which_module = hotel_api_Request_inventory_tag;
-        r.module.inventory.which_call = hotel_inventory_Request_give_badge_tag;
-        r.module.inventory.call.give_badge = {.user_id = g->user_id, .code = const_cast<char*>(code.c_str())};
-        const bool sent = g->api->call(r, [g, self, code](const Answer& a) {
-            if (a.status == hotel_api_Status_NOT_FOUND) g->not_found = true;
-            else if (a.status != hotel_api_Status_OK || !a.module.inventory.result.given.given)
-                g->had += (g->had.empty() ? "" : ";") + code;
+        const bool sent = g->api->inventory.give_badge({.user_id = g->user_id, .code = code}, [g, self, code](const api::Result<api::inventory::Given>& r) {
+            if (r.status == api::Status::NOT_FOUND) g->not_found = true;
+            else if (!r || !r->given) g->had += (g->had.empty() ? "" : ";") + code;
             (*self)();
         });
         if (!sent) {
@@ -448,20 +407,16 @@ void run(hotel::Hotel& h, std::string_view line, Done done) {
 }
 
 hotel::api::Grants grants() {
-    hotel::api::Grants g;
-    g.calls(hotel_api_Request_users_tag, {hotel_users_Request_get_user_tag, hotel_users_Request_alert_tag, hotel_users_Request_alert_all_tag,
-                                          hotel_users_Request_disconnect_tag});
-    g.calls(hotel_api_Request_moderation_tag, {hotel_moderation_Request_mute_tag, hotel_moderation_Request_unmute_tag});
-    g.calls(hotel_api_Request_inventory_tag, {hotel_inventory_Request_give_badge_tag});
-    g.calls(hotel_api_Request_wallet_tag, {hotel_wallet_Request_credit_tag});
-    return g;
+    return hotel::api::Grants()
+        .allow<api::users::GetUser, api::users::Alert, api::users::AlertAll, api::users::Disconnect>()
+        .allow<api::moderation::Mute, api::moderation::Unmute, api::inventory::GiveBadge, api::wallet::Credit>();
 }
 
 Client::Client(hotel::api::Api& api)
-    : local_(std::make_unique<hotel::api::Local>(
+    : client_(std::make_unique<hotel::api::Client>(
           api, hotel::api::Local::Options{.runs = hotel::api::Local::Runs::OwnThread, .name = "rcon", .stack_bytes = 8 * 1024,
                                           .grants = grants()})) {
-    g_api = local_.get();
+    g_api = client_.get();
 }
 
 Client::~Client() { g_api = nullptr; }

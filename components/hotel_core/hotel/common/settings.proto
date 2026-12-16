@@ -20,6 +20,14 @@ message Event {
     Nothing none = 1;  // none yet
   }
 }
+
+// The settings module's calls, each with what it answers (Done: its status alone). Every call of Request, under its name: the typed
+// API (hotel/common/settings.api.hpp, hotel/api/client.hpp) is written from it by scripts/gen_protos.sh.
+service Api {
+  rpc GetSettings(hotel.settings.GetSettings) returns (hotel.settings.Values);
+  rpc GetTexts(hotel.settings.GetTexts) returns (hotel.settings.Values);
+}
+message Done {}  // the answer of a call whose status is all there is to say
 message Nothing {}
 
 // The values of these keys that the hotel has (UNAVAILABLE when Redis cannot be reached), answered once read.

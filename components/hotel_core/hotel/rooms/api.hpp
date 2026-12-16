@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "hotel/api/api.hpp"
-#include "hotel/rooms/rooms.pb.h"
+#include "hotel/rooms/rooms.api.hpp"
 
 namespace hotel {
 
@@ -46,7 +46,6 @@ struct State {
     uint32_t next_line = 1;
 };
 
-void serve(Hotel& h, const api::Reply& reply, const hotel_rooms_Request& request);
 void listen(Hotel& h);
 
 // The line, said aloud by the unit (said as the packet had it; message as it would be said), held when it is a command a client

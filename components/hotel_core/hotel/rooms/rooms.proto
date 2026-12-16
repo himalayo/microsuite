@@ -59,6 +59,40 @@ message Event {
   }
 }
 
+// The rooms module's calls, each with what it answers (Done: its status alone). Every call of Request, under its name: the typed
+// API (hotel/rooms/rooms.api.hpp, hotel/api/client.hpp) is written from it by scripts/gen_protos.sh.
+service Api {
+  rpc GetRoom(hotel.rooms.GetRoom) returns (hotel.rooms.Room);
+  rpc SetRoom(hotel.rooms.SetRoom) returns (hotel.rooms.Done);
+  rpc GetRights(hotel.rooms.GetRights) returns (hotel.rooms.Rights);
+  rpc GetUnit(hotel.rooms.GetUnit) returns (hotel.rooms.Unit);
+  rpc GetTile(hotel.rooms.GetTile) returns (hotel.rooms.Tile);
+  rpc GetItems(hotel.rooms.GetItems) returns (hotel.rooms.Items);
+  rpc CountActive(hotel.rooms.CountActive) returns (hotel.rooms.Count);
+  rpc Intercept(hotel.rooms.Intercept) returns (hotel.rooms.Done);
+  rpc Verdict(hotel.rooms.Verdict) returns (hotel.rooms.Done);
+  rpc Whisper(hotel.rooms.Whisper) returns (hotel.rooms.Done);
+  rpc Typing(hotel.rooms.Typing) returns (hotel.rooms.Done);
+  rpc RefreshStatus(hotel.rooms.RefreshStatus) returns (hotel.rooms.Done);
+  rpc Sit(hotel.rooms.Sit) returns (hotel.rooms.Done);
+  rpc Stand(hotel.rooms.Stand) returns (hotel.rooms.Done);
+  rpc Lie(hotel.rooms.Lie) returns (hotel.rooms.Done);
+  rpc SetBodyRotation(hotel.rooms.SetBodyRotation) returns (hotel.rooms.Done);
+  rpc GiveEffect(hotel.rooms.GiveEffect) returns (hotel.rooms.Done);
+  rpc GiveHandItem(hotel.rooms.GiveHandItem) returns (hotel.rooms.Done);
+  rpc PickUp(hotel.rooms.PickUp) returns (hotel.rooms.Done);
+  rpc Reload(hotel.rooms.Reload) returns (hotel.rooms.Done);
+  rpc GetUnits(hotel.rooms.GetUnits) returns (hotel.rooms.Units);
+  rpc Kick(hotel.rooms.Kick) returns (hotel.rooms.Done);
+  rpc Forward(hotel.rooms.Forward) returns (hotel.rooms.Done);
+  rpc RoomAlert(hotel.rooms.RoomAlert) returns (hotel.rooms.Done);
+  rpc Dance(hotel.rooms.Dance) returns (hotel.rooms.Done);
+  rpc SetUnit(hotel.rooms.SetUnit) returns (hotel.rooms.Done);
+  rpc Say(hotel.rooms.Say) returns (hotel.rooms.Done);
+  rpc WalkTo(hotel.rooms.WalkTo) returns (hotel.rooms.Done);
+}
+message Done {}  // the answer of a call whose status is all there is to say
+
 // ---- rooms ----
 
 // A room, by id.

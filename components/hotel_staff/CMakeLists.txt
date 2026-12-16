@@ -1,5 +1,5 @@
 # hotel_staff: the staff's chat commands, Arcturus-Community's, as a client of the hotel's API of its own, with what staff commands
-# may do (staff_grants). Built on hotel_commands' table and client. Built as an ESP-IDF component by the firmware, and as an ordinary
+# may do (staff_grants). Built on hotel_commands' table. Built as an ESP-IDF component by the firmware, and as an ordinary
 # CMake library anywhere else.
 set(HOTEL_STAFF_SOURCES staff.cpp)
 if(ESP_PLATFORM)

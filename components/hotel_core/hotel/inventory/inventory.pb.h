@@ -10,6 +10,10 @@
 #endif
 
 /* Struct definitions */
+typedef struct _hotel_inventory_Done {
+    char dummy_field;
+} hotel_inventory_Done;
+
 typedef struct _hotel_inventory_Nothing {
     char dummy_field;
 } hotel_inventory_Nothing;
@@ -83,6 +87,7 @@ extern "C" {
 #define hotel_inventory_Request_init_default     {0, {hotel_inventory_EmptyItems_init_default}}
 #define hotel_inventory_Answer_init_default      {0, {hotel_inventory_Nothing_init_default}}
 #define hotel_inventory_Event_init_default       {0, {hotel_inventory_Nothing_init_default}}
+#define hotel_inventory_Done_init_default        {0}
 #define hotel_inventory_Nothing_init_default     {0}
 #define hotel_inventory_EmptyItems_init_default  {0}
 #define hotel_inventory_ShowItems_init_default   {0, 0}
@@ -93,6 +98,7 @@ extern "C" {
 #define hotel_inventory_Request_init_zero        {0, {hotel_inventory_EmptyItems_init_zero}}
 #define hotel_inventory_Answer_init_zero         {0, {hotel_inventory_Nothing_init_zero}}
 #define hotel_inventory_Event_init_zero          {0, {hotel_inventory_Nothing_init_zero}}
+#define hotel_inventory_Done_init_zero           {0}
 #define hotel_inventory_Nothing_init_zero        {0}
 #define hotel_inventory_EmptyItems_init_zero     {0}
 #define hotel_inventory_ShowItems_init_zero      {0, 0}
@@ -149,6 +155,11 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (event,none,event.none),   1)
 #define hotel_inventory_Event_DEFAULT NULL
 #define hotel_inventory_Event_event_none_MSGTYPE hotel_inventory_Nothing
 
+#define hotel_inventory_Done_FIELDLIST(X, a) \
+
+#define hotel_inventory_Done_CALLBACK NULL
+#define hotel_inventory_Done_DEFAULT NULL
+
 #define hotel_inventory_Nothing_FIELDLIST(X, a) \
 
 #define hotel_inventory_Nothing_CALLBACK NULL
@@ -190,6 +201,7 @@ X(a, STATIC,   SINGULAR, BOOL,     given,             1)
 extern const pb_msgdesc_t hotel_inventory_Request_msg;
 extern const pb_msgdesc_t hotel_inventory_Answer_msg;
 extern const pb_msgdesc_t hotel_inventory_Event_msg;
+extern const pb_msgdesc_t hotel_inventory_Done_msg;
 extern const pb_msgdesc_t hotel_inventory_Nothing_msg;
 extern const pb_msgdesc_t hotel_inventory_EmptyItems_msg;
 extern const pb_msgdesc_t hotel_inventory_ShowItems_msg;
@@ -202,6 +214,7 @@ extern const pb_msgdesc_t hotel_inventory_Given_msg;
 #define hotel_inventory_Request_fields &hotel_inventory_Request_msg
 #define hotel_inventory_Answer_fields &hotel_inventory_Answer_msg
 #define hotel_inventory_Event_fields &hotel_inventory_Event_msg
+#define hotel_inventory_Done_fields &hotel_inventory_Done_msg
 #define hotel_inventory_Nothing_fields &hotel_inventory_Nothing_msg
 #define hotel_inventory_EmptyItems_fields &hotel_inventory_EmptyItems_msg
 #define hotel_inventory_ShowItems_fields &hotel_inventory_ShowItems_msg
@@ -216,6 +229,7 @@ extern const pb_msgdesc_t hotel_inventory_Given_msg;
 /* hotel_inventory_GiveBadge_size depends on runtime parameters */
 #define HOTEL_INVENTORY_HOTEL_INVENTORY_INVENTORY_PB_H_MAX_SIZE hotel_inventory_ShowItems_size
 #define hotel_inventory_Answer_size              4
+#define hotel_inventory_Done_size                0
 #define hotel_inventory_EmptyItems_size          11
 #define hotel_inventory_Event_size               2
 #define hotel_inventory_Given_size               2

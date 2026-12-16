@@ -10,6 +10,10 @@
 #endif
 
 /* Struct definitions */
+typedef struct _hotel_pets_Done {
+    char dummy_field;
+} hotel_pets_Done;
+
 typedef struct _hotel_pets_Nothing {
     char dummy_field;
 } hotel_pets_Nothing;
@@ -55,12 +59,14 @@ extern "C" {
 #define hotel_pets_Request_init_default          {0, {hotel_pets_EmptyInventory_init_default}}
 #define hotel_pets_Answer_init_default           {0, {hotel_pets_Nothing_init_default}}
 #define hotel_pets_Event_init_default            {0, {hotel_pets_Nothing_init_default}}
+#define hotel_pets_Done_init_default             {0}
 #define hotel_pets_Nothing_init_default          {0}
 #define hotel_pets_EmptyInventory_init_default   {0}
 #define hotel_pets_ShowInventory_init_default    {0}
 #define hotel_pets_Request_init_zero             {0, {hotel_pets_EmptyInventory_init_zero}}
 #define hotel_pets_Answer_init_zero              {0, {hotel_pets_Nothing_init_zero}}
 #define hotel_pets_Event_init_zero               {0, {hotel_pets_Nothing_init_zero}}
+#define hotel_pets_Done_init_zero                {0}
 #define hotel_pets_Nothing_init_zero             {0}
 #define hotel_pets_EmptyInventory_init_zero      {0}
 #define hotel_pets_ShowInventory_init_zero       {0}
@@ -94,6 +100,11 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (event,none,event.none),   1)
 #define hotel_pets_Event_DEFAULT NULL
 #define hotel_pets_Event_event_none_MSGTYPE hotel_pets_Nothing
 
+#define hotel_pets_Done_FIELDLIST(X, a) \
+
+#define hotel_pets_Done_CALLBACK NULL
+#define hotel_pets_Done_DEFAULT NULL
+
 #define hotel_pets_Nothing_FIELDLIST(X, a) \
 
 #define hotel_pets_Nothing_CALLBACK NULL
@@ -112,6 +123,7 @@ X(a, STATIC,   SINGULAR, INT32,    user_id,           1)
 extern const pb_msgdesc_t hotel_pets_Request_msg;
 extern const pb_msgdesc_t hotel_pets_Answer_msg;
 extern const pb_msgdesc_t hotel_pets_Event_msg;
+extern const pb_msgdesc_t hotel_pets_Done_msg;
 extern const pb_msgdesc_t hotel_pets_Nothing_msg;
 extern const pb_msgdesc_t hotel_pets_EmptyInventory_msg;
 extern const pb_msgdesc_t hotel_pets_ShowInventory_msg;
@@ -120,6 +132,7 @@ extern const pb_msgdesc_t hotel_pets_ShowInventory_msg;
 #define hotel_pets_Request_fields &hotel_pets_Request_msg
 #define hotel_pets_Answer_fields &hotel_pets_Answer_msg
 #define hotel_pets_Event_fields &hotel_pets_Event_msg
+#define hotel_pets_Done_fields &hotel_pets_Done_msg
 #define hotel_pets_Nothing_fields &hotel_pets_Nothing_msg
 #define hotel_pets_EmptyInventory_fields &hotel_pets_EmptyInventory_msg
 #define hotel_pets_ShowInventory_fields &hotel_pets_ShowInventory_msg
@@ -127,6 +140,7 @@ extern const pb_msgdesc_t hotel_pets_ShowInventory_msg;
 /* Maximum encoded size of messages (where known) */
 #define HOTEL_PETS_HOTEL_PETS_PETS_PB_H_MAX_SIZE hotel_pets_Request_size
 #define hotel_pets_Answer_size                   2
+#define hotel_pets_Done_size                     0
 #define hotel_pets_EmptyInventory_size           11
 #define hotel_pets_Event_size                    2
 #define hotel_pets_Nothing_size                  0

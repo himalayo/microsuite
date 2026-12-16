@@ -10,6 +10,10 @@
 #endif
 
 /* Struct definitions */
+typedef struct _hotel_wallet_Done {
+    char dummy_field;
+} hotel_wallet_Done;
+
 typedef struct _hotel_wallet_Nothing {
     char dummy_field;
 } hotel_wallet_Nothing;
@@ -63,6 +67,7 @@ extern "C" {
 #define hotel_wallet_Request_init_default        {0, {hotel_wallet_Balance_init_default}}
 #define hotel_wallet_Answer_init_default         {0, {hotel_wallet_Amount_init_default}}
 #define hotel_wallet_Event_init_default          {0, {hotel_wallet_Nothing_init_default}}
+#define hotel_wallet_Done_init_default           {0}
 #define hotel_wallet_Nothing_init_default        {0}
 #define hotel_wallet_Balance_init_default        {0, NULL}
 #define hotel_wallet_Amount_init_default         {0}
@@ -70,6 +75,7 @@ extern "C" {
 #define hotel_wallet_Request_init_zero           {0, {hotel_wallet_Balance_init_zero}}
 #define hotel_wallet_Answer_init_zero            {0, {hotel_wallet_Amount_init_zero}}
 #define hotel_wallet_Event_init_zero             {0, {hotel_wallet_Nothing_init_zero}}
+#define hotel_wallet_Done_init_zero              {0}
 #define hotel_wallet_Nothing_init_zero           {0}
 #define hotel_wallet_Balance_init_zero           {0, NULL}
 #define hotel_wallet_Amount_init_zero            {0}
@@ -108,6 +114,11 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (event,nothing,event.nothing),   1)
 #define hotel_wallet_Event_DEFAULT NULL
 #define hotel_wallet_Event_event_nothing_MSGTYPE hotel_wallet_Nothing
 
+#define hotel_wallet_Done_FIELDLIST(X, a) \
+
+#define hotel_wallet_Done_CALLBACK NULL
+#define hotel_wallet_Done_DEFAULT NULL
+
 #define hotel_wallet_Nothing_FIELDLIST(X, a) \
 
 #define hotel_wallet_Nothing_CALLBACK NULL
@@ -134,6 +145,7 @@ X(a, STATIC,   SINGULAR, INT32,    amount,            3)
 extern const pb_msgdesc_t hotel_wallet_Request_msg;
 extern const pb_msgdesc_t hotel_wallet_Answer_msg;
 extern const pb_msgdesc_t hotel_wallet_Event_msg;
+extern const pb_msgdesc_t hotel_wallet_Done_msg;
 extern const pb_msgdesc_t hotel_wallet_Nothing_msg;
 extern const pb_msgdesc_t hotel_wallet_Balance_msg;
 extern const pb_msgdesc_t hotel_wallet_Amount_msg;
@@ -143,6 +155,7 @@ extern const pb_msgdesc_t hotel_wallet_Credit_msg;
 #define hotel_wallet_Request_fields &hotel_wallet_Request_msg
 #define hotel_wallet_Answer_fields &hotel_wallet_Answer_msg
 #define hotel_wallet_Event_fields &hotel_wallet_Event_msg
+#define hotel_wallet_Done_fields &hotel_wallet_Done_msg
 #define hotel_wallet_Nothing_fields &hotel_wallet_Nothing_msg
 #define hotel_wallet_Balance_fields &hotel_wallet_Balance_msg
 #define hotel_wallet_Amount_fields &hotel_wallet_Amount_msg
@@ -155,6 +168,7 @@ extern const pb_msgdesc_t hotel_wallet_Credit_msg;
 #define HOTEL_WALLET_HOTEL_WALLET_WALLET_PB_H_MAX_SIZE hotel_wallet_Answer_size
 #define hotel_wallet_Amount_size                 11
 #define hotel_wallet_Answer_size                 13
+#define hotel_wallet_Done_size                   0
 #define hotel_wallet_Event_size                  2
 #define hotel_wallet_Nothing_size                0
 

@@ -20,6 +20,14 @@ message Event {
     Nothing nothing = 1;  // none yet
   }
 }
+
+// The moderation module's calls, each with what it answers (Done: its status alone). Every call of Request, under its name: the typed
+// API (hotel/moderation/moderation.api.hpp, hotel/api/client.hpp) is written from it by scripts/gen_protos.sh.
+service Api {
+  rpc Mute(hotel.moderation.Mute) returns (hotel.moderation.Done);
+  rpc Unmute(hotel.moderation.Unmute) returns (hotel.moderation.Unmuted);
+}
+message Done {}  // the answer of a call whose status is all there is to say
 message Nothing {}
 
 // Muted hotel-wide for seconds more, as Arcturus's Habbo.mute: told how long (FloodCounter, RemainingMute). REFUSED for a user

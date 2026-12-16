@@ -21,6 +21,15 @@ message Event {
     Nothing none = 1;  // none yet
   }
 }
+
+// The bots module's calls, each with what it answers (Done: its status alone). Every call of Request, under its name: the typed
+// API (hotel/bots/bots.api.hpp, hotel/api/client.hpp) is written from it by scripts/gen_protos.sh.
+service Api {
+  rpc GetRoomBots(hotel.bots.GetRoomBots) returns (hotel.bots.Bots);
+  rpc EmptyInventory(hotel.bots.EmptyInventory) returns (hotel.bots.Done);
+  rpc ShowInventory(hotel.bots.ShowInventory) returns (hotel.bots.Done);
+}
+message Done {}  // the answer of a call whose status is all there is to say
 message Nothing {}
 
 // The bots placed in a room.

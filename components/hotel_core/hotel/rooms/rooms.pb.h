@@ -24,6 +24,10 @@ typedef enum _hotel_rooms_RoomAlert_Style {
 } hotel_rooms_RoomAlert_Style;
 
 /* Struct definitions */
+typedef struct _hotel_rooms_Done {
+    char dummy_field;
+} hotel_rooms_Done;
+
 /* A room, by id. */
 typedef struct _hotel_rooms_GetRoom {
     int32_t room_id;
@@ -379,6 +383,7 @@ extern "C" {
 
 
 
+
 #define hotel_rooms_Tile_state_ENUMTYPE hotel_rooms_TileState
 
 
@@ -405,6 +410,7 @@ extern "C" {
 #define hotel_rooms_Request_init_default         {0, {hotel_rooms_GetRoom_init_default}}
 #define hotel_rooms_Answer_init_default          {0, {hotel_rooms_Room_init_default}}
 #define hotel_rooms_Event_init_default           {0, {hotel_rooms_Intercepted_init_default}}
+#define hotel_rooms_Done_init_default            {0}
 #define hotel_rooms_GetRoom_init_default         {0}
 #define hotel_rooms_Room_init_default            {0, 0, 0, 0, 0, 0, 0, 0, 0, NULL, 0, 0, 0, 0}
 #define hotel_rooms_SetRoom_init_default         {0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
@@ -445,6 +451,7 @@ extern "C" {
 #define hotel_rooms_Request_init_zero            {0, {hotel_rooms_GetRoom_init_zero}}
 #define hotel_rooms_Answer_init_zero             {0, {hotel_rooms_Room_init_zero}}
 #define hotel_rooms_Event_init_zero              {0, {hotel_rooms_Intercepted_init_zero}}
+#define hotel_rooms_Done_init_zero               {0}
 #define hotel_rooms_GetRoom_init_zero            {0}
 #define hotel_rooms_Room_init_zero               {0, 0, 0, 0, 0, 0, 0, 0, 0, NULL, 0, 0, 0, 0}
 #define hotel_rooms_SetRoom_init_zero            {0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
@@ -716,6 +723,11 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (event,intercepted,event.intercepted),   1)
 #define hotel_rooms_Event_DEFAULT NULL
 #define hotel_rooms_Event_event_intercepted_MSGTYPE hotel_rooms_Intercepted
 
+#define hotel_rooms_Done_FIELDLIST(X, a) \
+
+#define hotel_rooms_Done_CALLBACK NULL
+#define hotel_rooms_Done_DEFAULT NULL
+
 #define hotel_rooms_GetRoom_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, INT32,    room_id,           1)
 #define hotel_rooms_GetRoom_CALLBACK NULL
@@ -980,6 +992,7 @@ X(a, STATIC,   OPTIONAL, INT32,    bubble,            3)
 extern const pb_msgdesc_t hotel_rooms_Request_msg;
 extern const pb_msgdesc_t hotel_rooms_Answer_msg;
 extern const pb_msgdesc_t hotel_rooms_Event_msg;
+extern const pb_msgdesc_t hotel_rooms_Done_msg;
 extern const pb_msgdesc_t hotel_rooms_GetRoom_msg;
 extern const pb_msgdesc_t hotel_rooms_Room_msg;
 extern const pb_msgdesc_t hotel_rooms_SetRoom_msg;
@@ -1022,6 +1035,7 @@ extern const pb_msgdesc_t hotel_rooms_Whisper_msg;
 #define hotel_rooms_Request_fields &hotel_rooms_Request_msg
 #define hotel_rooms_Answer_fields &hotel_rooms_Answer_msg
 #define hotel_rooms_Event_fields &hotel_rooms_Event_msg
+#define hotel_rooms_Done_fields &hotel_rooms_Done_msg
 #define hotel_rooms_GetRoom_fields &hotel_rooms_GetRoom_msg
 #define hotel_rooms_Room_fields &hotel_rooms_Room_msg
 #define hotel_rooms_SetRoom_fields &hotel_rooms_SetRoom_msg
@@ -1077,6 +1091,7 @@ extern const pb_msgdesc_t hotel_rooms_Whisper_msg;
 #define hotel_rooms_CountActive_size             0
 #define hotel_rooms_Count_size                   11
 #define hotel_rooms_Dance_size                   22
+#define hotel_rooms_Done_size                    0
 #define hotel_rooms_Forward_size                 22
 #define hotel_rooms_GetItems_size                11
 #define hotel_rooms_GetRights_size               22

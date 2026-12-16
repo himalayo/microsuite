@@ -13,11 +13,12 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/scripts/jobs.sh"
 CORE_DIR="$ROOT/components/hotel_core"
 
-# The hotel's clients outside hotel_core (the chat commands, the members' and the staff's) include nothing of it but its API: hotel/api/ and the modules'
-# generated .pb.h. And the API's generated code is what its .proto files say.
+# The hotel's clients outside hotel_core (the chat commands, the members' and the staff's) include nothing of it but its typed API:
+# hotel/api/client.hpp (typed.hpp, api.hpp, local.hpp) and the modules' .api.hpp; not nanopb's .pb.h, nor anything else. And the
+# API's generated code is what its .proto files say.
 for f in "$ROOT"/components/hotel_commands/*.[ch]pp "$ROOT"/components/hotel_staff/*.[ch]pp; do
-    if grep -nE '^#include "hotel/' "$f" | grep -vE '"hotel/api/[a-z_]+\.hpp"|"hotel/[a-z_]+/[a-z_]+\.pb\.h"'; then
-        echo "${f#"$ROOT"/} includes hotel_core past its API (hotel/api/)" >&2
+    if grep -nE '^#include "hotel/' "$f" | grep -vE '"hotel/api/(client|typed|api|local)\.hpp"|"hotel/[a-z_]+/[a-z_]+\.api\.hpp"'; then
+        echo "${f#"$ROOT"/} includes hotel_core past its typed API (hotel/api/client.hpp, hotel/<module>/<module>.api.hpp)" >&2
         exit 1
     fi
 done

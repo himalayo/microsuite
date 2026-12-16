@@ -1,7 +1,7 @@
 # hotel_commands: the hotel's chat commands, Arcturus-Community's, as a client of the hotel's API (hotel_core's hotel/api). It
-# includes nothing of hotel_core but the API (hotel/api/local.hpp and the modules' generated .pb.h): scripts/host_test.sh checks.
+# includes nothing of hotel_core but its typed API (hotel/api/client.hpp, the modules' .api.hpp): scripts/host_test.sh checks.
 # Built as an ESP-IDF component by the firmware, and as an ordinary CMake library anywhere else.
-set(HOTEL_COMMANDS_SOURCES client.cpp commands.cpp arcturus.cpp)
+set(HOTEL_COMMANDS_SOURCES commands.cpp arcturus.cpp)
 if(ESP_PLATFORM)
     idf_component_register(SRCS ${HOTEL_COMMANDS_SOURCES} INCLUDE_DIRS "." REQUIRES hotel_core)
     target_compile_options(${COMPONENT_LIB} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++20>)

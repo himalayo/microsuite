@@ -33,16 +33,33 @@ namespace api {
 
 using ClientId = uint32_t;  // never 0, never reused
 
-// What a client may ask: modules and calls by their field numbers in api.proto's Request (hotel_api_Request_rooms_tag...) and in
-// the module's own Request (hotel_rooms_Request_whisper_tag...). None, unless granted.
+// Each call, by its request (users::GetUser...): its module's field number in api.proto's Request, and its call's in the module's
+// Request. Written for every call in hotel/<module>/<module>.api.hpp.
+template <typename Request>
+struct CallOf;
+
+// What a client may ask: modules, or calls of them. None, unless granted.
+//   Grants().module<users::Api>().allow<rooms::GetRoom, rooms::Whisper>()
 class Grants {
 public:
+    // Every call of the module (its Api, from <module>.api.hpp).
+    template <typename Module>
+    Grants& module() {
+        return module(Module::MODULE);
+    }
+    // These calls, by their requests.
+    template <typename... Requests>
+    Grants& allow() {
+        (calls(CallOf<Requests>::module, {CallOf<Requests>::call}), ...);
+        return *this;
+    }
+
     static Grants all() {
         Grants g;
         g.all_ = true;
         return g;
     }
-    // Every call of the module.
+    // By field numbers (hotel_api_Request_rooms_tag, hotel_rooms_Request_whisper_tag...): what the typed ones above come to.
     Grants& module(uint32_t module) {
         granted_.push_back({module, 0});
         return *this;

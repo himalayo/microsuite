@@ -21,7 +21,7 @@ struct Hotel;
 namespace api {
 class Api;
 class Grants;
-class Local;
+class Client;
 }  // namespace api
 }  // namespace hotel
 
@@ -55,7 +55,7 @@ public:
     Client& operator=(const Client&) = delete;
 
 private:
-    std::unique_ptr<hotel::api::Local> local_;
+    std::unique_ptr<hotel::api::Client> client_;
 };
 
 }  // namespace rcon

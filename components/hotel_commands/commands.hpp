@@ -5,35 +5,67 @@
 //
 // A command is a row (its keys, its permission, a handler) added to a Commands' table; the members' are in arcturus.cpp, the staff's
 // in components/hotel_staff, each a client of its own with what it was granted. Everything a handler knows of the hotel, and does to
-// it, goes through the Client (client.hpp), and comes back later: a handler asks, and carries on in the callback. The table is filled
-// before the first line comes, and read only after.
+// it, goes through the hotel's API (hotel/api/client.hpp: c->hotel.rooms.get_unit(...)), and comes back later: a handler asks, and
+// carries on in the callback, on the commands' own thread. The table is filled before the first line comes, and read only after.
 #pragma once
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
-#include "client.hpp"
+#include "hotel/api/client.hpp"
 
 namespace commands {
+
+namespace api = hotel::api;
+namespace bots = hotel::api::bots;
+namespace inventory = hotel::api::inventory;
+namespace moderation = hotel::api::moderation;
+namespace pets = hotel::api::pets;
+namespace rooms = hotel::api::rooms;
+namespace settings = hotel::api::settings;
+namespace users = hotel::api::users;
+namespace wallet = hotel::api::wallet;
+using hotel::api::Result;
+
+constexpr int32_t BUBBLE_ALERT = 1;  // Arcturus's RoomChatMessageBubbles.ALERT
+
+// Texts or settings (settings.proto's Values), by key: "" (or the fallback) for one the hotel does not have, or did not answer.
+class Values {
+public:
+    Values() = default;
+    explicit Values(const Result<settings::Values>& answer) {
+        if (answer) values_ = answer->values;
+    }
+    std::string_view get(std::string_view key, std::string_view fallback = "") const {
+        for (const settings::Value& v : values_)
+            if (v.key == key) return v.value;
+        return fallback;
+    }
+
+private:
+    std::vector<settings::Value> values_;
+};
 
 // A line being handled: who said it, where, and its words. The handler gives its outcome once (taken, said, or a reply); one that
 // does not has taken it. words[0] is the key as said; the rest are Java's String.split(" ") of the line: separated at each single space,
 // so two spaces make an empty word, and trailing empty words dropped.
 class Call {
 public:
-    Call(Client& hotel, uint32_t line_id, int32_t user_id, int32_t room_id, int32_t rank, std::vector<std::string> words)
+    Call(api::Client& hotel, uint32_t line_id, int32_t user_id, int32_t room_id, int32_t rank, std::vector<std::string> words)
         : hotel(hotel), user_id(user_id), room_id(room_id), rank(rank), words(std::move(words)), line_id_(line_id) {}
     ~Call() { taken(); }
     Call(const Call&) = delete;
     Call& operator=(const Call&) = delete;
 
-    Client& hotel;
+    api::Client& hotel;
     const int32_t user_id, room_id, rank;
     const std::vector<std::string> words;
 
@@ -42,15 +74,28 @@ public:
     size_t size() const { return words.size(); }  // Java's params.length, the key included
 
     // Arcturus's handle returning true: the line is not said.
-    void taken() { give(Outcome::Taken); }
+    void taken() { give(api::commands::Outcome::Kind::TAKEN); }
     // Returning false (or throwing): the line is said after all.
-    void said() { give(Outcome::Said); }
+    void said() { give(api::commands::Outcome::Kind::SAID); }
+
+    // To the user who said it: a whisper (Arcturus's habbo.whisper, in a bubble when given), an alert (habbo.alert).
+    void whisper(std::string_view text, std::optional<int32_t> bubble = std::nullopt) const {
+        hotel.rooms.whisper({.user_id = user_id, .text = std::string(text), .bubble = bubble});
+    }
+    void alert(std::string_view text) const { hotel.users.alert({.user_id = user_id, .text = std::string(text)}); }
+    // The texts (emulator_texts) or settings by key, then f with them.
+    void texts(std::vector<std::string> keys, std::function<void(const Values&)> f) const {
+        hotel.settings.get_texts({.keys = std::move(keys)}, [f](const Result<settings::Values>& v) { f(Values(v)); });
+    }
+    void settings(std::vector<std::string> keys, std::function<void(const Values&)> f) const {
+        hotel.settings.get_settings({.keys = std::move(keys)}, [f](const Result<settings::Values>& v) { f(Values(v)); });
+    }
 
 private:
-    void give(Outcome outcome) {
+    void give(api::commands::Outcome::Kind kind) {
         if (given_) return;
         given_ = true;
-        hotel.outcome(line_id_, outcome);
+        hotel.commands.outcome({.line_id = line_id_, .kind = kind});
     }
     uint32_t line_id_;
     bool given_ = false;
@@ -79,12 +124,12 @@ public:
     // Registered with the hotel. The row must outlive this (a static table's).
     void add(const Command& command);
     std::span<const Command* const> all() const { return table_; }
-    Client& hotel() { return client_; }
+    api::Client& hotel() { return client_; }
 
 private:
-    void on_invoked(const hotel_commands_Invoked& invoked);
+    void on_invoked(const api::commands::Invoked& invoked);
     const Command* find(std::string_view key) const;
-    Client client_;
+    api::Client client_;
     std::vector<const Command*> table_;
 };
 

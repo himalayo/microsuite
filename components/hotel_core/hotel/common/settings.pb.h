@@ -10,6 +10,10 @@
 #endif
 
 /* Struct definitions */
+typedef struct _hotel_settings_Done {
+    char dummy_field;
+} hotel_settings_Done;
+
 typedef struct _hotel_settings_Nothing {
     char dummy_field;
 } hotel_settings_Nothing;
@@ -66,6 +70,7 @@ extern "C" {
 #define hotel_settings_Request_init_default      {0, {hotel_settings_GetSettings_init_default}}
 #define hotel_settings_Answer_init_default       {0, {hotel_settings_Values_init_default}}
 #define hotel_settings_Event_init_default        {0, {hotel_settings_Nothing_init_default}}
+#define hotel_settings_Done_init_default         {0}
 #define hotel_settings_Nothing_init_default      {0}
 #define hotel_settings_GetSettings_init_default  {0, NULL}
 #define hotel_settings_GetTexts_init_default     {0, NULL}
@@ -74,6 +79,7 @@ extern "C" {
 #define hotel_settings_Request_init_zero         {0, {hotel_settings_GetSettings_init_zero}}
 #define hotel_settings_Answer_init_zero          {0, {hotel_settings_Values_init_zero}}
 #define hotel_settings_Event_init_zero           {0, {hotel_settings_Nothing_init_zero}}
+#define hotel_settings_Done_init_zero            {0}
 #define hotel_settings_Nothing_init_zero         {0}
 #define hotel_settings_GetSettings_init_zero     {0, NULL}
 #define hotel_settings_GetTexts_init_zero        {0, NULL}
@@ -112,6 +118,11 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (event,none,event.none),   1)
 #define hotel_settings_Event_DEFAULT NULL
 #define hotel_settings_Event_event_none_MSGTYPE hotel_settings_Nothing
 
+#define hotel_settings_Done_FIELDLIST(X, a) \
+
+#define hotel_settings_Done_CALLBACK NULL
+#define hotel_settings_Done_DEFAULT NULL
+
 #define hotel_settings_Nothing_FIELDLIST(X, a) \
 
 #define hotel_settings_Nothing_CALLBACK NULL
@@ -142,6 +153,7 @@ X(a, POINTER,  SINGULAR, STRING,   value,             2)
 extern const pb_msgdesc_t hotel_settings_Request_msg;
 extern const pb_msgdesc_t hotel_settings_Answer_msg;
 extern const pb_msgdesc_t hotel_settings_Event_msg;
+extern const pb_msgdesc_t hotel_settings_Done_msg;
 extern const pb_msgdesc_t hotel_settings_Nothing_msg;
 extern const pb_msgdesc_t hotel_settings_GetSettings_msg;
 extern const pb_msgdesc_t hotel_settings_GetTexts_msg;
@@ -152,6 +164,7 @@ extern const pb_msgdesc_t hotel_settings_Value_msg;
 #define hotel_settings_Request_fields &hotel_settings_Request_msg
 #define hotel_settings_Answer_fields &hotel_settings_Answer_msg
 #define hotel_settings_Event_fields &hotel_settings_Event_msg
+#define hotel_settings_Done_fields &hotel_settings_Done_msg
 #define hotel_settings_Nothing_fields &hotel_settings_Nothing_msg
 #define hotel_settings_GetSettings_fields &hotel_settings_GetSettings_msg
 #define hotel_settings_GetTexts_fields &hotel_settings_GetTexts_msg
@@ -166,6 +179,7 @@ extern const pb_msgdesc_t hotel_settings_Value_msg;
 /* hotel_settings_Values_size depends on runtime parameters */
 /* hotel_settings_Value_size depends on runtime parameters */
 #define HOTEL_SETTINGS_HOTEL_COMMON_SETTINGS_PB_H_MAX_SIZE hotel_settings_Event_size
+#define hotel_settings_Done_size                 0
 #define hotel_settings_Event_size                2
 #define hotel_settings_Nothing_size              0
 

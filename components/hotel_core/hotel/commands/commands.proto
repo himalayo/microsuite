@@ -27,6 +27,15 @@ message Event {
   }
 }
 
+// The commands module's calls, each with what it answers (Done: its status alone). Every call of Request, under its name: the typed
+// API (hotel/commands/commands.api.hpp, hotel/api/client.hpp) is written from it by scripts/gen_protos.sh.
+service Api {
+  rpc RegisterCommand(hotel.commands.Register) returns (hotel.commands.Done);
+  rpc Available(hotel.commands.Available) returns (hotel.commands.Commands);
+  rpc Outcome(hotel.commands.Outcome) returns (hotel.commands.Done);
+}
+message Done {}  // the answer of a call whose status is all there is to say
+
 // A command, matched after those registered before it. REFUSED when one of its keys is another command's, or it has none.
 message Register {
   repeated string keys = 1;    // its name first, then its aliases

@@ -26,8 +26,16 @@ using commands::Command;
 using commands::java_int;
 using commands::Keys;
 using commands::replace;
+using commands::Result;
 using commands::Values;
 using CallPtr = std::shared_ptr<Call>;
+namespace api = hotel::api;
+namespace inventory = hotel::api::inventory;
+namespace moderation = hotel::api::moderation;
+namespace rooms = hotel::api::rooms;
+namespace settings = hotel::api::settings;
+namespace users = hotel::api::users;
+namespace wallet = hotel::api::wallet;
 
 constexpr int32_t EFFECT_MOONWALK = 136;
 constexpr int32_t MAX_USERS_MAX = 9998;  // :setmax takes 1 to 9998
@@ -44,7 +52,7 @@ std::string join(const Call& c, size_t from) {
 // The texts, then f with them.
 template <typename F>
 void with_texts(const CallPtr& c, std::vector<std::string> keys, F f) {
-    c->hotel.texts(std::move(keys), [c, f](const Values& t) { f(t); });
+    c->texts(std::move(keys), [c, f](const Values& t) { f(t); });
 }
 
 // Arcturus's habbo.whisper(text, RoomChatMessageBubbles.ALERT) to the caller: the text by key, with what is replaced in it.
@@ -52,19 +60,19 @@ void tell(const CallPtr& c, std::string key, std::vector<std::pair<std::string, 
     with_texts(c, {key}, [c, key, with = std::move(with)](const Values& t) {
         std::string text(t.get(key));
         for (const auto& [what, by] : with) text = replace(std::move(text), what, by);
-        c->hotel.whisper(c->user_id, text, BUBBLE_ALERT);
+        c->whisper(text, BUBBLE_ALERT);
     });
 }
 
 // The caller, then f with them; nothing when the hotel no longer has them.
 template <typename F>
 void with_caller(const CallPtr& c, F f) {
-    c->hotel.user(c->user_id, [c, f](const std::optional<commands::User>& me) {
+    c->hotel.users.get_user({.user_id = c->user_id}, [c, f](const Result<users::User>& me) {
         if (me) f(*me);
     });
 }
 
-std::string_view gender_key(const commands::User& u) { return u.gender == "M" ? "gender.him" : "gender.her"; }
+std::string_view gender_key(const users::User& u) { return u.gender == "M" ? "gender.him" : "gender.her"; }
 
 // ---- to users ----
 
@@ -74,10 +82,10 @@ void alert(const CallPtr& c) {
     if (c->size() < 2) return tell(c, "commands.error.cmd_alert.forgot_username");
     if (c->size() < 3) return tell(c, "commands.error.cmd_alert.forgot_message");
     const std::string name(c->word(1)), message = join(*c, 2);
-    with_caller(c, [c, name, message](const commands::User& me) {
-        c->hotel.user_named(name, true, 0, [c, name, message, me](const std::optional<commands::User>& target) {
+    with_caller(c, [c, name, message](const users::User& me) {
+        c->hotel.users.get_user({.username = name, .online = true}, [c, name, message, me](const Result<users::User>& target) {
             if (!target) return tell(c, "commands.error.cmd_alert.user_offline", {{"%user%", name}});
-            c->hotel.alert(target->id, message + "\r\n    -" + me.username);
+            c->hotel.users.alert({.user_id = target->id, .text = message + "\r\n    -" + me.username});
             tell(c, "commands.succes.cmd_alert.message_send", {{"%user%", name}});
         });
     });
@@ -88,7 +96,7 @@ void hotel_alert(const CallPtr& c) {
     c->taken();
     if (c->size() <= 1) return tell(c, "commands.error.cmd_ha.forgot_message");
     const std::string message = join(*c, 1);
-    with_caller(c, [c, message](const commands::User& me) { c->hotel.alert_all(message + "\r\n-" + me.username); });
+    with_caller(c, [c, message](const users::User& me) { c->hotel.users.alert_all({.text = message + "\r\n-" + me.username}); });
 }
 
 // :staffonline [rank], as StaffOnlineCommand: who is online from the rank up (commands.cmd_staffonline.min_rank), by id, in an alert.
@@ -100,14 +108,15 @@ void staff_online(const CallPtr& c) {
         if (!asked) return tell(c, "commands.error.cmd_staffonline.numbers_only");
         if (*asked < 1) return tell(c, "commands.error.cmd_staffonline.positive_only");
     }
-    c->hotel.settings({"commands.cmd_staffonline.min_rank"}, [c, asked](const Values& s) {
+    c->settings({"commands.cmd_staffonline.min_rank"}, [c, asked](const Values& s) {
         const int32_t min_rank = asked.value_or(java_int(s.get("commands.cmd_staffonline.min_rank", "0")).value_or(0));
-        c->hotel.online_users(min_rank, [c](const std::vector<commands::User>& staff) {
+        c->hotel.users.list_online({.min_rank = min_rank}, [c](const Result<users::Users>& online) {
+            const std::vector<users::User> staff = online ? online->users : std::vector<users::User>();
             with_texts(c, {"commands.generic.cmd_staffonline.staffs"}, [c, staff](const Values& t) {
                 std::string message(t.get("commands.generic.cmd_staffonline.staffs"));
                 message += "\r\n";
-                for (const commands::User& u : staff) message += u.username + ": " + u.rank_name + "\r";
-                c->hotel.alert(c->user_id, message);
+                for (const users::User& u : staff) message += u.username + ": " + u.rank_name + "\r";
+                c->alert(message);
             });
         });
     });
@@ -118,7 +127,7 @@ void user_info(const CallPtr& c) {
     c->taken();
     if (c->size() < 2) return tell(c, "commands.error.cmd_userinfo.forgot_username");
     const std::string name(c->word(1));
-    c->hotel.describe(name, [c, name](const std::optional<commands::Details>& d) {
+    c->hotel.users.describe({.username = name}, [c, name](const Result<users::Details>& d) {
         if (!d) return tell(c, "commands.error.cmd_userinfo.not_found", {{"%user%", name}});
         std::vector<std::string> keys = {"command.cmd_userinfo.userinfo", "command.cmd_userinfo.user_id", "command.cmd_userinfo.user_name",
                                          "command.cmd_userinfo.motto", "command.cmd_userinfo.rank", "command.cmd_userinfo.online",
@@ -132,7 +141,7 @@ void user_info(const CallPtr& c) {
         with_texts(c, std::move(keys), [c, d = *d](const Values& t) {
             const auto yes_no = [&](bool b) { return std::string(t.get(b ? "generic.yes" : "generic.no")); };
             const auto line = [&](std::string_view key, const std::string& value) { return std::string(t.get(key)) + ": " + value + "\r"; };
-            const commands::User& u = d.user;
+            const users::User& u = d.user;
             const std::string id = std::to_string(u.id);
             std::string m = std::string(t.get("command.cmd_userinfo.userinfo")) + ": " + " <b>" + u.username + "</b> (<b>" + id + "</b>)\r";
             m += line("command.cmd_userinfo.user_id", id);
@@ -159,7 +168,7 @@ void user_info(const CallPtr& c) {
                 m += line("command.cmd_userinfo.allow_follow", yes_no(true));
                 m += line("command.cmd_userinfo.allow_friend_request", yes_no(true));
             }
-            c->hotel.alert(c->user_id, m);
+            c->alert(m);
         });
     });
 }
@@ -169,12 +178,12 @@ void disconnect(const CallPtr& c) {
     c->taken();
     if (c->size() < 2) return tell(c, "commands.error.cmd_disconnect.forgot_username");
     const std::string name(c->word(1));
-    with_caller(c, [c, name](const commands::User& me) {
+    with_caller(c, [c, name](const users::User& me) {
         if (commands::iequals(name, me.username)) return tell(c, "commands.error.cmd_disconnect.disconnect_self");
-        c->hotel.user_named(name, true, 0, [c, name, me](const std::optional<commands::User>& target) {
+        c->hotel.users.get_user({.username = name, .online = true}, [c, name, me](const Result<users::User>& target) {
             if (!target) return tell(c, "commands.error.cmd_disconnect.user_offline");
             if (target->rank > me.rank) return tell(c, "commands.error.cmd_disconnect.higher_rank");
-            c->hotel.disconnect(target->id);
+            c->hotel.users.disconnect({.user_id = target->id});
             tell(c, "commands.succes.cmd_disconnect.disconnected", {{"%user%", name}});
         });
     });
@@ -184,7 +193,7 @@ void disconnect(const CallPtr& c) {
 
 // A currency given as Arcturus's :credits, :pixels and :points tell it: the receiver whispered in a room or alerted outside one,
 // then the caller whispered.
-void tell_given(const CallPtr& c, const commands::User& target, std::string received_key, std::string send_key,
+void tell_given(const CallPtr& c, const users::User& target, std::string received_key, std::string send_key,
                 std::vector<std::pair<std::string, std::string>> with, std::vector<std::string> more_keys = {}) {
     more_keys.push_back(received_key);
     more_keys.push_back(send_key);
@@ -194,9 +203,9 @@ void tell_given(const CallPtr& c, const commands::User& target, std::string rece
             return text;
         };
         const std::string received = fill(std::string(t.get(received_key)));
-        if (target.room_id) c->hotel.whisper(target.id, received, BUBBLE_ALERT);
-        else c->hotel.alert(target.id, received);
-        c->hotel.whisper(c->user_id, fill(std::string(t.get(send_key))), BUBBLE_ALERT);
+        if (target.room_id) c->hotel.rooms.whisper({.user_id = target.id, .text = std::string(received), .bubble = BUBBLE_ALERT});
+        else c->hotel.users.alert({.user_id = target.id, .text = std::string(received)});
+        c->whisper(fill(std::string(t.get(send_key))), BUBBLE_ALERT);
     });
 }
 
@@ -206,7 +215,7 @@ void credits(const CallPtr& c) {
     if (c->size() != 3) return tell(c, "commands.error.cmd_credits.invalid_amount");
     const std::string name(c->word(1));
     const std::optional<int32_t> amount = java_int(c->word(2));
-    c->hotel.user_named(name, false, 0, [c, name, amount](const std::optional<commands::User>& target) {
+    c->hotel.users.get_user({.username = name}, [c, name, amount](const Result<users::User>& target) {
         if (!target) {
             if (amount)  // Arcturus reads the amount for the text, and throws on one that is not a number
                 tell(c, "commands.error.cmd_credits.user_not_found", {{"%amount%", std::to_string(*amount)}, {"%user%", name}});
@@ -215,11 +224,12 @@ void credits(const CallPtr& c) {
         if (!amount) return tell(c, "commands.error.cmd_credits.invalid_amount");
         const std::string n = std::to_string(*amount);
         if (!target->online) {
-            if (*amount != 0) c->hotel.credit(target->id, "credits", *amount, [](const std::optional<int32_t>&) {});
+            if (*amount != 0) c->hotel.wallet.credit({.user_id = target->id, .currency = "credits", .amount = *amount});
             return tell(c, "commands.succes.cmd_credits.send", {{"%amount%", n}, {"%user%", name}});
         }
         if (*amount == 0) return tell(c, "commands.error.cmd_credits.invalid_amount");
-        c->hotel.credit(target->id, "credits", *amount, [c, target = *target, n, name](const std::optional<int32_t>&) {
+        c->hotel.wallet.credit({.user_id = target->id, .currency = "credits", .amount = *amount},
+                               [c, target = *target, n, name](const Result<wallet::Amount>&) {
             tell_given(c, target, "commands.generic.cmd_credits.received", "commands.succes.cmd_credits.send", {{"%amount%", n}, {"%user%", name}});
         });
     });
@@ -231,11 +241,12 @@ void pixels(const CallPtr& c) {
     if (c->size() != 3) return tell(c, "commands.error.cmd_duckets.invalid_amount");
     const std::string name(c->word(1));
     const std::optional<int32_t> amount = java_int(c->word(2));
-    c->hotel.user_named(name, true, 0, [c, name, amount](const std::optional<commands::User>& target) {
+    c->hotel.users.get_user({.username = name, .online = true}, [c, name, amount](const Result<users::User>& target) {
         if (!target) return tell(c, "commands.error.cmd_duckets.user_offline", {{"%user%", name}});
         if (!amount || *amount == 0) return tell(c, "commands.error.cmd_duckets.invalid_amount");
         const std::string n = std::to_string(*amount);
-        c->hotel.credit(target->id, "0", *amount, [c, target = *target, n, name](const std::optional<int32_t>&) {
+        c->hotel.wallet.credit({.user_id = target->id, .currency = "0", .amount = *amount},
+                               [c, target = *target, n, name](const Result<wallet::Amount>&) {
             tell_given(c, target, "commands.generic.cmd_duckets.received", "commands.succes.cmd_duckets.send", {{"%amount%", n}, {"%user%", name}});
         });
     });
@@ -247,9 +258,9 @@ void points(const CallPtr& c) {
     if (c->size() < 3) return tell(c, "commands.error.cmd_points.invalid_amount");
     const std::string name(c->word(1)), type_word(c->size() == 4 ? c->word(3) : "");
     const std::optional<int32_t> amount = java_int(c->word(2));
-    c->hotel.user_named(name, true, 0, [c, name, amount, type_word](const std::optional<commands::User>& target) {
+    c->hotel.users.get_user({.username = name, .online = true}, [c, name, amount, type_word](const Result<users::User>& target) {
         if (!target) return tell(c, "commands.error.cmd_points.user_offline", {{"%user%", name}});
-        c->hotel.settings({"seasonal.primary.type", "seasonal.types"}, [c, name, amount, type_word, target = *target](const Values& s) {
+        c->settings({"seasonal.primary.type", "seasonal.types"}, [c, name, amount, type_word, target = *target](const Values& s) {
             std::optional<int32_t> type = java_int(s.get("seasonal.primary.type", "0"));
             if (!type_word.empty()) {
                 type = java_int(type_word);
@@ -260,13 +271,13 @@ void points(const CallPtr& c) {
             }
             if (!amount || *amount == 0) return tell(c, "commands.error.cmd_points.invalid_amount");
             const std::string n = std::to_string(*amount), type_name_key = "seasonal.name." + std::to_string(type.value_or(0));
-            c->hotel.credit(target.id, std::to_string(type.value_or(0)), *amount,
-                            [c, target, n, name, type_name_key](const std::optional<int32_t>&) {
-                                with_texts(c, {type_name_key}, [c, target, n, name, type_name_key](const Values& t) {
-                                    tell_given(c, target, "commands.generic.cmd_points.received", "commands.succes.cmd_points.send",
-                                               {{"%amount%", n}, {"%user%", name}, {"%type%", std::string(t.get(type_name_key))}});
-                                });
-                            });
+            c->hotel.wallet.credit({.user_id = target.id, .currency = std::to_string(type.value_or(0)), .amount = *amount},
+                                   [c, target, n, name, type_name_key](const Result<wallet::Amount>&) {
+                with_texts(c, {type_name_key}, [c, target, n, name, type_name_key](const Values& t) {
+                    tell_given(c, target, "commands.generic.cmd_points.received", "commands.succes.cmd_points.send",
+                               {{"%amount%", n}, {"%user%", name}, {"%type%", std::string(t.get(type_name_key))}});
+                });
+            });
         });
     });
 }
@@ -278,12 +289,14 @@ void badge(const CallPtr& c) {
     if (c->size() == 2) return tell(c, "commands.error.cmd_badge.forgot_badge", {{"%user%", std::string(c->word(1))}});
     if (c->size() != 3) return;
     const std::string name(c->word(1)), code(c->word(2));
-    c->hotel.user_named(name, false, 0, [c, name, code](const std::optional<commands::User>& target) {
+    c->hotel.users.get_user({.username = name}, [c, name, code](const Result<users::User>& target) {
         if (!target) return tell(c, "commands.error.cmd_badge.unknown_user");
-        c->hotel.give_badge(target->id, code, [c, name, code, online = target->online](const std::optional<bool>& given) {
+        const bool online = target->online;
+        const inventory::GiveBadge giving{.user_id = target->id, .code = code};
+        c->hotel.inventory.give_badge(giving, [c, name, code, online](const Result<inventory::Given>& given) {
             if (!given) return;
             const std::vector<std::pair<std::string, std::string>> with = {{"%user%", name}, {"%badge%", code}};
-            if (*given) return tell(c, "commands.succes.cmd_badge.given", with);
+            if (given->given) return tell(c, "commands.succes.cmd_badge.given", with);
             tell(c, online ? "commands.error.cmd_badge.already_owned" : "commands.error.cmd_badge.already_owns", with);
         });
     });
@@ -297,7 +310,7 @@ void mute(const CallPtr& c) {
     if (c->size() == 1) return tell(c, "commands.error.cmd_mute.not_specified");
     const std::string name(c->word(1)), seconds_word(c->size() == 3 ? c->word(2) : "");
     const bool timed = c->size() == 3;
-    c->hotel.user_named(name, true, 0, [c, name, seconds_word, timed](const std::optional<commands::User>& target) {
+    c->hotel.users.get_user({.username = name, .online = true}, [c, name, seconds_word, timed](const Result<users::User>& target) {
         if (!target) return tell(c, "commands.error.cmd_mute.not_found", {{"%user%", name}});
         if (target->id == c->user_id) return tell(c, "commands.error.cmd_mute.self");
         int32_t seconds = MUTE_FOR_EVER;
@@ -306,7 +319,9 @@ void mute(const CallPtr& c) {
             if (!n || *n <= 0) return tell(c, "commands.error.cmd_mute.time");
             seconds = *n;
         }
-        c->hotel.mute(target->id, seconds, [c, name](bool) { tell(c, "commands.succes.cmd_mute.muted", {{"%user%", name}}); });
+        c->hotel.moderation.mute({.user_id = target->id, .seconds = seconds}, [c, name](const Result<moderation::Done>&) {
+            tell(c, "commands.succes.cmd_mute.muted", {{"%user%", name}});
+        });
     });
 }
 
@@ -315,10 +330,11 @@ void unmute(const CallPtr& c) {
     c->taken();
     if (c->size() == 1) return tell(c, "commands.error.cmd_unmute.not_specified");
     const std::string name(c->word(1));
-    c->hotel.user_named(name, true, 0, [c, name](const std::optional<commands::User>& target) {
+    c->hotel.users.get_user({.username = name, .online = true}, [c, name](const Result<users::User>& target) {
         if (!target) return tell(c, "commands.error.cmd_unmute.not_found", {{"%user%", name}});
-        c->hotel.unmute(target->id, [c, name](const std::optional<bool>& was_muted) {
-            tell(c, was_muted.value_or(false) ? "commands.succes.cmd_unmute" : "commands.error.cmd_unmute.not_muted", {{"%user%", name}});
+        c->hotel.moderation.unmute({.user_id = target->id}, [c, name](const Result<moderation::Unmuted>& unmuted) {
+            const bool was_muted = unmuted && unmuted->was_muted;
+            tell(c, was_muted ? "commands.succes.cmd_unmute" : "commands.error.cmd_unmute.not_muted", {{"%user%", name}});
         });
     });
 }
@@ -329,17 +345,22 @@ void kick_all(const CallPtr& c) {
     c->taken();
     if (!c->room_id) return;
     const std::string message = c->size() > 1 ? join(*c, 1) : "";
-    with_caller(c, [c, message](const commands::User& me) {
-        if (!message.empty()) c->hotel.room_alert(c->room_id, message + "\r\n-" + me.username, true);
-        c->hotel.units(c->room_id, [c](const std::vector<commands::Unit>& units) {
-            for (const commands::Unit& unit : units) {
+    with_caller(c, [c, message](const users::User& me) {
+        if (!message.empty())
+            c->hotel.rooms.room_alert(
+                {.room_id = c->room_id, .text = message + "\r\n-" + me.username, .style = rooms::RoomAlert::Style::PLAIN});
+        c->hotel.rooms.get_units({.room_id = c->room_id}, [c](const Result<rooms::Units>& units) {
+            if (!units) return;
+            for (const rooms::Unit& unit : units->units) {
                 const int32_t id = unit.user_id;
-                c->hotel.has_permission(id, "acc_unkickable", [c, id](bool unkickable) {
-                    if (unkickable) return;
-                    c->hotel.has_permission(id, "acc_supporttool", [c, id](bool support) {
-                        if (support) return;
-                        c->hotel.rights(c->room_id, id, [c, id](const std::optional<commands::Rights>& r) {
-                            if (r && !r->owner) c->hotel.kick(id);
+                const users::HasPermission unkickable_asked{.user_id = id, .permission = "acc_unkickable"};
+                c->hotel.users.has_permission(unkickable_asked, [c, id](const Result<users::Allowed>& unkickable) {
+                    if (unkickable && unkickable->allowed) return;
+                    const users::HasPermission support_asked{.user_id = id, .permission = "acc_supporttool"};
+                    c->hotel.users.has_permission(support_asked, [c, id](const Result<users::Allowed>& support) {
+                        if (support && support->allowed) return;
+                        c->hotel.rooms.get_rights({.room_id = c->room_id, .user_id = id}, [c, id](const Result<rooms::Rights>& r) {
+                            if (r && !r->owner) c->hotel.rooms.kick({.user_id = id});
                         });
                     });
                 });
@@ -354,17 +375,17 @@ void kick_all(const CallPtr& c) {
 void room_alert(const CallPtr& c) {
     if (c->size() < 2 || !c->room_id) return c->said();
     c->taken();
-    c->hotel.room_alert(c->room_id, join(*c, 1));
+    c->hotel.rooms.room_alert({.room_id = c->room_id, .text = join(*c, 1)});
 }
 
 // :roommute, as RoomMuteCommand: only those with rights are heard, or everyone again.
 void room_mute(const CallPtr& c) {
     c->taken();
     if (!c->room_id) return;
-    c->hotel.room(c->room_id, [c](const std::optional<commands::Room>& room) {
+    c->hotel.rooms.get_room({.room_id = c->room_id}, [c](const Result<rooms::Room>& room) {
         if (!room) return;
         const bool muted = !room->muted;
-        c->hotel.set_room(c->room_id, {.muted = muted});
+        c->hotel.rooms.set_room({.room_id = c->room_id, .muted = muted});
         tell(c, std::string("commands.succes.cmd_roommute.") + (muted ? "muted" : "unmuted"));
     });
 }
@@ -380,7 +401,7 @@ void set_max(const CallPtr& c) {
     c->taken();
     if (*max < 1 || *max > MAX_USERS_MAX) return tell(c, "commands.error.cmd_setmax.invalid_number");
     if (!c->room_id) return;
-    c->hotel.set_room(c->room_id, {.users_max = *max});
+    c->hotel.rooms.set_room({.room_id = c->room_id, .users_max = *max});
     tell(c, "commands.success.cmd_setmax", {{"%value%", std::to_string(*max)}});
 }
 
@@ -391,8 +412,9 @@ void room_dance(const CallPtr& c) {
     const std::optional<int32_t> dance = java_int(c->word(1));
     if (!dance) return tell(c, "commands.error.cmd_danceall.invalid_dance");
     if (*dance < 0 || *dance > 4) return tell(c, "commands.error.cmd_danceall.outside_bounds");
-    c->hotel.units(c->room_id, [c, dance = *dance](const std::vector<commands::Unit>& units) {
-        for (const commands::Unit& unit : units) c->hotel.dance(unit.user_id, dance);
+    c->hotel.rooms.get_units({.room_id = c->room_id}, [c, dance = *dance](const Result<rooms::Units>& units) {
+        if (units)
+            for (const rooms::Unit& unit : units->units) c->hotel.rooms.dance({.user_id = unit.user_id, .dance = dance});
     });
 }
 
@@ -403,8 +425,9 @@ void room_effect(const CallPtr& c) {
     const std::optional<int32_t> effect = java_int(c->word(1));
     if (!effect) return tell(c, "commands.error.cmd_roomeffect.numbers_only");
     if (*effect < 0) return tell(c, "commands.error.cmd_roomeffect.positive");
-    c->hotel.units(c->room_id, [c, effect = *effect](const std::vector<commands::Unit>& units) {
-        for (const commands::Unit& unit : units) c->hotel.give_effect(unit.user_id, effect);
+    c->hotel.rooms.get_units({.room_id = c->room_id}, [c, effect = *effect](const Result<rooms::Units>& units) {
+        if (units)
+            for (const rooms::Unit& unit : units->units) c->hotel.rooms.give_effect({.user_id = unit.user_id, .effect = effect});
     });
 }
 
@@ -413,16 +436,18 @@ void summon(const CallPtr& c) {
     c->taken();
     if (c->size() < 2) return tell(c, "commands.error.cmd_summon.forgot_username");
     const std::string name(c->word(1));
-    with_caller(c, [c, name](const commands::User& me) {
-        c->hotel.user_named(name, true, 0, [c, name, me](const std::optional<commands::User>& target) {
+    with_caller(c, [c, name](const users::User& me) {
+        c->hotel.users.get_user({.username = name, .online = true}, [c, name, me](const Result<users::User>& target) {
             if (!target) return tell(c, "commands.error.cmd_summon.not_found", {{"%user%", name}});
             if (me.username == target->username) return tell(c, "commands.generic.cmd_summon.self", {{"%user%", name}});
             if (me.room_id == target->room_id) return tell(c, "commands.generic.cmd_summon.same_room", {{"%user%", name}});
             if (!me.room_id) return;
-            c->hotel.forward(target->id, me.room_id);
+            c->hotel.rooms.forward({.user_id = target->id, .room_id = me.room_id});
             tell(c, "commands.succes.cmd_summon.summoned", {{"%user%", name}});
             with_texts(c, {"commands.generic.cmd_summon.been_summoned"}, [c, target = *target, me](const Values& t) {
-                c->hotel.alert(target.id, replace(std::string(t.get("commands.generic.cmd_summon.been_summoned")), "%user%", me.username));
+                const std::string summoned =
+                    replace(std::string(t.get("commands.generic.cmd_summon.been_summoned")), "%user%", me.username);
+                c->hotel.users.alert({.user_id = target.id, .text = summoned});
             });
         });
     });
@@ -433,10 +458,10 @@ void say(const CallPtr& c) {
     c->taken();
     if (c->size() < 2) return tell(c, "commands.error.cmd_say.forgot_username");
     const std::string name(c->word(1)), message = c->size() > 2 ? join(*c, 2) : "";
-    c->hotel.user_named(name, true, 0, [c, name, message](const std::optional<commands::User>& target) {
+    c->hotel.users.get_user({.username = name, .online = true}, [c, name, message](const Result<users::User>& target) {
         if (!target) return tell(c, "commands.error.cmd_say.user_not_found");
         if (!target->room_id) return tell(c, "commands.error.cmd_say.hotel_view", {{"%user%", name}});
-        c->hotel.say(target->id, message);
+        c->hotel.rooms.say({.user_id = target->id, .text = message});
         tell(c, "commands.succes.cmd_say", {{"%user%", name}, {"%message%", message}});
     });
 }
@@ -446,17 +471,17 @@ void freeze(const CallPtr& c) {
     c->taken();
     if (c->size() != 2) return tell(c, "commands.error.cmd_freeze.not_found", {{"%user%", ""}});
     const std::string name(c->word(1));
-    c->hotel.user_named(name, true, c->room_id, [c, name](const std::optional<commands::User>& target) {
+    c->hotel.users.get_user({.username = name, .online = true, .room_id = c->room_id}, [c, name](const Result<users::User>& target) {
         if (!target || !c->room_id) return tell(c, "commands.error.cmd_freeze.not_found", {{"%user%", name}});
-        c->hotel.unit(target->id, [c, name, id = target->id](const std::optional<commands::Unit>& unit) {
+        c->hotel.rooms.get_unit({.user_id = target->id}, [c, name, id = target->id](const Result<rooms::Unit>& unit) {
             if (!unit) return;
             const bool freezing = unit->can_walk;
-            c->hotel.set_unit(id, {.can_walk = !freezing});
+            c->hotel.rooms.set_unit({.user_id = id, .can_walk = !freezing});
             const std::string to_them = freezing ? "commands.succes.cmd_freeze.frozen" : "commands.succes.cmd_freeze.unfrozen",
                               to_caller = freezing ? "commands.succes.cmd_freeze.user_frozen" : "commands.succes.cmd_freeze.user_unfrozen";
             with_texts(c, {to_them, to_caller}, [c, id, name, to_them, to_caller](const Values& t) {
-                c->hotel.whisper(id, t.get(to_them), BUBBLE_ALERT);
-                c->hotel.whisper(c->user_id, replace(std::string(t.get(to_caller)), "%user%", name), BUBBLE_ALERT);
+                c->hotel.rooms.whisper({.user_id = id, .text = std::string(t.get(to_them)), .bubble = BUBBLE_ALERT});
+                c->whisper(replace(std::string(t.get(to_caller)), "%user%", name), BUBBLE_ALERT);
             });
         });
     });
@@ -468,41 +493,43 @@ void pull_or_push(const CallPtr& c, bool pull) {
     c->taken();
     if (c->size() != 2) return;
     const std::string cmd = pull ? "pull" : "push", name(c->word(1));
-    c->hotel.user_named(name, true, c->room_id, [c, cmd, pull, name](const std::optional<commands::User>& target) {
+    const users::GetUser asked{.username = name, .online = true, .room_id = c->room_id};
+    c->hotel.users.get_user(asked, [c, cmd, pull, name](const Result<users::User>& target) {
         if (!target || !c->room_id) return tell(c, "commands.error.cmd_" + cmd + ".not_found", {{"%user%", name}});
         if (target->id == c->user_id) return tell(c, "commands.error.cmd_" + cmd + "." + cmd + "_self");
-        with_caller(c, [c, cmd, pull, name, target = *target](const commands::User& me) {
-            c->hotel.unit(me.id, [c, cmd, pull, name, target, me](const std::optional<commands::Unit>& mine) {
-                c->hotel.unit(target.id, [c, cmd, pull, name, target, me, mine](const std::optional<commands::Unit>& theirs) {
+        with_caller(c, [c, cmd, pull, name, target = *target](const users::User& me) {
+            c->hotel.rooms.get_unit({.user_id = me.id}, [c, cmd, pull, name, target, me](const Result<rooms::Unit>& mine) {
+                c->hotel.rooms.get_unit({.user_id = target.id}, [c, cmd, pull, name, target, me, mine](const Result<rooms::Unit>& theirs) {
                     if (!mine || !theirs) return;
                     constexpr int32_t DX[] = {0, 1, 1, 1, 0, -1, -1, -1}, DY[] = {-1, -1, 0, 1, 1, 1, 0, -1};
                     const int32_t r = mine->body_rotation & 7;
                     if (pull && (std::abs(theirs->x - mine->x) > 2 || std::abs(theirs->y - mine->y) > 2))
                         return tell(c, "commands.error.cmd_pull.cant_reach", {{"%user%", name}});
                     const int32_t fx = mine->x + DX[r], fy = mine->y + DY[r];
-                    c->hotel.tile(c->room_id, fx, fy, [=](const std::optional<commands::Tile>& front) {
-                        if (!front || !front->exists || front->state != commands::TileState::Open) return;
+                    c->hotel.rooms.get_tile({.room_id = c->room_id, .x = fx, .y = fy}, [=](const Result<rooms::Tile>& front) {
+                        if (!front || !front->exists || front->state != rooms::TileState::OPEN) return;
                         if (!pull && (fx != theirs->x || fy != theirs->y)) return tell(c, "commands.error.cmd_push.cant_reach", {{"%user%", name}});
                         const int32_t gx = pull ? fx : theirs->x + DX[r], gy = pull ? fy : theirs->y + DY[r];
                         const auto go = [=] {
-                            c->hotel.room(c->room_id, [=](const std::optional<commands::Room>& room) {
+                            c->hotel.rooms.get_room({.room_id = c->room_id}, [=](const Result<rooms::Room>& room) {
                                 if (!room) return;
                                 if (room->door_x == gx && room->door_y == gy) {
                                     return with_texts(c, {"commands.error.cmd_" + cmd + ".invalid"}, [=](const Values& t) {
-                                        c->hotel.whisper(c->user_id, replace(std::string(t.get("commands.error.cmd_" + cmd + ".invalid")), "%username%", name));
+                                        c->whisper(replace(std::string(t.get("commands.error.cmd_" + cmd + ".invalid")), "%username%", name));
                                     });
                                 }
-                                c->hotel.walk_to(target.id, gx, gy);
+                                c->hotel.rooms.walk_to({.user_id = target.id, .x = gx, .y = gy});
                                 const std::string key = "commands.succes.cmd_" + cmd + "." + cmd, gender(gender_key(me));
                                 with_texts(c, {key, gender}, [=](const Values& t) {
                                     std::string text = replace(std::string(t.get(key)), "%user%", name);
-                                    c->hotel.say(me.id, replace(std::move(text), "%gender_name%", std::string(t.get(gender))));
+                                    text = replace(std::move(text), "%gender_name%", std::string(t.get(gender)));
+                                    c->hotel.rooms.say({.user_id = me.id, .text = std::move(text)});
                                 });
                             });
                         };
                         if (pull) return go();
-                        c->hotel.tile(c->room_id, gx, gy, [=](const std::optional<commands::Tile>& further) {
-                            if (further && further->exists && further->state == commands::TileState::Open) go();
+                        c->hotel.rooms.get_tile({.room_id = c->room_id, .x = gx, .y = gy}, [=](const Result<rooms::Tile>& further) {
+                            if (further && further->exists && further->state == rooms::TileState::OPEN) go();
                         });
                     });
                 });
@@ -520,20 +547,25 @@ void mimic(const CallPtr& c) {
     c->taken();
     if (c->size() != 2) return tell(c, "commands.error.cmd_mimic.not_found", {{"%user%", ""}});
     const std::string name(c->word(1));
-    c->hotel.user_named(name, true, c->room_id, [c, name](const std::optional<commands::User>& target) {
+    c->hotel.users.get_user({.username = name, .online = true, .room_id = c->room_id}, [c, name](const Result<users::User>& target) {
         if (!target || !c->room_id) return tell(c, "commands.error.cmd_mimic.not_found", {{"%user%", ""}});
         if (target->id == c->user_id) return tell(c, "commands.error.cmd_mimic.not_self");
-        c->hotel.has_permission(target->id, "acc_not_mimiced", [c, name, target = *target](bool protected_) {
-            c->hotel.has_permission(c->user_id, "acc_not_mimiced", [c, name, target, protected_](bool me_too) {
+        const users::HasPermission theirs{.user_id = target->id, .permission = "acc_not_mimiced"};
+        c->hotel.users.has_permission(theirs, [c, name, target = *target](const Result<users::Allowed>& them) {
+            const bool protected_ = them && them->allowed;
+            const users::HasPermission mine{.user_id = c->user_id, .permission = "acc_not_mimiced"};
+            c->hotel.users.has_permission(mine, [c, name, target, protected_](const Result<users::Allowed>& me) {
+                const bool me_too = me && me->allowed;
                 const std::string gender(gender_key(target));
                 const auto said = [&](std::string key) {
                     with_texts(c, {key, gender}, [c, key, gender, name](const Values& t) {
                         std::string text = replace(std::string(t.get(key)), "%user%", name);
-                        c->hotel.whisper(c->user_id, replace(std::move(text), "%gender_name%", std::string(t.get(gender))), BUBBLE_ALERT);
+                        c->whisper(replace(std::move(text), "%gender_name%", std::string(t.get(gender))), BUBBLE_ALERT);
                     });
                 };
                 if (protected_ && !me_too) return said("commands.error.cmd_mimic.blocked");
-                c->hotel.set_look(c->user_id, target.look, target.gender, true);
+                c->hotel.users.set_look(
+                    {.user_id = c->user_id, .look = target.look, .gender = target.gender, .told = users::SetLook::Told::USER_DATA});
                 said("commands.succes.cmd_mimic.copied");
             });
         });
@@ -544,7 +576,7 @@ void mimic(const CallPtr& c) {
 // a room.
 void faceless(const CallPtr& c) {
     if (!c->room_id) return c->said();
-    c->hotel.user(c->user_id, [c](const std::optional<commands::User>& me) {
+    c->hotel.users.get_user({.user_id = c->user_id}, [c](const Result<users::User>& me) {
         if (!me) return c->said();
         size_t start = 0;
         while (start <= me->look.size()) {
@@ -560,7 +592,8 @@ void faceless(const CallPtr& c) {
             }
             if (head.size() < 3 || head[1] == "99999") return c->said();  // Arcturus throws, or breaks out and returns false
             c->taken();
-            return c->hotel.set_look(c->user_id, replace(me->look, part, "hd-99999-" + head[2]), "", false);
+            c->hotel.users.set_look({.user_id = c->user_id, .look = replace(me->look, part, "hd-99999-" + head[2])});
+            return;
         }
         c->said();
     });
@@ -569,11 +602,11 @@ void faceless(const CallPtr& c) {
 // :moonwalk, as MoonwalkCommand: the moonwalk effect on, or off, for club members in a room; the line said otherwise.
 void moonwalk(const CallPtr& c) {
     if (!c->room_id) return c->said();
-    c->hotel.user(c->user_id, [c](const std::optional<commands::User>& me) {
+    c->hotel.users.get_user({.user_id = c->user_id}, [c](const Result<users::User>& me) {
         if (!me || !me->club) return c->said();
         c->taken();
-        c->hotel.unit(c->user_id, [c](const std::optional<commands::Unit>& unit) {
-            if (unit) c->hotel.give_effect(c->user_id, unit->effect == EFFECT_MOONWALK ? 0 : EFFECT_MOONWALK);
+        c->hotel.rooms.get_unit({.user_id = c->user_id}, [c](const Result<rooms::Unit>& unit) {
+            if (unit) c->hotel.rooms.give_effect({.user_id = c->user_id, .effect = unit->effect == EFFECT_MOONWALK ? 0 : EFFECT_MOONWALK});
         });
     });
 }
@@ -582,14 +615,15 @@ void moonwalk(const CallPtr& c) {
 void fast_walk(const CallPtr& c) {
     if (!c->room_id) return c->said();
     const auto toggle = [c](int32_t id) {
-        c->hotel.unit(id, [c, id](const std::optional<commands::Unit>& unit) {
+        c->hotel.rooms.get_unit({.user_id = id}, [c, id](const Result<rooms::Unit>& unit) {
             if (!unit) return c->said();
             c->taken();
-            if (!unit->riding || id != c->user_id) c->hotel.set_unit(id, {.fast_walk = !unit->fast_walk});
+            if (!unit->riding || id != c->user_id) c->hotel.rooms.set_unit({.user_id = id, .fast_walk = !unit->fast_walk});
         });
     };
     if (c->size() < 2) return toggle(c->user_id);
-    c->hotel.user_named(c->word(1), true, c->room_id, [c, toggle](const std::optional<commands::User>& target) {
+    const users::GetUser asked{.username = std::string(c->word(1)), .online = true, .room_id = c->room_id};
+    c->hotel.users.get_user(asked, [c, toggle](const Result<users::User>& target) {
         if (!target) return c->said();
         toggle(target->id);
     });
@@ -598,9 +632,9 @@ void fast_walk(const CallPtr& c) {
 // :teleport, as TeleportCommand: walking goes straight to the tile clicked, or no longer.
 void teleport(const CallPtr& c) {
     c->taken();
-    c->hotel.unit(c->user_id, [c](const std::optional<commands::Unit>& unit) {
+    c->hotel.rooms.get_unit({.user_id = c->user_id}, [c](const Result<rooms::Unit>& unit) {
         if (!unit || unit->riding) return;
-        c->hotel.set_unit(c->user_id, {.teleport = !unit->teleport});
+        c->hotel.rooms.set_unit({.user_id = c->user_id, .teleport = !unit->teleport});
         tell(c, unit->teleport ? "commands.succes.cmd_teleport.disabled" : "commands.succes.cmd_teleport.enabled");
     });
 }
@@ -608,13 +642,13 @@ void teleport(const CallPtr& c) {
 // :invisible, as InvisibleCommand: out of everyone's sight, or back at the door. Its whispers are in the caller's own bubble.
 void invisible(const CallPtr& c) {
     c->taken();
-    c->hotel.unit(c->user_id, [c](const std::optional<commands::Unit>& unit) {
+    c->hotel.rooms.get_unit({.user_id = c->user_id}, [c](const Result<rooms::Unit>& unit) {
         if (!unit) return;
         const std::string key = unit->invisible ? "commands.succes.cmd_invisible.updated.back" : "commands.succes.cmd_invisible.updated";
         with_texts(c, {key}, [c, key, back = unit->invisible](const Values& t) {
-            if (back) c->hotel.set_unit(c->user_id, {.invisible = false});
-            c->hotel.whisper(c->user_id, t.get(key));
-            if (!back) c->hotel.set_unit(c->user_id, {.invisible = true});
+            if (back) c->hotel.rooms.set_unit({.user_id = c->user_id, .invisible = false});
+            c->whisper(t.get(key));
+            if (!back) c->hotel.rooms.set_unit({.user_id = c->user_id, .invisible = true});
         });
     });
 }
@@ -625,8 +659,8 @@ void transform(const CallPtr& c) {
     c->taken();
     if (c->size() != 1) return;
     with_texts(c, {"commands.generic.cmd_transform.title"}, [c](const Values& t) {
-        c->hotel.show_messages(c->user_id, {std::string(t.get("commands.generic.cmd_transform.title")) +
-                                            "\r------------------------------------------------------------------------------\r"});
+        c->hotel.users.show_messages({.user_id = c->user_id, .messages = {std::string(t.get("commands.generic.cmd_transform.title")) +
+                                            "\r------------------------------------------------------------------------------\r"}});
     });
 }
 
@@ -700,15 +734,10 @@ constexpr Command STAFF_COMMANDS[] = {
 
 hotel::api::Grants staff_grants() {
     hotel::api::Grants g = commands::member_grants();
-    g.calls(hotel_api_Request_rooms_tag,
-            {hotel_rooms_Request_get_units_tag, hotel_rooms_Request_kick_tag, hotel_rooms_Request_forward_tag,
-             hotel_rooms_Request_room_alert_tag, hotel_rooms_Request_dance_tag, hotel_rooms_Request_set_unit_tag, hotel_rooms_Request_say_tag,
-             hotel_rooms_Request_walk_to_tag});
-    g.calls(hotel_api_Request_users_tag,
-            {hotel_users_Request_alert_all_tag, hotel_users_Request_disconnect_tag, hotel_users_Request_list_online_tag,
-             hotel_users_Request_set_look_tag, hotel_users_Request_describe_tag});
-    g.calls(hotel_api_Request_inventory_tag, {hotel_inventory_Request_give_badge_tag});
-    g.module(hotel_api_Request_wallet_tag).module(hotel_api_Request_moderation_tag);
+    g.allow<rooms::GetUnits, rooms::Kick, rooms::Forward, rooms::RoomAlert, rooms::Dance, rooms::SetUnit, rooms::Say, rooms::WalkTo>();
+    g.allow<users::AlertAll, users::Disconnect, users::ListOnline, users::SetLook, users::Describe>();
+    g.allow<inventory::GiveBadge>();
+    g.module<wallet::Api>().module<moderation::Api>();
     return g;
 }
 

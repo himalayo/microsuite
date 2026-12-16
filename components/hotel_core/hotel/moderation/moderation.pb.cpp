@@ -15,6 +15,9 @@ PB_BIND(hotel_moderation_Answer, hotel_moderation_Answer, AUTO)
 PB_BIND(hotel_moderation_Event, hotel_moderation_Event, AUTO)
 
 
+PB_BIND(hotel_moderation_Done, hotel_moderation_Done, AUTO)
+
+
 PB_BIND(hotel_moderation_Nothing, hotel_moderation_Nothing, AUTO)
 
 

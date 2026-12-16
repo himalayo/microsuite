@@ -1,22 +1,15 @@
-// Each module's part of the hotel's API: what handles its requests (in hotel/<module>/api.cpp). hotel/api/api.cpp sends each
-// request to its module's.
+// Each module's part of the hotel's API: its handlers, declared from its .proto by scripts/gen_protos.sh in its .api.hpp and
+// defined in hotel/<module>/api.cpp; its generated serve() decodes a request and hands it to the call's handler. hotel/api/api.cpp
+// sends each request to its module's serve().
 #pragma once
 
 #include "hotel/api/api.hpp"
-#include "hotel/bots/bots.pb.h"
-#include "hotel/common/settings.pb.h"
-#include "hotel/inventory/inventory.pb.h"
-#include "hotel/moderation/moderation.pb.h"
-#include "hotel/pets/pets.pb.h"
-#include "hotel/users/users.pb.h"
-#include "hotel/wallet/wallet.pb.h"
-
-namespace hotel {
-namespace users_api { void serve(Hotel& h, const api::Reply& reply, const hotel_users_Request& request); }
-namespace inventory_api { void serve(Hotel& h, const api::Reply& reply, const hotel_inventory_Request& request); }
-namespace bots_api { void serve(Hotel& h, const api::Reply& reply, const hotel_bots_Request& request); }
-namespace pets_api { void serve(Hotel& h, const api::Reply& reply, const hotel_pets_Request& request); }
-namespace settings_api { void serve(Hotel& h, const api::Reply& reply, const hotel_settings_Request& request); }
-namespace wallet_api { void serve(Hotel& h, const api::Reply& reply, const hotel_wallet_Request& request); }
-namespace moderation_api { void serve(Hotel& h, const api::Reply& reply, const hotel_moderation_Request& request); }
-}  // namespace hotel
+#include "hotel/bots/bots.api.hpp"
+#include "hotel/commands/commands.api.hpp"
+#include "hotel/common/settings.api.hpp"
+#include "hotel/inventory/inventory.api.hpp"
+#include "hotel/moderation/moderation.api.hpp"
+#include "hotel/pets/pets.api.hpp"
+#include "hotel/rooms/rooms.api.hpp"
+#include "hotel/users/users.api.hpp"
+#include "hotel/wallet/wallet.api.hpp"

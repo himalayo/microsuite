@@ -17,6 +17,10 @@ typedef enum _hotel_commands_Outcome_Kind {
 } hotel_commands_Outcome_Kind;
 
 /* Struct definitions */
+typedef struct _hotel_commands_Done {
+    char dummy_field;
+} hotel_commands_Done;
+
 /* A command, matched after those registered before it. REFUSED when one of its keys is another command's, or it has none. */
 typedef struct _hotel_commands_Register {
     pb_size_t keys_count;
@@ -105,6 +109,7 @@ extern "C" {
 
 
 
+
 #define hotel_commands_Outcome_kind_ENUMTYPE hotel_commands_Outcome_Kind
 
 
@@ -112,6 +117,7 @@ extern "C" {
 #define hotel_commands_Request_init_default      {0, {hotel_commands_Register_init_default}}
 #define hotel_commands_Answer_init_default       {0, {hotel_commands_Commands_init_default}}
 #define hotel_commands_Event_init_default        {0, {hotel_commands_Invoked_init_default}}
+#define hotel_commands_Done_init_default         {0}
 #define hotel_commands_Register_init_default     {0, NULL, NULL, NULL}
 #define hotel_commands_Available_init_default    {0}
 #define hotel_commands_Commands_init_default     {0, NULL}
@@ -121,6 +127,7 @@ extern "C" {
 #define hotel_commands_Request_init_zero         {0, {hotel_commands_Register_init_zero}}
 #define hotel_commands_Answer_init_zero          {0, {hotel_commands_Commands_init_zero}}
 #define hotel_commands_Event_init_zero           {0, {hotel_commands_Invoked_init_zero}}
+#define hotel_commands_Done_init_zero            {0}
 #define hotel_commands_Register_init_zero        {0, NULL, NULL, NULL}
 #define hotel_commands_Available_init_zero       {0}
 #define hotel_commands_Commands_init_zero        {0, NULL}
@@ -173,6 +180,11 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (event,invoked,event.invoked),   1)
 #define hotel_commands_Event_DEFAULT NULL
 #define hotel_commands_Event_event_invoked_MSGTYPE hotel_commands_Invoked
 
+#define hotel_commands_Done_FIELDLIST(X, a) \
+
+#define hotel_commands_Done_CALLBACK NULL
+#define hotel_commands_Done_DEFAULT NULL
+
 #define hotel_commands_Register_FIELDLIST(X, a) \
 X(a, POINTER,  REPEATED, STRING,   keys,              1) \
 X(a, POINTER,  SINGULAR, STRING,   permission,        2) \
@@ -216,6 +228,7 @@ X(a, POINTER,  SINGULAR, STRING,   reply,             3)
 extern const pb_msgdesc_t hotel_commands_Request_msg;
 extern const pb_msgdesc_t hotel_commands_Answer_msg;
 extern const pb_msgdesc_t hotel_commands_Event_msg;
+extern const pb_msgdesc_t hotel_commands_Done_msg;
 extern const pb_msgdesc_t hotel_commands_Register_msg;
 extern const pb_msgdesc_t hotel_commands_Available_msg;
 extern const pb_msgdesc_t hotel_commands_Commands_msg;
@@ -227,6 +240,7 @@ extern const pb_msgdesc_t hotel_commands_Outcome_msg;
 #define hotel_commands_Request_fields &hotel_commands_Request_msg
 #define hotel_commands_Answer_fields &hotel_commands_Answer_msg
 #define hotel_commands_Event_fields &hotel_commands_Event_msg
+#define hotel_commands_Done_fields &hotel_commands_Done_msg
 #define hotel_commands_Register_fields &hotel_commands_Register_msg
 #define hotel_commands_Available_fields &hotel_commands_Available_msg
 #define hotel_commands_Commands_fields &hotel_commands_Commands_msg
@@ -245,6 +259,7 @@ extern const pb_msgdesc_t hotel_commands_Outcome_msg;
 /* hotel_commands_Outcome_size depends on runtime parameters */
 #define HOTEL_COMMANDS_HOTEL_COMMANDS_COMMANDS_PB_H_MAX_SIZE hotel_commands_Available_size
 #define hotel_commands_Available_size            11
+#define hotel_commands_Done_size                 0
 
 #ifdef __cplusplus
 } /* extern "C" */

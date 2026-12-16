@@ -21,6 +21,14 @@ message Event {
     Nothing nothing = 1;  // none yet
   }
 }
+
+// The wallet module's calls, each with what it answers (Done: its status alone). Every call of Request, under its name: the typed
+// API (hotel/wallet/wallet.api.hpp, hotel/api/client.hpp) is written from it by scripts/gen_protos.sh.
+service Api {
+  rpc Balance(hotel.wallet.Balance) returns (hotel.wallet.Amount);
+  rpc Credit(hotel.wallet.Credit) returns (hotel.wallet.Amount);
+}
+message Done {}  // the answer of a call whose status is all there is to say
 message Nothing {}
 
 // What the user has of the currency.

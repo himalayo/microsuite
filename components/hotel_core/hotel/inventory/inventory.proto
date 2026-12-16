@@ -24,6 +24,17 @@ message Event {
     Nothing none = 1;  // none yet
   }
 }
+
+// The inventory module's calls, each with what it answers (Done: its status alone). Every call of Request, under its name: the typed
+// API (hotel/inventory/inventory.api.hpp, hotel/api/client.hpp) is written from it by scripts/gen_protos.sh.
+service Api {
+  rpc EmptyItems(hotel.inventory.EmptyItems) returns (hotel.inventory.Done);
+  rpc ShowItems(hotel.inventory.ShowItems) returns (hotel.inventory.Done);
+  rpc Refresh(hotel.inventory.Refresh) returns (hotel.inventory.Done);
+  rpc NotifyNew(hotel.inventory.NotifyNew) returns (hotel.inventory.Done);
+  rpc GiveBadge(hotel.inventory.GiveBadge) returns (hotel.inventory.Given);
+}
+message Done {}  // the answer of a call whose status is all there is to say
 message Nothing {}
 
 // Every item in the user's inventory gone, for good (Arcturus's QueryDeleteHabboItems). Nothing is sent.

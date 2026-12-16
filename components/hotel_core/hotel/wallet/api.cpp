@@ -12,13 +12,14 @@
 
 namespace hotel::wallet_api {
 
+namespace msg = api::wallet;
+
 namespace {
 
 constexpr int32_t CREDITS = -1;  // not an activity point type
 
 // "credits", or an activity point type by number.
-std::optional<int32_t> currency_of(const char* name) {
-    const std::string_view s = name ? name : "";
+std::optional<int32_t> currency_of(std::string_view s) {
     if (s == "credits") return CREDITS;
     int32_t type = 0;
     const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), type);
@@ -26,27 +27,21 @@ std::optional<int32_t> currency_of(const char* name) {
     return type;
 }
 
-void answer_amount(const api::Reply& reply, int32_t amount) {
-    hotel_api_Answer a = hotel_api_Answer_init_zero;
-    a.which_module = hotel_api_Answer_wallet_tag;
-    a.module.wallet.which_result = hotel_wallet_Answer_amount_tag;
-    a.module.wallet.result.amount.amount = amount;
-    reply(a);
-}
+}  // namespace
 
-void balance(Hotel& h, const api::Reply& reply, const hotel_wallet_Balance& r) {
+void balance(Hotel& h, const msg::Balance& r, api::Answer<msg::Amount> answer) {
     const User* u = h.users.find_by_id(r.user_id);
     const std::optional<int32_t> currency = currency_of(r.currency);
-    if (!u) return reply.status(hotel_api_Status_NOT_FOUND);
-    if (!currency) return reply.status(hotel_api_Status_BAD_REQUEST);
-    answer_amount(reply, *currency == CREDITS ? u->credits() : u->currency(*currency));
+    if (!u) return answer.status(api::Status::NOT_FOUND);
+    if (!currency) return answer.status(api::Status::BAD_REQUEST);
+    answer({.amount = *currency == CREDITS ? u->credits() : u->currency(*currency)});
 }
 
-void credit(Hotel& h, const api::Reply& reply, const hotel_wallet_Credit& r) {
+void credit(Hotel& h, const msg::Credit& r, api::Answer<msg::Amount> answer) {
     User* u = h.users.find_by_id(r.user_id);
     const std::optional<int32_t> currency = currency_of(r.currency);
-    if (!u) return reply.status(hotel_api_Status_NOT_FOUND);
-    if (!currency || r.amount == 0) return reply.status(hotel_api_Status_BAD_REQUEST);
+    if (!u) return answer.status(api::Status::NOT_FOUND);
+    if (!currency || r.amount == 0) return answer.status(api::Status::BAD_REQUEST);
     int32_t now = 0;
     if (*currency == CREDITS) {
         now = int32_t(std::clamp<int64_t>(int64_t(u->credits()) + r.amount, INT32_MIN, INT32_MAX));
@@ -58,17 +53,7 @@ void credit(Hotel& h, const api::Reply& reply, const hotel_wallet_Credit& r) {
         if (u->online() && *currency == 0) send_to(*u, UserCurrencyComposer{*u});
         if (u->online() && *currency != 0) send_to(*u, UserPointsComposer{now, r.amount, *currency});
     }
-    answer_amount(reply, now);
-}
-
-}  // namespace
-
-void serve(Hotel& h, const api::Reply& reply, const hotel_wallet_Request& request) {
-    switch (request.which_call) {
-        case hotel_wallet_Request_balance_tag: return balance(h, reply, request.call.balance);
-        case hotel_wallet_Request_credit_tag: return credit(h, reply, request.call.credit);
-        default: return reply.status(hotel_api_Status_BAD_REQUEST);
-    }
+    answer({.amount = now});
 }
 
 }  // namespace hotel::wallet_api
