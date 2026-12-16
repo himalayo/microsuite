@@ -26,7 +26,7 @@ docker create --name "$C" -w /project "$IMAGE" bash -c '
     | xargs -n1 realpath > build/sysincludes.txt          # the toolchain C++ and C library headers, in search order
   { find "$IDF_PATH/components" -type f \( -name "*.h" -o -name "*.hpp" -o -name "*.inc" \); cat build/sysincludes.txt; } \
     | tar -cf build/headers.tar -T - 2>/dev/null' >/dev/null
-for f in CMakeLists.txt sdkconfig.defaults main components; do docker cp -q "$ROOT/$f" "$C:/project/$f"; done
+for f in CMakeLists.txt sdkconfig.defaults partitions.csv main components; do docker cp -q "$ROOT/$f" "$C:/project/$f"; done
 echo "running cmake in $IMAGE ..."
 docker start -a "$C"
 
@@ -63,6 +63,19 @@ try:
     cmds += [c for c in json.load(open(f"{root}/build-linux/compile_commands.json")) if c["file"].startswith(f"{root}/linux/")]
 except FileNotFoundError:
     print("no build-linux/compile_commands.json: run scripts/linux.sh first for linux/")
+# test/host and test/fuzz with the host flags scripts/host_test.sh builds them with; without these, clangd would borrow a firmware
+# file's Xtensa command for them.
+import glob, os
+cjson = f"{root}/build-linux/_deps/cjson-src"
+host = ["g++", "-std=gnu++20", "-Wall", "-Wextra", "-D_GLIBCXX_ASSERTIONS", f"-I{root}/test/host",
+        f"-I{root}/components/hotel_core", f"-I{cjson}", f"-I{root}/components/nanopb", f"-I{root}/components/hotel_commands",
+        f"-I{root}/components/hotel_staff", "-DPB_FIELD_32BIT", "-DPB_ENABLE_MALLOC"]
+for d in ("test/host", "test/fuzz"):
+    for f in sorted(glob.glob(f"{root}/{d}/*.cpp")):
+        extra = [f"-I{root}/test/fuzz"] if d == "test/fuzz" else []
+        cmds.append({"directory": root, "file": f, "arguments": host + extra + ["-c", f]})
+if not os.path.isdir(cjson):
+    print("no build-linux/_deps/cjson-src: run scripts/linux.sh first for the tests' cJSON")
 json.dump(cmds, open(f"{root}/compile_commands.json", "w"), indent=1)
 
 # libstdc++ and newlib only. GCC's own compiler headers (lib/gcc/.../include, stddef.h and friends) would shadow clang's built-in ones.
