@@ -25,13 +25,14 @@
 #include "hotel/common/text.hpp"
 #include "hotel/rooms/entry.hpp"
 #include "hotel/rooms/settings.hpp"
+#include "hotel/wired/state.hpp"
 
 namespace hotel {
 
 namespace {
 
 namespace out = packets::out;
-using WiredBox = Room::WiredBox;
+using WiredBox = RoomWired::Box;
 
 constexpr size_t MAX_ITEMS = 5;           // hotel.wired.furni.selection.count
 constexpr int32_t MAX_DELAY = 20;         // hotel.wired.max_delay, in half seconds
@@ -262,8 +263,8 @@ void set_off(Hotel& h, Room& room, std::string_view type, RoomUnit* unit, std::s
 
 // The effect goes off now, for the unit that set its stack off (nullptr for none).
 void go_off(Hotel& h, Room& room, RoomItem& effect, RoomUnit* unit, int depth) {
-    auto at = room.wired.find(effect.id);
-    if (at == room.wired.end()) return;
+    auto at = wired_of(room).boxes.find(effect.id);
+    if (at == wired_of(room).boxes.end()) return;
     WiredBox& box = at->second;
     const std::string_view type = effect.definition->interaction();
     bool done = false;
@@ -328,16 +329,16 @@ bool set_off_now(Hotel& h, Room& room, std::string_view type, RoomUnit* unit, st
     for (RoomItem& trigger : room.items) {
         if (!trigger.definition || trigger.definition->interaction() != type || !trigger.on_floor()) continue;
         if (tiles.contains({trigger.x, trigger.y})) continue;
-        auto at = room.wired.find(trigger.id);
-        if (at == room.wired.end()) continue;
+        auto at = wired_of(room).boxes.find(trigger.id);
+        if (at == wired_of(room).boxes.end()) continue;
         WiredBox& box = at->second;
         if (now - box.cooldown_ms < COOLDOWN_MS || !trigger_fires(room, trigger, box, unit, said)) continue;
         light_up(room, trigger);
         bool ok = true;
         for (RoomItem* c : stack_of(room, trigger.x, trigger.y, Role::Condition)) {
             static const WiredBox none;
-            auto cb = room.wired.find(c->id);
-            if (!holds(room, *c, cb == room.wired.end() ? none : cb->second)) {
+            auto cb = wired_of(room).boxes.find(c->id);
+            if (!holds(room, *c, cb == wired_of(room).boxes.end() ? none : cb->second)) {
                 ok = false;
                 break;
             }
@@ -352,11 +353,11 @@ bool set_off_now(Hotel& h, Room& room, std::string_view type, RoomUnit* unit, st
     // As Arcturus's, the effects go off after what set them off is done (its thread pool, here the game thread's queue), those with a
     // delay on the room's ticks.
     for (int32_t id : effects) {
-        auto at = room.wired.find(id);
-        if (at == room.wired.end() || now - at->second.cooldown_ms < COOLDOWN_MS) continue;
+        auto at = wired_of(room).boxes.find(id);
+        if (at == wired_of(room).boxes.end() || now - at->second.cooldown_ms < COOLDOWN_MS) continue;
         const int32_t unit_id = unit ? unit->id : 0;
         if (at->second.delay > 0) {
-            room.wired_pending.push_back({now + at->second.delay * TICK_MS, id, unit_id});
+            wired_of(room).pending.push_back({now + at->second.delay * TICK_MS, id, unit_id});
             continue;
         }
         if (!platform::post([&h, room_id = room.id, id, unit_id, depth] { go_off_later(h, room_id, id, unit_id, depth); }))
@@ -377,15 +378,15 @@ void on_saying(Hotel& h, const UnitSaying& e) {
 
 void on_ticked(Hotel& h, const RoomTicked& e) {
     Room& room = e.room;
-    if (room.wired_pending.empty()) return;
+    if (wired_of(room).pending.empty()) return;
     const int64_t now = now_ms();
-    std::vector<Room::WiredPending> due;
-    std::erase_if(room.wired_pending, [&](Room::WiredPending& p) {
+    std::vector<RoomWired::Pending> due;
+    std::erase_if(wired_of(room).pending, [&](RoomWired::Pending& p) {
         if (p.due_ms > now) return false;
         due.push_back(std::move(p));
         return true;
     });
-    for (const Room::WiredPending& p : due) go_off_later(h, room.id, p.effect_id, p.unit_id, 0);
+    for (const RoomWired::Pending& p : due) go_off_later(h, room.id, p.effect_id, p.unit_id, 0);
 }
 
 // Clicked, with rights: its dialog opens, and it lights up.
@@ -393,8 +394,8 @@ void on_clicked(Hotel&, const FurnitureClicked& e) {
     const Kind* k = kind_of(e.item);
     if (!k || k->role == Role::Extra || !has_rights(e.room, e.user)) return;
     static const WiredBox none;
-    auto at = e.room.wired.find(e.item.id);
-    const WiredBox& box = at == e.room.wired.end() ? none : at->second;
+    auto at = wired_of(e.room).boxes.find(e.item.id);
+    const WiredBox& box = at == wired_of(e.room).boxes.end() ? none : at->second;
     std::vector<int32_t> invalid;
     if (k->role == Role::Effect && k->by_unit)
         for (RoomItem* t : stack_of(e.room, e.item.x, e.item.y, Role::Trigger))
@@ -408,17 +409,17 @@ void on_clicked(Hotel&, const FurnitureClicked& e) {
 
 // Picked up: it forgets what it was set to (onPickUp).
 void on_picking_up(Hotel& h, const FurniturePickingUp& e) {
-    if (e.room.wired.erase(e.item.id)) h.rooms.changed(e.room);
-    std::erase_if(e.room.wired_pending, [&](const Room::WiredPending& p) { return p.effect_id == e.item.id; });
+    if (wired_of(e.room).boxes.erase(e.item.id)) h.rooms.changed(e.room);
+    std::erase_if(wired_of(e.room).pending, [&](const RoomWired::Pending& p) { return p.effect_id == e.item.id; });
 }
 
-void on_unloading(Hotel&, const RoomItemsUnloading& e) { e.room.wired_pending.clear(); }
+void on_unloading(Hotel&, const RoomItemsUnloading& e) { wired_of(e.room).pending.clear(); }
 
 void on_saving(Hotel&, const RoomSaving& e) {
     using namespace record;
-    if (e.room.wired.empty()) return;
+    if (wired_of(e.room).boxes.empty()) return;
     cJSON* list = cJSON_CreateArray();
-    for (const auto& [id, box] : e.room.wired) {
+    for (const auto& [id, box] : wired_of(e.room).boxes) {
         cJSON* x = cJSON_CreateObject();
         add(x, "id", id);
         cJSON* ints = cJSON_CreateArray();
@@ -446,8 +447,8 @@ std::vector<int32_t> ints_of(const cJSON* a, size_t max) {
 
 void on_loading(Hotel&, const RoomLoading& e) {
     using namespace record;
-    e.room.wired.clear();
-    e.room.wired_pending.clear();
+    wired_of(e.room).boxes.clear();
+    wired_of(e.room).pending.clear();
     const cJSON* x = nullptr;
     cJSON_ArrayForEach(x, item(e.record, "wired")) {
         const int32_t id = int32(x, "id", 0);
@@ -455,7 +456,7 @@ void on_loading(Hotel&, const RoomLoading& e) {
         WiredBox box{.ints = ints_of(item(x, "ints"), MAX_INTS), .text = string(x, "text"), .items = ints_of(item(x, "items"), MAX_ITEMS),
                      .delay = std::clamp<int32_t>(int32(x, "delay", 0), 0, MAX_DELAY)};
         if (box.text.size() > MAX_TEXT) box.text.resize(MAX_TEXT);
-        e.room.wired[id] = std::move(box);
+        wired_of(e.room).boxes[id] = std::move(box);
     }
 }
 
@@ -524,7 +525,7 @@ bool on_save(Hotel& h, Connection& c, Reader& r, Role role) {
         send_to(u, WiredErrorComposer{error});
         return true;
     }
-    room.wired[id] = std::move(box);
+    wired_of(room).boxes[id] = std::move(box);
     h.rooms.changed(room);
     send_to(u, WiredSavedComposer{});
     return true;

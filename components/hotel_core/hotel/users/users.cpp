@@ -1,4 +1,3 @@
-#include <atomic>
 #include <list>
 #include <string_view>
 #include <utility>
@@ -9,11 +8,6 @@
 #include "hotel/users/users.hpp"
 
 namespace hotel {
-
-size_t UserStates::next_slot() {
-    static std::atomic<size_t> next{0};
-    return next++;
-}
 
 User* UserStore::find_by_id(int32_t id) {
     for (User& usr : slots_) {

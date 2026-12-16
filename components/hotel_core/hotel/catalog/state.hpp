@@ -20,8 +20,8 @@ struct UserCatalog {
     std::vector<std::pair<int32_t, int64_t>> purchase_log;
 };
 
-// The user's, made the first time it is asked for (User::state, hotel/users/states.hpp).
-inline UserCatalog& catalog_of(User& u) { return u.state<UserCatalog>(); }
-inline const UserCatalog& catalog_of(const User& u) { return u.state<UserCatalog>(); }
+// The user's, made the first time it is asked for (User::module_state, hotel/common/states.hpp).
+inline UserCatalog& catalog_of(User& u) { return u.module_state<UserCatalog>(); }
+inline const UserCatalog& catalog_of(const User& u) { return u.module_state<UserCatalog>(); }
 
 }  // namespace hotel

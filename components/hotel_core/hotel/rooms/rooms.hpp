@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -18,6 +17,7 @@
 #include <vector>
 
 #include "core/config.hpp"
+#include "hotel/common/states.hpp"
 #include "hotel/items/definitions.hpp"
 #include "hotel/rooms/events.hpp"
 #include "hotel/rooms/models.hpp"
@@ -139,22 +139,6 @@ struct Room {
         int32_t starter_id = 0;  // who started it, for MusicPlayer
     };
     Trax trax;
-    // What each wired box in the room is set to (hotel/wired/), by item id: saved with the room, forgotten when the box is picked up
-    // (Arcturus's onPickUp). Each kind reads its own: ints, text and items as its dialog sends them, and a delay in half seconds.
-    struct WiredBox {
-        std::vector<int32_t> ints;
-        std::string text;
-        std::vector<int32_t> items;
-        int32_t delay = 0;
-        int64_t cooldown_ms = INT64_MIN / 2;  // when it last went off, on the hotel's clock (not saved); long ago until then
-    };
-    std::map<int32_t, WiredBox> wired;
-    // Effects waiting for their delay, and what they go off for (not saved).
-    struct WiredPending {
-        int64_t due_ms = 0;
-        int32_t effect_id = 0, unit_id = 0;
-    };
-    std::vector<WiredPending> wired_pending;
     // Users walking up to another to hand them what they carry (hotel/rooms/hand_items.hpp), by unit ids.
     struct HandOver {
         int32_t giver = 0, target = 0;
@@ -240,6 +224,19 @@ struct Room {
             if (unit.user == &u) return &unit;
         return nullptr;
     }
+
+    // What another module keeps on the room, its own struct: room.module_state<RoomWired>() (hotel/common/states.hpp).
+    template <class T>
+    T& module_state() {
+        return states_.get<T>();
+    }
+    template <class T>
+    const T& module_state() const {
+        return states_.get<T>();
+    }
+
+private:
+    States<Room> states_;
 };
 
 class RoomStore {

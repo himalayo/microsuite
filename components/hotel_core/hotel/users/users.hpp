@@ -17,7 +17,7 @@
 #include "hotel/inventory/inventory.hpp"
 #include "hotel/rooms/group_view.hpp"
 #include "hotel/rooms/state.hpp"
-#include "hotel/users/states.hpp"
+#include "hotel/common/states.hpp"
 
 namespace hotel {
 
@@ -208,13 +208,13 @@ struct User {
     int64_t club_message_last_modified_s = 0;  // when UserClub was last sent, for its "minutes since last modified"
     // FriendPrivateMessage's flood limit, as Arcturus's lastChat; INT64_MIN until the first, as core::now_us() counts from the start
     int64_t last_private_message_us = INT64_MIN;
-    // What another module keeps on the user, its own struct: user.state<UserNavigator>() (hotel/users/states.hpp).
+    // What another module keeps on the user, its own struct: user.module_state<UserNavigator>() (hotel/common/states.hpp).
     template <class T>
-    T& state() {
+    T& module_state() {
         return states_.get<T>();
     }
     template <class T>
-    const T& state() const {
+    const T& module_state() const {
         return states_.get<T>();
     }
     // The group whose badge the user wears (Arcturus's users_settings.guild_id), one they are in: set by hotel/groups/membership.hpp.
@@ -231,7 +231,7 @@ struct User {
 private:
     friend class UserStore;
 
-    UserStates states_;
+    States<User> states_;
 
     template <class T, class V>
     void set(T& field, const V& v, uint32_t what) {

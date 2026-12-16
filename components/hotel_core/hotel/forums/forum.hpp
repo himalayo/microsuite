@@ -68,9 +68,9 @@ struct UserForums {
     int32_t posts = 0;
 };
 
-// The user's, made the first time it is asked for (User::state, hotel/users/states.hpp).
-inline UserForums& forums_of(User& u) { return u.state<UserForums>(); }
-inline const UserForums& forums_of(const User& u) { return u.state<UserForums>(); }
+// The user's, made the first time it is asked for (User::module_state, hotel/common/states.hpp).
+inline UserForums& forums_of(User& u) { return u.module_state<UserForums>(); }
+inline const UserForums& forums_of(const User& u) { return u.module_state<UserForums>(); }
 
 class ForumStore {
 public:

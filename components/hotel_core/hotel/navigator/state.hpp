@@ -48,8 +48,8 @@ struct UserNavigator {
     std::vector<NavigatorListDisplay> lists;
 };
 
-// The user's, made the first time it is asked for (User::state, hotel/users/states.hpp).
-inline UserNavigator& navigator_of(User& u) { return u.state<UserNavigator>(); }
-inline const UserNavigator& navigator_of(const User& u) { return u.state<UserNavigator>(); }
+// The user's, made the first time it is asked for (User::module_state, hotel/common/states.hpp).
+inline UserNavigator& navigator_of(User& u) { return u.module_state<UserNavigator>(); }
+inline const UserNavigator& navigator_of(const User& u) { return u.module_state<UserNavigator>(); }
 
 }  // namespace hotel

@@ -32,8 +32,8 @@ struct UserModeration {
     bool banned(int64_t now_s) const { return banned_until_s > now_s; }
 };
 
-// The user's, made the first time it is asked for (User::state, hotel/users/states.hpp).
-inline UserModeration& moderation_of(User& u) { return u.state<UserModeration>(); }
-inline const UserModeration& moderation_of(const User& u) { return u.state<UserModeration>(); }
+// The user's, made the first time it is asked for (User::module_state, hotel/common/states.hpp).
+inline UserModeration& moderation_of(User& u) { return u.module_state<UserModeration>(); }
+inline const UserModeration& moderation_of(const User& u) { return u.module_state<UserModeration>(); }
 
 }  // namespace hotel

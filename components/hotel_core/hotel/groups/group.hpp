@@ -83,8 +83,8 @@ struct UserGroups {
     std::vector<int32_t> ids;  // the groups the user is in or asked to join, in the order they did
 };
 
-// The user's, made the first time it is asked for (User::state, hotel/users/states.hpp).
-inline UserGroups& groups_of(User& u) { return u.state<UserGroups>(); }
-inline const UserGroups& groups_of(const User& u) { return u.state<UserGroups>(); }
+// The user's, made the first time it is asked for (User::module_state, hotel/common/states.hpp).
+inline UserGroups& groups_of(User& u) { return u.module_state<UserGroups>(); }
+inline const UserGroups& groups_of(const User& u) { return u.module_state<UserGroups>(); }
 
 }  // namespace hotel
