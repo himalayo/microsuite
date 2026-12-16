@@ -10,6 +10,7 @@
 #include "hotel/moderation/handlers.hpp"
 #include "hotel/moderation/moderation.hpp"
 #include "hotel/moderation/support.hpp"
+#include "hotel/moderation/user.hpp"
 #include "hotel/rooms/entry.hpp"
 #include "hotel/rooms/rights.hpp"
 #include "hotel/rooms/rooms.hpp"
@@ -52,10 +53,11 @@ bool on_mod_user_info(Hotel& h, Connection& c, Reader& r) {
     m.minutes_registered = int32_t((now - u->created_s) / 60);
     m.minutes_since_login = u->online() ? 0 : int32_t((now - u->last_online_s) / 60);
     m.online = u->online();
-    m.calls_for_help = u->moderation.calls_for_help;
-    m.bans = u->moderation.bans;
+    const UserModeration& um = moderation_of(*u);
+    m.calls_for_help = um.calls_for_help;
+    m.bans = um.bans;
     m.rank = "Rank (" + std::to_string(u->rank().id) + "): " + std::string(u->rank().name);
-    if (const Sanction* s = u->moderation.last()) m.last_sanction = sanction_name(find_sanction_level(std::min(s->level, TOP_SANCTION_LEVEL))->type);
+    if (const Sanction* s = um.last()) m.last_sanction = sanction_name(find_sanction_level(std::min(s->level, TOP_SANCTION_LEVEL))->type);
     send(c, ModeratorUserInfoComposer{std::move(m)});
     return true;
 }

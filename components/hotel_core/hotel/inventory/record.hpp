@@ -1,4 +1,4 @@
-// The inventory's part of a user's saved record (hotel/persist/record.hpp): badges, furniture, Habbo Club periods and gifts,
+// The inventory's part of a user's saved record (hotel/common/record.hpp): badges, furniture, Habbo Club periods and gifts,
 // avatar effects, clothing and saved outfits, as listeners of UserSaving and UserLoading.
 #pragma once
 

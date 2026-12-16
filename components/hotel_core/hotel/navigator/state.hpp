@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "hotel/users/users.hpp"
+
 namespace hotel {
 
 struct SavedSearch {
@@ -37,7 +39,7 @@ struct NavigatorListDisplay {
 constexpr size_t MAX_LIST_DISPLAYS = 64;   // the codes come from the client: a bound on the RAM they take
 constexpr size_t LIST_CODE_MAX_CHARS = 64;
 
-// What the navigator keeps of each user (User::navigator).
+// What the navigator keeps of each user (navigator_of(user)).
 struct UserNavigator {
     std::vector<int32_t> favorite_rooms;  // room ids, in the order added (Arcturus's users_favorite_rooms)
     std::vector<SavedSearch> saved_searches;
@@ -45,5 +47,9 @@ struct UserNavigator {
     NavigatorWindow window;
     std::vector<NavigatorListDisplay> lists;
 };
+
+// The user's, made the first time it is asked for (User::state, hotel/users/states.hpp).
+inline UserNavigator& navigator_of(User& u) { return u.state<UserNavigator>(); }
+inline const UserNavigator& navigator_of(const User& u) { return u.state<UserNavigator>(); }
 
 }  // namespace hotel

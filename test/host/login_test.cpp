@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "helpers.hpp"
+#include "hotel/navigator/state.hpp"
 
 namespace {
 
@@ -349,8 +350,8 @@ void default_searches_on_first_login_only() {
     hotel::User* alice = g_hotel.users.find_by_username("alice");
     CHECK(alice != nullptr);
     if (!alice) return;
-    alice->navigator.got_default_saved_searches = false;
-    alice->navigator.saved_searches.clear();
+    navigator_of(*alice).got_default_saved_searches = false;
+    navigator_of(*alice).saved_searches.clear();
     // The ids are the hotel's, as Arcturus's users_saved_searches: they go on from where it is.
     g_hotel.next_saved_search_id = 40;
     CHECK(login(32, token_for("alice")));
@@ -364,7 +365,8 @@ void default_searches_on_first_login_only() {
             CHECK(r.i32() == id && r.str() == code && r.str().empty() && r.str().empty());
         CHECK(r.at_end());
     }
-    CHECK(alice->navigator.saved_searches.size() == 3 && alice->navigator.saved_searches[1].id == 41 && alice->navigator.saved_searches[1].code == "my");
+    const auto& searches = navigator_of(*alice).saved_searches;
+    CHECK(searches.size() == 3 && searches[1].id == 41 && searches[1].code == "my");
     CHECK(g_hotel.next_saved_search_id == 43);
     end({32});
     fake::sent.clear();

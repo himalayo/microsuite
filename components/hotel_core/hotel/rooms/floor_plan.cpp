@@ -5,7 +5,6 @@
 
 #include "hotel/common/settings.hpp"
 #include "hotel/hotel.hpp"
-#include "hotel/moderation/moderation.hpp"
 #include "hotel/protocol/codec.hpp"
 #include "hotel/protocol/composer.hpp"
 #include "hotel/protocol/packets.hpp"

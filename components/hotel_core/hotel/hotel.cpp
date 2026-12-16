@@ -38,6 +38,7 @@
 #include "hotel/users/achievement_rules.hpp"
 #include "hotel/users/badges.hpp"
 #include "hotel/users/club.hpp"
+#include "hotel/users/composers.hpp"
 #include "hotel/users/record.hpp"
 #include "hotel/users/routes.hpp"
 #include "hotel/users/talents.hpp"
@@ -100,7 +101,7 @@ Hotel::Hotel(core::AccountStore& accounts, core::SessionStore& sessions)
     listen_tour(events);              // the new-user tour, from its first step at every login
     listen_moderation(*this);         // the mod tool for staff and a sanction's status at login; chat logged; bans kept out
     listen_navigator(events);         // the default saved searches, last of the login packets
-    // What each module saves of a user or a room (hotel/persist/record.hpp), in the order it is written.
+    // What each module saves of a user or a room (hotel/common/record.hpp), in the order it is written.
     listen_user_record(events);
     inventory::listen_record(events);
     listen_navigator_record(events);
@@ -211,6 +212,8 @@ Connection* connection_of(const User& u) { return u.connection && !u.connection-
 void send_to(User& u, const Composer& p) {
     if (Connection* c = connection_of(u)) send(*c, p);
 }
+
+void alert(User& u, std::string message) { send_to(u, GenericAlertComposer{std::move(message)}); }
 
 void disconnect(Connection& c) { core::client_close(c); }
 

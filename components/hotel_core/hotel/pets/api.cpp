@@ -1,6 +1,6 @@
 #include <vector>
 
-#include "hotel/api/services.hpp"
+#include "hotel/pets/pets.api.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/pets/composers.hpp"
 

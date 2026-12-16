@@ -15,12 +15,9 @@
 #include "core/crypto.hpp"
 #include "hotel/common/permissions.hpp"
 #include "hotel/inventory/inventory.hpp"
-#include "hotel/catalog/state.hpp"
-#include "hotel/groups/group.hpp"
-#include "hotel/forums/forum.hpp"
-#include "hotel/moderation/user.hpp"
-#include "hotel/navigator/state.hpp"
+#include "hotel/rooms/group_view.hpp"
 #include "hotel/rooms/state.hpp"
+#include "hotel/users/states.hpp"
 
 namespace hotel {
 
@@ -170,9 +167,6 @@ struct User {
     // hotel.room.enter.logs keeps: the navigator's visited rooms are read from it).
     std::vector<RoomVisit> room_visits;
     static constexpr size_t MAX_ROOM_VISITS = 25;
-    UserNavigator navigator;  // hotel/navigator/state.hpp
-    UserModeration moderation;  // sanctions, a ban, calls for help (hotel/moderation/user.hpp)
-    UserForums forums;          // how many forum posts they wrote (hotel/forums/forum.hpp)
     bool nux = false;  // the new-user tour has begun (Arcturus's users_settings.nux): its first help bubble, in one's own room
     // The tour's next step this session (hotel/users/tour.hpp), from 1; and whether it had begun when the user logged in, for its
     // lobby offer (Arcturus's nuxStep and nuxReward, which it loads at every login). Not saved.
@@ -214,8 +208,17 @@ struct User {
     int64_t club_message_last_modified_s = 0;  // when UserClub was last sent, for its "minutes since last modified"
     // FriendPrivateMessage's flood limit, as Arcturus's lastChat; INT64_MIN until the first, as core::now_us() counts from the start
     int64_t last_private_message_us = INT64_MIN;
-    UserCatalog catalog;       // hotel/catalog/state.hpp
-    UserGroups groups;         // hotel/groups/group.hpp
+    // What another module keeps on the user, its own struct: user.state<UserNavigator>() (hotel/users/states.hpp).
+    template <class T>
+    T& state() {
+        return states_.get<T>();
+    }
+    template <class T>
+    const T& state() const {
+        return states_.get<T>();
+    }
+    // The group whose badge the user wears (Arcturus's users_settings.guild_id), one they are in: set by hotel/groups/membership.hpp.
+    const GroupView* favourite_group = nullptr;
     // Where the user is (hotel/rooms/entry.hpp), with a unit in room->units; nullptr when in no room. What else rooms keep of the
     // user is room_state.
     Room* room = nullptr;
@@ -227,6 +230,8 @@ struct User {
 
 private:
     friend class UserStore;
+
+    UserStates states_;
 
     template <class T, class V>
     void set(T& field, const V& v, uint32_t what) {

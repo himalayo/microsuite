@@ -4,10 +4,10 @@
 // does nothing, as there is no playlist to choose or play.
 #include <cstdint>
 
-#include "hotel/forums/composers.hpp"
 #include "hotel/items/interactions/common.hpp"
 #include "hotel/items/interactions/interactions.hpp"
 #include "hotel/rooms/furniture.hpp"
+#include "hotel/users/composers.hpp"
 
 namespace hotel::items {
 

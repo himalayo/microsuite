@@ -1,10 +1,12 @@
-// What moderation keeps of each user (User::moderation), as data: their sanctions, a ban, and how many calls for help they made.
+// What moderation keeps of each user (moderation_of(user)), as data: their sanctions, a ban, and how many calls for help they made.
 // Saved with the user (hotel/moderation/record.cpp). Times are on core::now_us()'s clock, in seconds.
 #pragma once
 
 #include <cstdint>
 #include <string>
 #include <vector>
+
+#include "hotel/users/users.hpp"
 
 namespace hotel {
 
@@ -29,5 +31,9 @@ struct UserModeration {
     const Sanction* last() const { return sanctions.empty() ? nullptr : &sanctions.back(); }
     bool banned(int64_t now_s) const { return banned_until_s > now_s; }
 };
+
+// The user's, made the first time it is asked for (User::state, hotel/users/states.hpp).
+inline UserModeration& moderation_of(User& u) { return u.state<UserModeration>(); }
+inline const UserModeration& moderation_of(const User& u) { return u.state<UserModeration>(); }
 
 }  // namespace hotel

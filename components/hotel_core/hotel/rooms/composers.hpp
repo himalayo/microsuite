@@ -10,7 +10,7 @@
 
 #include "hotel/common/java.hpp"
 #include "hotel/common/text.hpp"
-#include "hotel/groups/group.hpp"
+#include "hotel/rooms/group_view.hpp"
 #include "hotel/protocol/composer.hpp"
 #include "hotel/protocol/packets.hpp"
 #include "hotel/rooms/entry.hpp"
@@ -38,7 +38,7 @@ protected:
         w.i32((room_.group ? 2 : 0) | 8 | (room_.allow_pets ? 16 : 0));  // a guest room
         if (room_.group) w.i32(room_.group->id).str(room_.group->name).str(room_.group->badge);
         // staff picked, a member of its group (or one who asked to be, as Arcturus's getGuildMember), muted
-        w.boolean(forward_).boolean(room_.staff_pick).boolean(room_.group && room_.group->member(viewer_.id)).boolean(room_.muted);
+        w.boolean(forward_).boolean(room_.staff_pick).boolean(room_.group && room_.group->listed(viewer_.id)).boolean(room_.muted);
         w.i32(room_.mute_option).i32(room_.kick_option).i32(room_.ban_option);
         w.boolean(has_rights(room_, viewer_));  // the mute-all button
         w.i32(room_.chat_mode).i32(room_.chat_weight).i32(room_.chat_speed).i32(room_.chat_distance).i32(room_.chat_protection);
@@ -266,7 +266,7 @@ inline void write_room_user(Writer& w, const RoomUnit& u) {
     w.i32(u.body_rotation).i32(1).str(user.gender());
     // The group whose badge they wear: Arcturus's RoomUsersComposer sends its id twice to a room, and 1 as the second to the user
     // alone, which Nitro reads as the group's status and does nothing with: the id both times.
-    const Group* g = user.groups.favourite;
+    const GroupView* g = user.favourite_group;
     w.i32(g ? g->id : -1).i32(g ? g->id : -1).str(g ? g->name : "").str("");
     w.i32(user.achievement_score()).boolean(true);
     if (w.revision() == Revision::Win63) w.i32(-1);  // badgesRank: none (turbo-cloud's BadgeRanks.NONE)

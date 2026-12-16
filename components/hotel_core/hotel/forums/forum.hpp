@@ -15,6 +15,8 @@
 #include <utility>
 #include <vector>
 
+#include "hotel/users/users.hpp"
+
 namespace hotel {
 
 // Arcturus's ForumThreadState, of a thread or of a post. Hidden ones are seen by the group's admins and staff only.
@@ -61,10 +63,14 @@ struct ForumViews {
     std::map<int32_t, int64_t> by_user;  // user -> when, on core::now_us()'s clock
 };
 
-// What the forums keep of a user (User::forums): how many posts they have written (Arcturus's forumPostsCount), shown by each.
+// What the forums keep of a user (forums_of(user)): how many posts they have written (Arcturus's forumPostsCount), shown by each.
 struct UserForums {
     int32_t posts = 0;
 };
+
+// The user's, made the first time it is asked for (User::state, hotel/users/states.hpp).
+inline UserForums& forums_of(User& u) { return u.state<UserForums>(); }
+inline const UserForums& forums_of(const User& u) { return u.state<UserForums>(); }
 
 class ForumStore {
 public:

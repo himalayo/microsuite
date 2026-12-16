@@ -5,7 +5,7 @@
 #include "hotel/events.hpp"
 #include "hotel/forums/forum.hpp"
 #include "hotel/hotel.hpp"
-#include "hotel/persist/record.hpp"
+#include "hotel/common/record.hpp"
 #include "hotel/users/users.hpp"
 
 namespace hotel {
@@ -86,9 +86,9 @@ void views_from_record(const cJSON* o, ForumViews& v) {
 }
 
 void listen_user_forum_records(Hotel& h) {
-    h.events.listen<UserSaving>([](Hotel&, const UserSaving& e) { add(e.record, "forum_posts", e.user.forums.posts); });
+    h.events.listen<UserSaving>([](Hotel&, const UserSaving& e) { add(e.record, "forum_posts", forums_of(e.user).posts); });
     h.events.listen<UserLoading>([](Hotel&, const UserLoading& e) {
-        e.user.forums.posts = int32(e.record, "forum_posts", e.user.forums.posts);
+        forums_of(e.user).posts = int32(e.record, "forum_posts", forums_of(e.user).posts);
     });
 }
 

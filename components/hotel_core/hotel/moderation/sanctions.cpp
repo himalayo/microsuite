@@ -8,6 +8,7 @@
 #include "hotel/hotel.hpp"
 #include "hotel/moderation/moderation.hpp"
 #include "hotel/moderation/support.hpp"
+#include "hotel/moderation/user.hpp"
 #include "hotel/rooms/chat.hpp"
 #include "hotel/users/composers.hpp"
 #include "hotel/users/users.hpp"
@@ -30,8 +31,6 @@ const SanctionLevel& level_or_top(int32_t level) {
 
 bool may_moderate(const User& u) { return u.rank().support_tool == Access::Yes; }
 
-void alert(User& u, std::string message) { send_to(u, GenericAlertComposer{std::move(message)}); }
-
 void tell_moderators(Hotel& h, const Ticket& t, int64_t now_s) {
     const IssueInfoComposer info{t, now_s};
     for (Connection& c : h.clients)
@@ -40,7 +39,7 @@ void tell_moderators(Hotel& h, const Ticket& t, int64_t now_s) {
 
 void ban(Hotel& h, User& target, const User& mod, std::string_view reason, int64_t seconds, int64_t now_s) {
     if (mod.rank().id < target.rank().id) return;
-    UserModeration& m = target.moderation;
+    UserModeration& m = moderation_of(target);
     m.banned_until_s = now_s + seconds;
     m.ban_reason = std::string(reason);
     m.bans++;
@@ -49,7 +48,7 @@ void ban(Hotel& h, User& target, const User& mod, std::string_view reason, int64
 }
 
 void sanction(Hotel& h, User& target, const User& mod, std::string_view reason, int64_t trade_locked_until_s, int64_t now_s) {
-    const Sanction* last = target.moderation.last();
+    const Sanction* last = moderation_of(target).last();
     const SanctionLevel& l = level_or_top(last ? last->level + 1 : 1);
     // Arcturus marks a sanction muted only when it came from a mute with one before it, and passes its mute length in hours where it
     // reads seconds (a ban of 18 seconds for 18 hours): here a mute level is muted for its hours, and a ban lasts its hours.
@@ -60,7 +59,7 @@ void sanction(Hotel& h, User& target, const User& mod, std::string_view reason, 
     s.trade_locked_until_s = trade_locked_until_s;
     s.muted = l.type == SanctionType::Mute;
     s.mute_until_s = s.muted ? now_s + l.hours * S_PER_HOUR : 0;
-    target.moderation.sanctions.push_back(s);
+    moderation_of(target).sanctions.push_back(s);
     if (trade_locked_until_s > 0) target.can_trade = false;  // ModToolSanctionTradeLockEvent
     target.mark_saved();
     switch (l.type) {
@@ -77,7 +76,7 @@ void sanction(Hotel& h, User& target, const User& mod, std::string_view reason, 
 ShownSanction shown_sanction(const User& u, int64_t now_s) {
     ShownSanction shown;
     shown.probation_start = dates::java_date(now_s);
-    const auto& all = u.moderation.sanctions;
+    const auto& all = moderation_of(u).sanctions;
     if (all.empty() || all.back().probation_until_s == 0) return shown;  // none, or its probation over: as if none
     const Sanction& s = all.back();
     const SanctionLevel& l = level_or_top(s.level);

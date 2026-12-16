@@ -13,7 +13,7 @@
 #include "platform/platform.hpp"
 #include "hotel/events.hpp"
 #include "hotel/hotel.hpp"
-#include "hotel/persist/record.hpp"
+#include "hotel/common/record.hpp"
 #include "hotel/protocol/codec.hpp"
 #include "hotel/protocol/composer.hpp"
 #include "hotel/protocol/packets.hpp"
@@ -538,8 +538,12 @@ bool on_save_effect(Hotel& h, Connection& c, Reader& r) { return on_save(h, c, r
 
 bool is_wired(const RoomItem& item) { return kind_of(item) != nullptr; }
 
-void hide_wired(Hotel& h, Room& room, bool hidden) {
-    room.hide_wired = hidden;
+namespace {
+
+// Room::hide_wired changed: the room shown its wired gone, or back.
+void on_wired_hidden(Hotel& h, const RoomWiredHidden& e) {
+    Room& room = e.room;
+    const bool hidden = e.hidden;
     // Arcturus goes through its triggers, effects, conditions and extras, in that order.
     for (const Role role : {Role::Trigger, Role::Effect, Role::Condition, Role::Extra}) {
         const auto of_role = [role](const RoomItem& item) {
@@ -555,7 +559,11 @@ void hide_wired(Hotel& h, Room& room, bool hidden) {
     }
 }
 
+}  // namespace
+
 void listen_wired(Hotel& h) {
+    set_wired_boxes(is_wired);
+    h.events.listen<RoomWiredHidden>(on_wired_hidden);
     h.events.listen<UnitSaying>(on_saying);
     h.events.listen<RoomTicked>(on_ticked);
     h.events.listen<FurnitureClicked>(on_clicked);

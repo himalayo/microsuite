@@ -22,7 +22,7 @@
 #include "hotel/groups/record.hpp"
 #include "hotel/moderation/record.hpp"
 #include "hotel/pets/record.hpp"
-#include "hotel/persist/record.hpp"
+#include "hotel/common/record.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/users/user_events.hpp"
 #include "platform/platform.hpp"

@@ -16,6 +16,7 @@
 #include "hotel/persist/persist.hpp"
 #include "hotel/rooms/models.hpp"
 #include "hotel/rooms/rights.hpp"
+#include "hotel/groups/group.hpp"
 
 namespace {
 
@@ -141,17 +142,17 @@ void membership() {
 
     Group& g = hotel::create_group(g_hotel, *ann, *room, "Chess", "we play", "b05034", 1, 2);
     CHECK(room->group == &g && g.owner_id == ann->id && g.has_admin(ann->id) && g.member_count() == 1);
-    CHECK(ann->groups.ids == std::vector<int32_t>{g.id});
+    CHECK(groups_of(*ann).ids == std::vector<int32_t>{g.id});
     CHECK(room->rights.size() == 1);  // its rights are the buyer's to take
 
     hotel::set_member(g_hotel, g, ben->id, GroupRank::Requested, 10);
-    CHECK(!g.has_member(ben->id) && g.request_count() == 1 && ben->groups.ids == std::vector<int32_t>{g.id});
+    CHECK(!g.has_member(ben->id) && g.request_count() == 1 && groups_of(*ben).ids == std::vector<int32_t>{g.id});
     hotel::set_favourite(g_hotel, *ben, &g);
-    CHECK(ben->groups.favourite == nullptr);  // only a group one is in
+    CHECK(ben->favourite_group == nullptr);  // only a group one is in
     hotel::set_member(g_hotel, g, ben->id, GroupRank::Member, 20);
     CHECK(g.has_member(ben->id) && g.member(ben->id)->since_s == 20 && g.request_count() == 0);
     hotel::set_favourite(g_hotel, *ben, &g);
-    CHECK(ben->groups.favourite == &g);
+    CHECK(ben->favourite_group == &g);
     hotel::set_member(g_hotel, g, ann->id, GroupRank::Member, 30);
     CHECK(g.member(ann->id)->rank == GroupRank::Owner);  // the owner keeps their rank
     CHECK(hotel::group_rights_level(g, ben->id) == hotel::RIGHTS_NONE);
@@ -165,14 +166,14 @@ void membership() {
     Group* copy = g_hotel.groups.restore(g_hotel.groups.next_id());
     CHECK(copy != nullptr);
     if (copy) {
-        ben->groups.favourite = nullptr;
+        ben->favourite_group = nullptr;
         hotel::group_from_record(g_hotel, o, *copy);
         CHECK(copy->name == "Chess" && copy->description == "we play" && copy->badge == "b05034" && copy->rights);
         CHECK(copy->colour_one == 1 && copy->colour_two == 2 && copy->members.size() == 2 && copy->has_member(ben->id));
-        CHECK(ben->groups.favourite == copy && room->group == copy);
-        CHECK(std::ranges::count(ben->groups.ids, copy->id) == 1);
+        CHECK(ben->favourite_group == copy && room->group == copy);
+        CHECK(std::ranges::count(groups_of(*ben).ids, copy->id) == 1);
         hotel::delete_group(g_hotel, *copy);
-        CHECK(!g_hotel.groups.find(g.id + 1) && ben->groups.favourite == nullptr && !room->group);
+        CHECK(!g_hotel.groups.find(g.id + 1) && ben->favourite_group == nullptr && !room->group);
     }
     cJSON_Delete(o);
     room->group = &g;
@@ -181,10 +182,10 @@ void membership() {
     CHECK(g.has_member(ann->id));
     hotel::set_favourite(g_hotel, *ben, &g);
     hotel::remove_member(g_hotel, g, ben->id);
-    CHECK(!g.member(ben->id) && ben->groups.ids.empty() && !ben->groups.favourite);
+    CHECK(!g.member(ben->id) && groups_of(*ben).ids.empty() && !ben->favourite_group);
     const int32_t id = g.id;
     hotel::delete_group(g_hotel, g);
-    CHECK(!g_hotel.groups.find(id) && !room->group && ann->groups.ids.empty());
+    CHECK(!g_hotel.groups.find(id) && !room->group && groups_of(*ann).ids.empty());
     g_hotel.rooms.remove(room->id);
     end({80, 81});
 }
@@ -219,7 +220,8 @@ void buying_and_joining() {
         BodyReader r{s->bytes};
         CHECK(r.i32() == room->id && r.i32() == id && r.at_end());
     }
-    CHECK(room->group->badge == "b001010s002034" && room->group->colour_one == 3 && room->group->colour_two == 4);
+    const hotel::Group* made = hotel::group_of(room->group);
+    CHECK(made->badge == "b001010s002034" && made->colour_one == 3 && made->colour_two == 4);
     if (const fake::Sent* s = sent_with(82, out::PURCHASE_OK)) {  // as Nitro reads an offer: nothing left over
         BodyReader r{s->bytes};
         r.i32(), r.str(), r.boolean(), r.i32(), r.i32(), r.i32(), r.boolean();
@@ -286,7 +288,7 @@ void buying_and_joining() {
     send_from(83, in::GROUP_DELETE, ints({id}));
     CHECK(g_hotel.groups.find(id));
     send_from(82, in::GROUP_DELETE, ints({id}));
-    CHECK(!g_hotel.groups.find(id) && !room->group && dot->groups.ids.empty());
+    CHECK(!g_hotel.groups.find(id) && !room->group && groups_of(*dot).ids.empty());
     g_hotel.rooms.remove(room->id);
     end({82, 83, 84});
 }
@@ -326,9 +328,9 @@ void in_the_room() {
 
     // Taking off the badge tells the room.
     send_from(86, in::GROUP_UNFAVORITE, ints({g.id}));
-    CHECK(!gus->groups.favourite && sent_with(85, out::FAVORITE_MEMBERSHIP_UPDATE) && sent_with(86, out::USER_PROFILE));
+    CHECK(!gus->favourite_group && sent_with(85, out::FAVORITE_MEMBERSHIP_UPDATE) && sent_with(86, out::USER_PROFILE));
     send_from(86, in::GROUP_FAVORITE, ints({g.id}));
-    CHECK(gus->groups.favourite == &g && sent_with(85, out::ROOM_USERS_GUILD_BADGES));
+    CHECK(gus->favourite_group == &g && sent_with(85, out::ROOM_USERS_GUILD_BADGES));
     if (const fake::Sent* s = sent_with(86, out::USER_PROFILE)) {
         BodyReader r{s->bytes};
         r.i32(), r.str(), r.str(), r.str(), r.str(), r.i32(), r.i32(), r.boolean(), r.boolean(), r.boolean();
@@ -341,7 +343,7 @@ void in_the_room() {
 
     // Deleted: the room hears it, and its members' rights are the room's again.
     send_from(85, in::GROUP_DELETE, ints({g.id}));
-    CHECK(sent_with(86, out::GROUP_DEACTIVATED) && rights_sent_to(86) == hotel::RIGHTS_NONE && !gus->groups.favourite);
+    CHECK(sent_with(86, out::GROUP_DEACTIVATED) && rights_sent_to(86) == hotel::RIGHTS_NONE && !gus->favourite_group);
     end({85, 86});
     g_hotel.rooms.remove(room->id);
 }
@@ -410,7 +412,7 @@ void removed_users_and_rooms() {
     CHECK(left && !left->member(ida_id) && left->members.size() == 1);
     // A room removed takes its group.
     CHECK(g_hotel.rooms.remove(other_id));
-    CHECK(!g_hotel.groups.find(theirs_id) && jon->groups.ids.empty());
+    CHECK(!g_hotel.groups.find(theirs_id) && groups_of(*jon).ids.empty());
 }
 
 }  // namespace

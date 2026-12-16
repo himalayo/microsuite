@@ -6,7 +6,8 @@
 #include "hotel/hotel.hpp"
 #include "hotel/moderation/support.hpp"
 #include "hotel/moderation/tickets.hpp"
-#include "hotel/persist/record.hpp"
+#include "hotel/common/record.hpp"
+#include "hotel/moderation/user.hpp"
 #include "hotel/users/users.hpp"
 
 namespace hotel {
@@ -37,7 +38,7 @@ TicketType ticket_type(int32_t v, TicketType fallback) {
 }
 
 void save_user(Hotel&, const UserSaving& e) {
-    const UserModeration& m = e.user.moderation;
+    const UserModeration& m = moderation_of(e.user);
     cJSON* o = cJSON_CreateObject();
     add_objects(o, "sanctions", m.sanctions, [](cJSON* s, const Sanction& x) {
         add(s, "level", x.level);
@@ -57,7 +58,7 @@ void save_user(Hotel&, const UserSaving& e) {
 void load_user(Hotel&, const UserLoading& e) {
     const cJSON* o = item(e.record, "moderation");
     if (!cJSON_IsObject(o)) return;
-    UserModeration& m = e.user.moderation;
+    UserModeration& m = moderation_of(e.user);
     m.sanctions.clear();
     each_object(o, "sanctions", [&m](const cJSON* s) {
         Sanction x;

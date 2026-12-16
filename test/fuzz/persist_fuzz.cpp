@@ -24,7 +24,7 @@ namespace {
 
 using core::resp::Reply;
 
-// Whose listeners write and read each part of a record (hotel/persist/record.hpp). Its users and rooms are not used.
+// Whose listeners write and read each part of a record (hotel/common/record.hpp). Its users and rooms are not used.
 hotel::Hotel& records() {
     static hotel::Hotel h;
     return h;

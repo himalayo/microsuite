@@ -17,6 +17,7 @@
 #include "hotel/navigator/navigator.hpp"
 #include "hotel/pets/pet.hpp"
 #include "hotel/persist/persist.hpp"
+#include "hotel/navigator/state.hpp"
 #include "platform/platform.hpp"
 
 namespace {
@@ -148,7 +149,7 @@ void saves_and_loads() {
     const int32_t chair_id = alice->inventory.items.add(30)->id;
     const int32_t note_id = alice->inventory.items.add(1, "FFFF33")->id;
     const int32_t rare_id = alice->inventory.items.add(1627, "", 3, 100)->id;
-    alice->navigator.got_default_saved_searches = true;
+    navigator_of(*alice).got_default_saved_searches = true;
     alice->nux = true;
     alice->settings.volume_furni = 20;
     alice->settings.old_chat = true;
@@ -197,15 +198,15 @@ void saves_and_loads() {
     CHECK(den2 && den2->name == "Den" && den2->owner_name == "Alice" && den2->category == 2 && den2->users_max == 10 &&
           den2->trade_mode == 1 && den2->tags == (std::vector<std::string>{"one", "two"}));
     // The saved searches, with their ids and the flag that the defaults were given; the hotel's next id goes on after them.
-    CHECK(alice2 && alice2->navigator.got_default_saved_searches && alice2->nux && alice2->navigator.saved_searches.size() == 2);
+    CHECK(alice2 && navigator_of(*alice2).got_default_saved_searches && alice2->nux && navigator_of(*alice2).saved_searches.size() == 2);
     CHECK(alice2 && alice2->settings.volume_furni == 20 && alice2->settings.old_chat && alice2->settings.chat_color == 7 &&
           alice2->settings.volume_system == 100 && alice2->settings.ui_flags == 1 &&
           alice2->ignored == (std::vector<int32_t>{9, 4}));
-    if (alice2 && alice2->navigator.saved_searches.size() == 2)
-        CHECK(alice2->navigator.saved_searches[0].id == 4 && alice2->navigator.saved_searches[0].code == "official-root" &&
-              alice2->navigator.saved_searches[1].id == 5 && alice2->navigator.saved_searches[1].filter == "tag:x");
+    if (alice2 && navigator_of(*alice2).saved_searches.size() == 2)
+        CHECK(navigator_of(*alice2).saved_searches[0].id == 4 && navigator_of(*alice2).saved_searches[0].code == "official-root" &&
+              navigator_of(*alice2).saved_searches[1].id == 5 && navigator_of(*alice2).saved_searches[1].filter == "tag:x");
     CHECK(b.h.next_saved_search_id == 6 && g_db.hashes["hotel:counters"]["next_saved_search"] == "6");
-    CHECK(b.h.users.find_by_username("Bob") && !b.h.users.find_by_username("Bob")->navigator.got_default_saved_searches);
+    CHECK(b.h.users.find_by_username("Bob") && !navigator_of(*b.h.users.find_by_username("Bob")).got_default_saved_searches);
     CHECK(b.saver.idle() && b.saver.transactions() == 0);  // loading writes nothing
     CHECK(b.h.users.add("Dave")->id == carol->id + 1);
 

@@ -5,7 +5,6 @@
 #include <utility>
 #include <vector>
 
-#include "hotel/catalog/composers.hpp"
 #include "hotel/common/java.hpp"
 #include "hotel/common/text.hpp"
 #include "hotel/items/interactions/common.hpp"

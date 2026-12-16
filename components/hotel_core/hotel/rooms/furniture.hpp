@@ -128,8 +128,12 @@ bool load_room_items(Hotel& h, Room& room, std::function<void(Hotel&)> done);
 // The room's items let their definitions go (the room is empty), after RoomItemsUnloading.
 void unload_room_items(Hotel& h, Room& room);
 
+// Which floor items a room that hides its wired (Room::hide_wired) leaves out of its lists: the wired module's boxes, which it tells
+// at start-up (listen_wired), as it alone knows them. Until then, none. The same for every hotel: a table of furniture types.
+void set_wired_boxes(bool (*is_wired_box)(const RoomItem& item));
+
 // [int32 owners]([int32 id][str name])*[int32 n](floor item)*: Arcturus's RoomFloorItemsComposer. The room's floor items, but its
-// wired while the room hides them (hotel/wired); or those of them chosen.
+// wired while the room hides them (set_wired_boxes); or those of them chosen.
 class RoomFloorItemsComposer : public Composer {
 public:
     using Choice = std::function<bool(const RoomItem&)>;

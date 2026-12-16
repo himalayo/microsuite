@@ -1,11 +1,16 @@
-// A group (Arcturus's guild): its room, its look, who is in it and who asked to be. Only data, so the rooms and users it shows in can
-// read it (a room's group, a user's favourite) without knowing what groups do: what changes it is hotel/groups/membership.hpp.
+// A group (Arcturus's guild): its room, its look, who is in it and who asked to be. Only data; what changes it is
+// hotel/groups/membership.hpp. The rooms and users it shows in (a room's group, a user's favourite) see it as a GroupView
+// (hotel/rooms/group_view.hpp), its id, name and badge, without depending on this module.
 #pragma once
 
 #include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
+
+#include "hotel/users/users.hpp"
+
+#include "hotel/rooms/group_view.hpp"
 
 namespace hotel {
 
@@ -30,13 +35,10 @@ struct GroupMember {
     int64_t since_s = 0;  // when they joined or asked to, in seconds on core::now_us()'s clock (Arcturus's member_since)
 };
 
-struct Group {
-    int32_t id = 0;
+struct Group final : GroupView {
     int32_t owner_id = 0;
     int32_t room_id = 0;
-    std::string name, description;
-    // Arcturus's badge code: "b" and the base, then "s" and each symbol, each as 3 digits of part, 2 of colour and 1 of position.
-    std::string badge;
+    std::string description;
     GroupState state = GroupState::Open;
     bool rights = false;  // members may decorate the room
     int32_t colour_one = 1, colour_two = 1;  // a symbol colour and a background colour, by part id
@@ -68,12 +70,21 @@ struct Group {
         return int32_t(std::ranges::count_if(members, [](const GroupMember& m) { return m.rank != GroupRank::Requested; }));
     }
     int32_t request_count() const { return int32_t(std::ranges::count(members, GroupRank::Requested, &GroupMember::rank)); }
+
+    bool listed(int32_t user_id) const override { return member(user_id) != nullptr; }
 };
 
-// What groups keep on a user (User::groups): kept by hotel/groups/membership.hpp, not saved with the user (the groups save it).
+// A room's group, or the one a user wears, as the groups know it: every GroupView is a Group.
+inline const Group* group_of(const GroupView* g) { return static_cast<const Group*>(g); }
+
+// What groups keep on a user (groups_of(user)): kept by hotel/groups/membership.hpp, not saved with the user (the groups
+// save it). The group whose badge they wear is the user's own, User::favourite_group.
 struct UserGroups {
-    std::vector<int32_t> ids;          // the groups the user is in or asked to join, in the order they did
-    const Group* favourite = nullptr;  // the one whose badge they wear (Arcturus's users_settings.guild_id), one they are in
+    std::vector<int32_t> ids;  // the groups the user is in or asked to join, in the order they did
 };
+
+// The user's, made the first time it is asked for (User::state, hotel/users/states.hpp).
+inline UserGroups& groups_of(User& u) { return u.state<UserGroups>(); }
+inline const UserGroups& groups_of(const User& u) { return u.state<UserGroups>(); }
 
 }  // namespace hotel

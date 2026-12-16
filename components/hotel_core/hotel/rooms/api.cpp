@@ -7,8 +7,6 @@
 #include <vector>
 
 #include "core/clock.hpp"
-#include "hotel/commands/api.hpp"
-#include "hotel/groups/membership.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/rooms/entry.hpp"
 #include "hotel/rooms/expressions.hpp"
@@ -17,9 +15,7 @@
 #include "hotel/rooms/rights.hpp"
 #include "hotel/rooms/pathfinding.hpp"
 #include "hotel/rooms/walking.hpp"
-#include "hotel/moderation/composers.hpp"
 #include "hotel/users/composers.hpp"
-#include "hotel/wired/wired.hpp"
 #include "platform/platform.hpp"
 #include "hotel/rooms/chat.hpp"
 #include "hotel/rooms/composers.hpp"
@@ -101,17 +97,22 @@ void set_room(Hotel& h, const msg::SetRoom& r, api::Answer<msg::Done> answer) {
     if (r.allow_bots_walk) room->allow_bots_walk = *r.allow_bots_walk;
     if (r.users_max) room->users_max = *r.users_max;
     if (r.muted) room->muted = *r.muted;
-    if (r.hide_wired && *r.hide_wired != room->hide_wired) hide_wired(h, *room, *r.hide_wired);
+    if (r.hide_wired && *r.hide_wired != room->hide_wired) {
+        room->hide_wired = *r.hide_wired;
+        h.events.publish(h, RoomWiredHidden{*room, room->hide_wired});
+    }
     if (r.move_diagonally || r.roller_speed || r.hide_wired || r.users_max) h.rooms.changed(*room);
     answer({});
 }
 
 void get_rights(Hotel& h, const msg::GetRights& r, api::Answer<msg::Rights> answer) {
-    const Room* room = h.rooms.find(r.room_id);
-    const User* u = h.users.find_by_id(r.user_id);
+    Room* room = h.rooms.find(r.room_id);
+    User* u = h.users.find_by_id(r.user_id);
     if (!room || !u) return answer.status(api::Status::NOT_FOUND);
-    answer({.owner = is_room_owner(*room, *u), .rights = has_rights(*room, *u),
-            .group_rights = room->group ? group_rights_level(*room->group, u->id) : 0});
+    // What the room's group gives them: its listeners' answer, from none (in a room with no group, none).
+    int32_t group_rights = RIGHTS_NONE;
+    if (room->group) h.events.publish(h, RightsFiguring{*room, *u, group_rights});
+    answer({.owner = is_room_owner(*room, *u), .rights = has_rights(*room, *u), .group_rights = group_rights});
 }
 
 void count_active(Hotel& h, const msg::CountActive&, api::Answer<msg::Count> answer) {
@@ -343,7 +344,9 @@ bool intercept(Hotel& h, Room& room, RoomUnit& unit, std::string_view said, cons
                bool shout) {
     State& s = h.rooms_api;
     if (!unit.user) return false;
-    if (commands_api::dispatch(h, room, unit, said, message, emotion, bubble, shout)) return true;  // Arcturus's commands come first
+    bool taken = false;  // Arcturus's commands come first
+    h.events.publish(h, CommandOffered{room, unit, said, message, emotion, bubble, shout, taken});
+    if (taken) return true;
     const int32_t user_id = unit.user->id;
     const auto by = std::ranges::find_if(s.interceptors, [&](const Interceptor& i) { return said.starts_with(i.prefix); });
     const bool behind = std::ranges::find(s.held, user_id, &HeldLine::user_id) != s.held.end();

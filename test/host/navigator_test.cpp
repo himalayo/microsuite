@@ -1,6 +1,7 @@
 // host_test: link hotel_core
 // The navigator: room categories, the window's settings and saved searches, rooms and searching them.
 #include "helpers.hpp"
+#include "hotel/navigator/state.hpp"
 
 namespace {
 
@@ -134,14 +135,16 @@ void navigator_window() {
     send_from(in::NAVIGATOR_LIST_MODE, mode);
     send_from(in::NAVIGATOR_LIST_COLLAPSE, str_body("history"));
     send_from(in::NAVIGATOR_LIST_OPEN, str_body("history"));
-    CHECK(fake::sent.empty() && erin->navigator.lists.size() == 2);
-    if (erin->navigator.lists.size() == 2) {
-        CHECK(erin->navigator.lists[0].code == "popular" && erin->navigator.lists[0].collapsed && erin->navigator.lists[0].thumbnails);
-        CHECK(erin->navigator.lists[1].code == "history" && !erin->navigator.lists[1].collapsed);
+    const auto& lists = navigator_of(*erin).lists;
+    CHECK(fake::sent.empty() && lists.size() == 2);
+    if (lists.size() == 2) {
+        CHECK(lists[0].code == "popular" && lists[0].collapsed && lists[0].thumbnails);
+        CHECK(lists[1].code == "history" && !lists[1].collapsed);
     }
 
     // Saved searches: added with the next id, cut at 255 characters (not bytes), deleted by id.
-    const size_t before = erin->navigator.saved_searches.size();
+    const auto& searches = navigator_of(*erin).saved_searches;
+    const size_t before = searches.size();
     std::vector<uint8_t> add = str_body("hotel_view");
     std::string filter;
     for (int i = 0; i < 130; i++) filter += "\xC3\xA9";  // 130 two-byte characters, then 140 one-byte: 270 characters, 400 bytes
@@ -149,14 +152,14 @@ void navigator_window() {
     put_str(add, filter);
     send_from(in::NAVIGATOR_SAVED_SEARCH_ADD, add);
     CHECK(headers_sent_to(54) == std::vector<uint16_t>{out::NAVIGATOR_SAVED_SEARCHES});
-    CHECK(erin->navigator.saved_searches.size() == before + 1);
-    if (erin->navigator.saved_searches.size() == before + 1) {
-        const hotel::SavedSearch& added = erin->navigator.saved_searches.back();
+    CHECK(searches.size() == before + 1);
+    if (searches.size() == before + 1) {
+        const hotel::SavedSearch added = searches.back();
         CHECK(added.code == "hotel_view" && added.filter.size() == 130 * 2 + 125 && added.id == int32_t(before) + 1);
         std::vector<uint8_t> del;
         put_i32(del, added.id);
         send_from(in::NAVIGATOR_SAVED_SEARCH_DELETE, del);
-        CHECK(headers_sent_to(54) == std::vector<uint16_t>{out::NAVIGATOR_SAVED_SEARCHES} && erin->navigator.saved_searches.size() == before);
+        CHECK(headers_sent_to(54) == std::vector<uint16_t>{out::NAVIGATOR_SAVED_SEARCHES} && searches.size() == before);
         send_from(in::NAVIGATOR_SAVED_SEARCH_DELETE, del);  // gone already: nothing
         CHECK(fake::sent.empty());
     }
@@ -171,8 +174,8 @@ void navigator_window() {
     send_from(in::GET_USER_EVENT_CATS, {});  // read as Arcturus reads it: the navigator's settings
     CHECK(headers_sent_to(54) == std::vector<uint16_t>{out::NEW_NAVIGATOR_SETTINGS});
 
-    erin->navigator.lists.clear();
-    erin->navigator.window = {};
+    navigator_of(*erin).lists.clear();
+    navigator_of(*erin).window = {};
     end({54});
 }
 
@@ -223,8 +226,8 @@ void rooms_and_navigator_search() {
               r.users_max == 25 && r.description == "A cosy room" && r.score == 0 && r.category == 1 && r.tags.empty());
         CHECK(lists[0].rooms[1].state == 3);
     }
-    erin->navigator.favorite_rooms = {2, 99};  // 99 does not exist
-    erin->navigator.lists.push_back({"favorites", true, true});
+    navigator_of(*erin).favorite_rooms = {2, 99};  // 99 does not exist
+    navigator_of(*erin).lists.push_back({"favorites", true, true});
     lists = search(60, "myworld_view", "");
     CHECK(lists.size() == 2);
     if (lists.size() == 2) {
@@ -327,8 +330,8 @@ void rooms_and_navigator_search() {
     CHECK(!rooms.create(frank->id, frank->username(), "One too many", "", "model_a", 1, 25, 0));
 
     while (!rooms.all().empty()) rooms.remove(rooms.all().front().id);
-    erin->navigator.favorite_rooms.clear();
-    erin->navigator.lists.clear();
+    navigator_of(*erin).favorite_rooms.clear();
+    navigator_of(*erin).lists.clear();
     end({60, 61});
 }
 

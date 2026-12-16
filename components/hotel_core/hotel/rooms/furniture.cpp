@@ -1,6 +1,5 @@
 #include "hotel/users/composers.hpp"
 #include "hotel/rooms/furniture.hpp"
-#include "hotel/wired/wired.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -524,13 +523,19 @@ void unload_room_items(Hotel& h, Room& room) {
     }
 }
 
+namespace {
+bool (*wired_box)(const RoomItem&) = nullptr;
+}  // namespace
+
+void set_wired_boxes(bool (*is_wired_box)(const RoomItem& item)) { wired_box = is_wired_box; }
+
 RoomFloorItemsComposer::RoomFloorItemsComposer(const Room& room, const UserStore& users, Choice choose)
     : Composer(packets::out::ROOM_FLOOR_ITEMS), room_(room), users_(users), choose_(std::move(choose)) {}
 
 bool RoomFloorItemsComposer::shown(const RoomItem& item) const {
     if (!item.on_floor()) return false;
     if (choose_) return choose_(item);
-    return !room_.hide_wired || !is_wired(item);  // Arcturus's RoomManager leaves hidden wired out
+    return !room_.hide_wired || !wired_box || !wired_box(item);  // Arcturus's RoomManager leaves hidden wired out
 }
 
 void RoomFloorItemsComposer::body(Writer& w) const {

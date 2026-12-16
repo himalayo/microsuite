@@ -14,7 +14,7 @@
 #include "hotel/inventory/composers.hpp"
 #include "hotel/items/interactions/common.hpp"
 #include "hotel/items/interactions/interactions.hpp"
-#include "hotel/persist/record.hpp"
+#include "hotel/common/record.hpp"
 #include "hotel/users/achievements.hpp"
 #include "hotel/users/composers.hpp"
 #include "hotel/users/furniture.hpp"

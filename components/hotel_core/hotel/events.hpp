@@ -10,7 +10,7 @@
 
 #include "core/events.hpp"
 
-struct cJSON;  // a saved record (hotel/persist/record.hpp)
+struct cJSON;  // a saved record (hotel/common/record.hpp)
 
 namespace hotel {
 
@@ -21,6 +21,9 @@ struct RoomItem;
 struct RoomUnit;
 namespace inventory {
 struct Badge;
+}
+namespace api::users {
+struct Details;  // hotel/users/users.api.hpp
 }
 
 // What changed about a user (changed:: bits, hotel/users/users.hpp), once the event that changed it is done: all of that event's
@@ -95,10 +98,22 @@ struct ProfileGroup {
     bool owned = false;
 };
 
-// The user's profile is being shown: listeners add the groups it lists, in the order shown.
+// The user's profile is being shown to the viewer: listeners add the groups it lists, in the order shown, and what the messenger knows
+// of them (hotel/messenger/): how many friends the user has, and whether the viewer is one or has asked to be.
 struct ProfileShowing {
     const User& user;
+    const User& viewer;
     std::vector<ProfileGroup>& groups;
+    int32_t& friends;
+    bool& viewer_is_friend;
+    bool& viewer_requested;
+};
+
+// A user is being described for the staff (the users API's Describe, hotel/users/api.cpp): listeners fill in what their module keeps
+// of the user (moderation: their bans).
+struct UserDescribing {
+    const User& user;
+    api::users::Details& details;
 };
 
 // ---- room furniture: told by the room code (hotel/rooms/furniture.hpp), heard by the interactions (hotel/items/interactions/) ----
@@ -345,6 +360,26 @@ struct UnitSaying {
     bool& taken;
 };
 
+// A line said aloud (talk or a shout), offered to the chat commands (hotel/commands/api.hpp) before the room's API clients intercept
+// it: said as the packet had it, message as it would be said. Taken, it goes no further: a command has it.
+struct CommandOffered {
+    Room& room;
+    RoomUnit& unit;
+    std::string_view said;
+    const std::string& message;
+    int32_t emotion;
+    int32_t bubble;
+    bool shout;
+    bool& taken;
+};
+
+// The room's wired was hidden or shown again (Room::hide_wired, already set): the wired module (hotel/wired/) shows the room the
+// change.
+struct RoomWiredHidden {
+    Room& room;
+    bool hidden;
+};
+
 // The user said something in the room (Talk, Shout or Whisper; to: who a whisper was to, otherwise 0), as they wrote it, whether
 // anyone heard it or not: what moderation logs (Arcturus's chatlogs_room). Published after the room has handled it.
 struct UserChatted {
@@ -387,7 +422,7 @@ struct UserIgnored {
     User& target;
 };
 
-// ---- saving (hotel/persist): each module writes its part of the record, and reads it back (hotel/persist/record.hpp) ----
+// ---- saving (hotel/persist): each module writes its part of the record, and reads it back (hotel/common/record.hpp) ----
 
 // The user is being saved: listeners add their fields to record, a JSON object, in the order they were added. Listeners must not
 // change the user.
@@ -420,6 +455,6 @@ using Events = core::EventBus<Hotel, UserChanged, UserRemoving, FriendsChanged, 
                               FurniturePlaced, FurniturePickingUp, StickyPlaced, RoomPainted, VisitorLeft, UserKicked, UserMuted, RoomModerationSeen,
                               LookSaved, MottoSaved, RespectGiven, UserIgnored, UserRenamed, UserSaving, UserLoading, RoomSaving,
                               RoomLoading, GroupChanged, RightsFiguring, ProfileShowing, TicketChanged, ForumThreadChanged, ForumPostChanged, ForumViewsChanged, Housekeeping, LoginChecking,
-                              UserChatted, UnitSaying, UserNamed>;
+                              UserChatted, UnitSaying, UserNamed, UserDescribing, CommandOffered, RoomWiredHidden>;
 
 }  // namespace hotel

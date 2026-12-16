@@ -5,10 +5,9 @@
 #include <vector>
 
 #include "core/clock.hpp"
-#include "hotel/api/services.hpp"
+#include "hotel/users/users.api.hpp"
 #include "hotel/common/text.hpp"
 #include "hotel/hotel.hpp"
-#include "hotel/moderation/moderation.hpp"
 #include "hotel/rooms/composers.hpp"
 #include "hotel/rooms/rooms.hpp"
 #include "hotel/users/appearance.hpp"
@@ -181,13 +180,13 @@ void set_look(Hotel& h, const msg::SetLook& r, api::Answer<msg::Done> answer) {
 void describe(Hotel& h, const msg::Describe& r, api::Answer<msg::Details> answer) {
     const User* u = find(h, r.user_id, r.username);
     if (!u) return answer.status(api::Status::NOT_FOUND);
-    const int64_t now_s = core::now_us() / core::US_PER_S, to_unix = core::unix_offset_s();
+    const int64_t to_unix = core::unix_offset_s();
     msg::Details d{.user = user_of(*u),
                    .achievement_score = u->achievement_score(),
-                   .total_bans = u->moderation.bans,
-                   .banned = u->moderation.banned(now_s),
-                   .ban_reason = u->moderation.ban_reason,
-                   .banned_until_s = u->moderation.banned_until_s ? u->moderation.banned_until_s + to_unix : 0,
+                   .total_bans = 0,
+                   .banned = false,
+                   .ban_reason = {},
+                   .banned_until_s = 0,
                    .credits = u->credits(),
                    .currencies = {},
                    .room_name = u->room ? u->room->name : "",
@@ -196,6 +195,7 @@ void describe(Hotel& h, const msg::Describe& r, api::Answer<msg::Details> answer
                    .created_s = u->created_s + to_unix,
                    .last_online_s = u->last_online_s + to_unix};
     for (const int32_t type : DEFAULT_CURRENCIES) d.currencies.push_back({.type = type, .amount = u->currency(type)});
+    h.events.publish(h, UserDescribing{*u, d});  // their bans: moderation's
     answer(d);
 }
 

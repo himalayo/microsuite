@@ -5,7 +5,7 @@
 #include <optional>
 #include <string_view>
 
-#include "hotel/api/services.hpp"
+#include "hotel/wallet/wallet.api.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/users/composers.hpp"
 #include "hotel/users/users.hpp"

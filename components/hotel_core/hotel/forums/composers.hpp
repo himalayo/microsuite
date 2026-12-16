@@ -10,6 +10,7 @@
 
 #include "hotel/protocol/composer.hpp"
 #include "hotel/protocol/packets.hpp"
+#include "hotel/users/composers.hpp"  // ConnectionErrorComposer
 
 namespace hotel {
 
@@ -181,19 +182,6 @@ protected:
 private:
     int32_t group_id_, thread_id_, index_;
     std::vector<ShownPost> posts_;
-};
-
-// ConnectionError: [int32 message id][int32 code][str timestamp], an HTTP-like code (Arcturus's ConnectionErrorComposer(code)). What
-// the forums answer a request they refuse: 400 bad, 401 not a member, 403 not allowed, 404 no such thing, 500 not kept.
-class ConnectionErrorComposer : public Composer {
-public:
-    explicit ConnectionErrorComposer(int32_t code) : Composer(packets::out::CONNECTION_ERROR), code_(code) {}
-
-protected:
-    void body(Writer& w) const override { w.i32(0).i32(code_).str(""); }
-
-private:
-    int32_t code_;
 };
 
 }  // namespace hotel

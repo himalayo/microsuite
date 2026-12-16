@@ -1,6 +1,7 @@
 #include "hotel/messenger/friends.hpp"
 
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -223,11 +224,62 @@ bool on_friends_init(Hotel& h, Connection& c, Reader&) {
 
 bool on_friend_requests(Hotel& h, Connection& c, Reader&) { return send(c, LoadFriendRequestsComposer{h.friends, *c.user}); }
 
+// [int32 user id][int32 relations][int32 relation][int32 friends][int32 friend id][str username][str look]...: for heart, smile
+// and bobba in turn, those with any friends, each shown with the first of them. (Arcturus picks one at random.)
+class RelationshipsComposer : public Composer {
+public:
+    RelationshipsComposer(const User& user, const FriendGraph& friends) : Composer(packets::out::RELATIONSHIPS), user_(user) {
+        for (const auto f : friends.friends_of(user.id)) {
+            const int r = int(f.relation());
+            if (r < 1 || r > 3) continue;
+            Shown& s = shown_[r - 1];
+            if (s.count++ == 0) s.first = &f.user();
+        }
+    }
+
+protected:
+    void body(Writer& w) const override {
+        int32_t n = 0;
+        for (const Shown& s : shown_) n += s.count > 0;
+        w.i32(user_.id).i32(n);
+        for (size_t i = 0; i < shown_.size(); i++) {
+            const Shown& s = shown_[i];
+            if (s.count == 0) continue;
+            w.i32(int32_t(i + 1)).i32(s.count).i32(s.first->id).str(s.first->username()).str(s.first->look());
+        }
+    }
+
+private:
+    struct Shown {
+        int32_t count = 0;
+        const User* first = nullptr;
+    };
+    const User& user_;
+    std::array<Shown, 3> shown_{};
+};
+
+// [int32 user id]: Relationships, the user's friends counted by the relation the user picked for them, each with one of them.
+bool on_get_relationships(Hotel& h, Connection& c, Reader& r) {
+    const int32_t id = r.i32();
+    if (!r.ok()) return false;
+    const User* user = h.users.find_by_id(id);
+    if (!user) return true;
+    return send(c, RelationshipsComposer{*user, h.friends});
+}
+
+// What the profile shows of the user's friends (ProfileShowing).
+void profile_friends(Hotel& h, const ProfileShowing& e) {
+    e.friends = int32_t(h.friends.friend_count(e.user.id));
+    e.viewer_is_friend = h.friends.are_friends(e.viewer.id, e.user.id);
+    e.viewer_requested = h.friends.has_request(e.viewer.id, e.user.id);
+}
+
 }  // namespace
 
 void listen_messenger(Events& events) {
     events.listen<UserChanged>(friends_on_user_changed);
     events.listen<UserRemoving>(friends_on_user_removing);
+    events.listen<ProfileShowing>(profile_friends);
 }
 
 void route_messenger(Router& router) {
@@ -244,6 +296,7 @@ void route_messenger(Router& router) {
     router.add(in::SEND_ROOM_INVITE, on_send_room_invite);
     router.add(in::FOLLOW_FRIEND, on_follow_friend);
     router.add(in::FIND_NEW_FRIENDS, on_find_new_friends);
+    router.add(in::GET_RELATIONSHIPS, on_get_relationships);
 }
 
 }  // namespace hotel

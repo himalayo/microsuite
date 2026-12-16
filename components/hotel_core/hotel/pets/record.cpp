@@ -3,7 +3,7 @@
 #include <cstdint>
 
 #include "hotel/hotel.hpp"
-#include "hotel/persist/record.hpp"
+#include "hotel/common/record.hpp"
 #include "hotel/pets/pet.hpp"
 
 namespace hotel {

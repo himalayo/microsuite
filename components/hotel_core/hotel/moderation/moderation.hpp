@@ -34,9 +34,6 @@ struct Moderation {
 // ignored.
 bool may_moderate(const User& u);
 
-// A message box (GenericAlert): Arcturus's habbo.alert.
-void alert(User& u, std::string message);
-
 // IssueInfo for the ticket to everyone online who may moderate (Arcturus's updateTicketToMods).
 void tell_moderators(Hotel& h, const Ticket& t, int64_t now_s);
 

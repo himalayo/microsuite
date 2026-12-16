@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "core/redis.hpp"
-#include "hotel/catalog/catalog.hpp"
+#include "hotel/common/fields.hpp"
 #include "hotel/common/settings.hpp"
 #include "hotel/common/text.hpp"
 #include "hotel/hotel.hpp"
@@ -190,13 +190,13 @@ std::optional<TalentTrack> talent_track_named(std::string_view name) {
 std::string_view talent_track_name(TalentTrack t) { return t == TalentTrack::Citizenship ? "citizenship" : "helper"; }
 
 std::optional<TalentLevel> TalentLevel::parse(std::string_view line) {
-    catalog::Fields f(line);
+    Fields f(line);
     TalentLevel l;
     if (!number(f.next(), l.level) || f.done()) return std::nullopt;
     const std::string_view tasks = f.next(), furniture = f.next(), perks = f.next(), badges = f.next();
     if (!f.done()) return std::nullopt;
     // The loader writes only the tasks and furniture there are: none is an empty field.
-    for (const std::string_view t : catalog::java_split(tasks, ",")) {
+    for (const std::string_view t : java_split(tasks, ",")) {
         if (t.empty()) continue;
         const size_t a = t.find(':'), b = t.rfind(':');
         TalentTask task;
@@ -204,7 +204,7 @@ std::optional<TalentLevel> TalentLevel::parse(std::string_view line) {
         task.name = std::string(t.substr(a + 1, b - a - 1));
         l.tasks.push_back(std::move(task));
     }
-    for (const std::string_view r : catalog::java_split(furniture, ",")) {
+    for (const std::string_view r : java_split(furniture, ",")) {
         if (r.empty()) continue;
         const size_t a = r.find(':'), b = r.rfind(':');
         TalentReward reward;
@@ -214,9 +214,9 @@ std::optional<TalentLevel> TalentLevel::parse(std::string_view line) {
     }
     // Arcturus splits these only when they are not empty.
     if (!perks.empty())
-        for (const std::string_view p : catalog::java_split(perks, ",")) l.perks.emplace_back(p);
+        for (const std::string_view p : java_split(perks, ",")) l.perks.emplace_back(p);
     if (!badges.empty())
-        for (const std::string_view b : catalog::java_split(badges, ",")) l.badges.emplace_back(b);
+        for (const std::string_view b : java_split(badges, ",")) l.badges.emplace_back(b);
     return l;
 }
 

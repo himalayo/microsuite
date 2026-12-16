@@ -4,7 +4,7 @@
 
 #include "hotel/groups/membership.hpp"
 #include "hotel/hotel.hpp"
-#include "hotel/persist/record.hpp"
+#include "hotel/common/record.hpp"
 #include "hotel/users/users.hpp"
 
 namespace hotel {
@@ -46,7 +46,7 @@ void group_to_record(const Hotel& h, const Group& g, cJSON* o) {
     });
     cJSON* favourites = cJSON_CreateArray();
     for (const GroupMember& m : g.members)
-        if (const User* u = h.users.find_by_id(m.user_id); u && u->groups.favourite == &g)
+        if (const User* u = h.users.find_by_id(m.user_id); u && u->favourite_group == &g)
             cJSON_AddItemToArray(favourites, cJSON_CreateNumber(m.user_id));
     cJSON_AddItemToObject(o, "favourites", favourites);
 }
@@ -77,7 +77,7 @@ void group_from_record(Hotel& h, const cJSON* o, Group& g) {
     });
     link_group(h, g);
     each_id(o, "favourites", [&](int32_t user) {
-        if (User* u = h.users.find_by_id(user); u && g.has_member(user)) u->groups.favourite = &g;
+        if (User* u = h.users.find_by_id(user); u && g.has_member(user)) u->favourite_group = &g;
     });
 }
 

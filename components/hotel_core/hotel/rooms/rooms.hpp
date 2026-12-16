@@ -23,7 +23,7 @@
 
 namespace hotel {
 
-struct Group;
+struct GroupView;  // hotel/rooms/group_view.hpp
 struct User;
 
 enum class RoomState : int32_t { Open = 0, Locked = 1, Password = 2, Invisible = 3 };  // Arcturus's RoomState
@@ -189,7 +189,7 @@ struct Room {
     int32_t chat_mode = 0, chat_weight = 1, chat_speed = 1, chat_distance = 50, chat_protection = 2;
     std::vector<int32_t> rights;  // user ids with rights in the room (Arcturus's room_rights), in the order given
     // The room's group (Arcturus's rooms.guild_id), kept by hotel/groups/membership.hpp, which saves it with the group.
-    const Group* group = nullptr;
+    const GroupView* group = nullptr;
     struct Ban {
         int32_t user_id = 0;
         std::string username;

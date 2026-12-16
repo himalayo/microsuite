@@ -12,6 +12,7 @@
 #include "hotel/moderation/moderation.hpp"
 #include "hotel/moderation/support.hpp"
 #include "hotel/forums/forum.hpp"
+#include "hotel/moderation/user.hpp"
 #include "hotel/rooms/chat.hpp"
 #include "hotel/rooms/rooms.hpp"
 #include "hotel/users/cfh.hpp"
@@ -43,7 +44,7 @@ Ticket* new_ticket(Hotel& h, User& u, TicketType type, int32_t topic, std::strin
     t->sender_id = u.id;
     t->sender_name = u.username();
     t->message = std::string(message);
-    u.moderation.calls_for_help++;
+    moderation_of(u).calls_for_help++;
     u.mark_saved();
     return t;
 }

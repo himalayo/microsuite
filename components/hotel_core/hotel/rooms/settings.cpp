@@ -9,7 +9,7 @@
 #include "core/redis.hpp"
 #include "hotel/common/text.hpp"
 #include "hotel/hotel.hpp"
-#include "hotel/navigator/navigator.hpp"
+#include "hotel/rooms/categories.hpp"
 #include "hotel/protocol/codec.hpp"
 #include "hotel/protocol/composer.hpp"
 #include "hotel/protocol/packets.hpp"

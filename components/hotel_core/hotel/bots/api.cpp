@@ -1,7 +1,7 @@
 #include <string>
 #include <vector>
 
-#include "hotel/api/services.hpp"
+#include "hotel/bots/bots.api.hpp"
 #include "hotel/bots/composers.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/inventory/composers.hpp"

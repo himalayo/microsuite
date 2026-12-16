@@ -9,8 +9,10 @@
 #include "hotel/hotel.hpp"
 #include "hotel/moderation/moderation.hpp"
 #include "hotel/moderation/support.hpp"
+#include "hotel/moderation/user.hpp"
 #include "hotel/rooms/chat.hpp"
 #include "hotel/rooms/rooms.hpp"
+#include "hotel/users/users.api.hpp"
 #include "hotel/users/users.hpp"
 
 namespace hotel {
@@ -29,9 +31,18 @@ void forget_removed_room(Hotel& h, const RoomChanged& e) {
 
 void forget_removed_user(Hotel& h, const UserRemoving& e) { h.moderation.chat.forget_user(e.user.id); }
 
+// The staff's description of a user (the users API's Describe): their bans, in Unix seconds.
+void describe_bans(Hotel&, const UserDescribing& e) {
+    const UserModeration& m = moderation_of(e.user);
+    e.details.total_bans = m.bans;
+    e.details.banned = m.banned(now_s());
+    e.details.ban_reason = m.ban_reason;
+    e.details.banned_until_s = m.banned_until_s ? m.banned_until_s + core::unix_offset_s() : 0;
+}
+
 // Arcturus's SecureLoginEvent: a banned account is turned away.
 void refuse_banned(Hotel&, const LoginChecking& e) {
-    if (e.user.moderation.banned(now_s())) e.refused = true;
+    if (moderation_of(e.user).banned(now_s())) e.refused = true;
 }
 
 // Arcturus's ModToolComposer, sent at login to staff with acc_supporttool: the open tickets (for those who see the queue, at most
@@ -56,7 +67,7 @@ void send_mod_tool(Hotel& h, User& u) {
 void on_logged_in(Hotel& h, const UserLoggedIn& e) {
     User& u = e.user;
     if (may_moderate(u)) send_mod_tool(h, u);
-    auto& sanctions = u.moderation.sanctions;
+    auto& sanctions = moderation_of(u).sanctions;
     if (sanctions.empty()) return;
     const int64_t now = now_s();
     Sanction& s = sanctions.back();
@@ -95,6 +106,7 @@ void listen_moderation(Hotel& h) {
     h.events.listen<LoginChecking>(refuse_banned);
     h.events.listen<UserLoggedIn>(on_logged_in);
     h.events.listen<Housekeeping>(on_housekeeping);
+    h.events.listen<UserDescribing>(describe_bans);
 }
 
 }  // namespace hotel

@@ -11,6 +11,7 @@
 #include "core/config.hpp"
 #include "hotel/common/text.hpp"
 #include "hotel/navigator/composers.hpp"
+#include "hotel/navigator/state.hpp"
 #include "hotel/protocol/packets.hpp"
 #include "hotel/rooms/composers.hpp"
 #include "hotel/rooms/entry.hpp"
@@ -205,7 +206,7 @@ bool on_classic_search(Hotel& h, Connection& c, uint16_t header, Reader& r) {
             sort_rooms(rooms);
             break;
         case in::MY_FAVOURITE_ROOMS_SEARCH:
-            for (const int32_t id : u.navigator.favorite_rooms) {
+            for (const int32_t id : navigator_of(u).favorite_rooms) {
                 const Room* room = h.rooms.find_active(id);
                 if (!room || (room->state == RoomState::Invisible && !has_rights(*room, u))) continue;
                 rooms.push_back(room);
@@ -237,11 +238,11 @@ bool on_add_favourite(Hotel& h, Connection& c, Reader& r) {
     if (!h.rooms.find_active(id)) return true;
     User& u = *c.user;
     bool added = true;
-    if (std::erase(u.navigator.favorite_rooms, id) > 0) {
+    if (std::erase(navigator_of(u).favorite_rooms, id) > 0) {
         added = false;
     } else {
-        if (u.navigator.favorite_rooms.size() >= size_t(core::MAX_FAVORITE_ROOMS)) return true;
-        u.navigator.favorite_rooms.push_back(id);
+        if (navigator_of(u).favorite_rooms.size() >= size_t(core::MAX_FAVORITE_ROOMS)) return true;
+        navigator_of(u).favorite_rooms.push_back(id);
     }
     u.mark_saved();
     send(c, FavouriteChangedComposer{id, added});
@@ -252,7 +253,7 @@ bool on_remove_favourite(Hotel& h, Connection& c, Reader& r) {
     const int32_t id = r.i32();
     if (!r.ok()) return false;
     if (!h.rooms.find_active(id)) return true;
-    if (std::erase(c.user->navigator.favorite_rooms, id) > 0) c.user->mark_saved();
+    if (std::erase(navigator_of(*c.user).favorite_rooms, id) > 0) c.user->mark_saved();
     send(c, FavouriteChangedComposer{id, false});
     return true;
 }
@@ -296,7 +297,7 @@ bool on_navigator_action(Hotel& h, Connection& c, Reader& r) {
 }
 
 bool on_navigator_settings(Hotel&, Connection& c, Reader&) {
-    send(c, NewNavigatorSettingsComposer{c.user->navigator.window});
+    send(c, NewNavigatorSettingsComposer{navigator_of(*c.user).window});
     return true;
 }
 

@@ -102,7 +102,7 @@ private:
 };
 
 // A saved user's record, and back: from_json fills in a user just restored into the store. False when the JSON is not a user. The
-// record is the user's name and what each module writes into it (UserSaving, UserLoading: hotel/persist/record.hpp), so this
+// record is the user's name and what each module writes into it (UserSaving, UserLoading: hotel/common/record.hpp), so this
 // knows nothing of what a user holds; a room's likewise (RoomSaving, RoomLoading).
 std::string user_to_json(Hotel& h, const User& u);
 bool user_from_json(Hotel& h, std::string_view json, User& u);

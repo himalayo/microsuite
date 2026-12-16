@@ -5,11 +5,12 @@
 #include <vector>
 
 #include "core/clients.hpp"
-#include "hotel/users/users.hpp"
 #include "core/packets.hpp"
 #include "hotel/protocol/revision.hpp"
 
 namespace hotel {
+
+struct User;  // hotel/users/users.hpp: the connection only points at its user
 
 struct Connection : core::Client {
     User* user = nullptr;  // set at login, with User::connection; hotel::remove_user clears it before the user is removed

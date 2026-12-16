@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "core/clock.hpp"
+#include "hotel/groups/group.hpp"
 #include "hotel/groups/parts.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/rooms/rights.hpp"
@@ -16,8 +17,8 @@ namespace hotel {
 namespace {
 
 void forget(User& u, const Group& g) {
-    std::erase(u.groups.ids, g.id);
-    if (u.groups.favourite == &g) u.groups.favourite = nullptr;
+    std::erase(groups_of(u).ids, g.id);
+    if (u.favourite_group == &g) u.favourite_group = nullptr;
 }
 
 }  // namespace
@@ -35,7 +36,7 @@ Group& create_group(Hotel& h, User& owner, Room& room, std::string_view name, st
     g.colour_two = colour_two;
     g.created_s = now_s;
     g.members.push_back({owner.id, GroupRank::Owner, now_s});
-    owner.groups.ids.push_back(g.id);
+    groups_of(owner).ids.push_back(g.id);
     room.group = &g;
     load_group_colours(h);  // the first group's: its list and profile entries show them
     return g;
@@ -55,7 +56,7 @@ void set_member(Hotel& h, Group& g, int32_t user_id, GroupRank rank, int64_t now
         m->rank = rank;
     } else {
         g.members.push_back({user_id, rank, now_s});
-        if (User* u = h.users.find_by_id(user_id)) u->groups.ids.push_back(g.id);
+        if (User* u = h.users.find_by_id(user_id)) groups_of(*u).ids.push_back(g.id);
     }
     h.groups.changed(g);
 }
@@ -69,19 +70,21 @@ void remove_member(Hotel& h, Group& g, int32_t user_id) {
 }
 
 void set_favourite(Hotel& h, User& u, const Group* g) {
-    const Group* old = std::exchange(u.groups.favourite, g && g->has_member(u.id) ? g : nullptr);
-    if (old == u.groups.favourite) return;
+    const GroupView* old = std::exchange(u.favourite_group, g && g->has_member(u.id) ? g : nullptr);
+    if (old == u.favourite_group) return;
     // Saved with the group (hotel/groups/record.hpp): the one it was, and the one it is.
-    if (old) h.groups.changed(*old);
-    if (u.groups.favourite) h.groups.changed(*u.groups.favourite);
+    if (old) h.groups.changed(*group_of(old));
+    if (u.favourite_group) h.groups.changed(*group_of(u.favourite_group));
 }
 
 void link_group(Hotel& h, Group& g) {
     if (Room* room = h.rooms.find(g.room_id)) room->group = &g;
     load_group_colours(h);
-    for (const GroupMember& m : g.members)
-        if (User* u = h.users.find_by_id(m.user_id); u && std::ranges::find(u->groups.ids, g.id) == u->groups.ids.end())
-            u->groups.ids.push_back(g.id);
+    for (const GroupMember& m : g.members) {
+        User* u = h.users.find_by_id(m.user_id);
+        std::vector<int32_t>* ids = u ? &groups_of(*u).ids : nullptr;
+        if (ids && std::ranges::find(*ids, g.id) == ids->end()) ids->push_back(g.id);
+    }
 }
 
 int32_t group_rights_level(const Group& g, int32_t user_id) {

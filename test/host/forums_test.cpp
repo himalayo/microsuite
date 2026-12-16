@@ -100,10 +100,10 @@ void posting() {
     CHECK(error_to(101) == 400);
     post(101, g.id, 0, "a fine subject", "too short");
     CHECK(error_to(101) == 400);
-    const int32_t before = ben->forums.posts;
+    const int32_t before = forums_of(*ben).posts;
     post(101, g.id, 0, "a fine subject", LONG);
     CHECK(sent_with(101, hotel::packets::out::GROUP_FORUM_POST_THREAD) != nullptr);
-    CHECK(ben->forums.posts == before + 1);
+    CHECK(forums_of(*ben).posts == before + 1);
     const auto threads = g_hotel.forums.threads_of(g.id);
     CHECK(threads.size() == 1);
     if (threads.empty()) return end({100, 101, 102});
@@ -239,13 +239,13 @@ void records() {
 
     User* u = online(100, "ivy");
     if (!u) return end({100});
-    u->forums.posts = 12;
+    forums_of(*u).posts = 12;
     cJSON* rec = cJSON_CreateObject();
     g_hotel.events.publish(g_hotel, hotel::UserSaving{*u, rec});
-    u->forums = {};
+    forums_of(*u) = {};
     g_hotel.events.publish(g_hotel, hotel::UserLoading{*u, rec});
     cJSON_Delete(rec);
-    CHECK(u->forums.posts == 12);
+    CHECK(forums_of(*u).posts == 12);
     end({100});
 }
 

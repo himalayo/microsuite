@@ -13,6 +13,7 @@
 #include "hotel/moderation/record.hpp"
 #include "hotel/rooms/chat.hpp"
 #include "hotel/rooms/models.hpp"
+#include "hotel/moderation/user.hpp"
 
 namespace {
 
@@ -113,7 +114,7 @@ void tickets() {
     const Issue made = issue_sent_to(90);
     CHECK(made.state == int32_t(TicketState::Open) && made.mod == -1);
     CHECK(!sent_with(92, out::ISSUE_INFO));  // users don't
-    CHECK(ann->moderation.calls_for_help == 1);
+    CHECK(moderation_of(*ann).calls_for_help == 1);
     // One call at a time: another shows the open one.
     report(91, 4, ben->id, 0);
     CHECK(sent_with(91, out::PENDING_CALLS_FOR_HELP) && g_hotel.moderation.tickets.size() == 1);
@@ -184,11 +185,11 @@ void sanctions_ladder() {
     if (!mod || !ann) return end({96, 97});
     // First an alert, whatever was chosen.
     sanction(96, ann->id, in::MODTOOL_SANCTION_MUTE);
-    CHECK(sent_with(97, out::GENERIC_ALERT) && ann->moderation.sanctions.size() == 1);
+    CHECK(sent_with(97, out::GENERIC_ALERT) && moderation_of(*ann).sanctions.size() == 1);
     // Then a mute of an hour.
     sanction(96, ann->id, in::MODTOOL_SANCTION_ALERT);
     CHECK(sent_with(97, out::MUTED_WHISPER) && hotel::mute_left(*ann) == 3600);
-    CHECK(ann->moderation.last()->level == 2 && ann->moderation.last()->muted);
+    CHECK(moderation_of(*ann).last()->level == 2 && moderation_of(*ann).last()->muted);
     // A muted user may not call for help.
     report(97, 4, mod->id, 0);
     CHECK(sent_with(97, out::CALL_FOR_HELP_DISABLED) && g_hotel.moderation.tickets.size() == 0);
@@ -204,13 +205,13 @@ void sanctions_ladder() {
     }
     // Then a ban of 18 hours: out, and kept out.
     sanction(96, ann->id, in::MODTOOL_SANCTION_BAN);
-    CHECK(!fake::closed.empty() && ann->moderation.bans == 1);
-    CHECK(ann->moderation.banned(core::now_us() / core::US_PER_S + 17 * 3600));
-    CHECK(!ann->moderation.banned(core::now_us() / core::US_PER_S + 18 * 3600));
+    CHECK(!fake::closed.empty() && moderation_of(*ann).bans == 1);
+    CHECK(moderation_of(*ann).banned(core::now_us() / core::US_PER_S + 17 * 3600));
+    CHECK(!moderation_of(*ann).banned(core::now_us() / core::US_PER_S + 18 * 3600));
     end({97});
     CHECK(!login(97, token_for("ari")));
     end({96, 97});
-    ann->moderation = {};  // for the tests after
+    moderation_of(*ann) = {};  // for the tests after
 }
 
 void chat_log() {
@@ -272,22 +273,22 @@ void records() {
     User* u = online(100, "ivy");
     if (!u) return end({100});
     const int64_t now = core::now_us() / core::US_PER_S;
-    u->moderation.sanctions.push_back({2, now + 100, "why", 0, true, now + 50});
-    u->moderation.banned_until_s = now + 7;
-    u->moderation.bans = 3;
-    u->moderation.calls_for_help = 4;
+    moderation_of(*u).sanctions.push_back({2, now + 100, "why", 0, true, now + 50});
+    moderation_of(*u).banned_until_s = now + 7;
+    moderation_of(*u).bans = 3;
+    moderation_of(*u).calls_for_help = 4;
     cJSON* rec = cJSON_CreateObject();
     g_hotel.events.publish(g_hotel, hotel::UserSaving{*u, rec});
-    const hotel::UserModeration saved = u->moderation;
-    u->moderation = {};
+    const hotel::UserModeration saved = moderation_of(*u);
+    moderation_of(*u) = {};
     g_hotel.events.publish(g_hotel, hotel::UserLoading{*u, rec});
     cJSON_Delete(rec);
-    const auto& m = u->moderation;
+    const auto& m = moderation_of(*u);
     CHECK(m.sanctions.size() == 1 && m.sanctions[0].level == 2 && m.sanctions[0].muted && m.sanctions[0].reason == "why");
     CHECK(m.sanctions[0].probation_until_s == now + 100 && m.sanctions[0].mute_until_s == now + 50);
     CHECK(m.sanctions[0].trade_locked_until_s == 0);
     CHECK(m.banned_until_s == saved.banned_until_s && m.bans == 3 && m.calls_for_help == 4);
-    u->moderation = {};
+    moderation_of(*u) = {};
     end({100});
 }
 

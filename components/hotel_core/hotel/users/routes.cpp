@@ -92,7 +92,6 @@ void route_users(Router& router) {
     router.add(in::CHANGE_NAME, on_change_name);
     router.add(in::TOUR_PROCEED, on_tour_proceed);
     router.add(in::GET_USER_PROFILE, on_get_profile);
-    router.add(in::GET_RELATIONSHIPS, on_get_relationships);
     router.add(in::IGNORE_USER, on_ignore_user);
     router.add(in::UNIGNORE_USER, on_unignore_user);
     router.add(in::GET_SOUND_SETTINGS, on_get_settings);

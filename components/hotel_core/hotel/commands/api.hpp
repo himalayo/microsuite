@@ -31,6 +31,7 @@ struct State {
     std::vector<Command> commands;  // in the order registered: the first with a key is the one
 };
 
+// Each client's commands gone with it, and the lines said aloud (CommandOffered, hotel/events.hpp) dispatched.
 void listen(Hotel& h);
 
 // The line said aloud (said as the packet had it; message as it would be said), when it is a command the user may use: held for

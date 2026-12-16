@@ -2,7 +2,7 @@
 
 #include "cJSON.h"
 #include "core/config.hpp"
-#include "hotel/persist/record.hpp"
+#include "hotel/common/record.hpp"
 
 namespace hotel {
 

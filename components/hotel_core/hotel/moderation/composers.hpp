@@ -11,6 +11,7 @@
 #include "hotel/moderation/tickets.hpp"
 #include "hotel/protocol/composer.hpp"
 #include "hotel/protocol/packets.hpp"
+#include "hotel/users/composers.hpp"  // CodeMessageComposer
 
 namespace hotel {
 
@@ -239,23 +240,6 @@ private:
     int8_t type_;
     std::vector<ChatContext> context_;
     std::vector<ShownLine> lines_;
-};
-
-// [int32 code][str message]: IssueCloseNotification (Arcturus's ModToolIssueHandledComposer), a moderator's message or what became
-// of one's call for help; and CallForHelpResult (ModToolReportReceivedAlertComposer).
-class CodeMessageComposer : public Composer {
-public:
-    // IssueCloseNotification's codes.
-    static constexpr int32_t HANDLED = 0, USELESS = 1, ABUSIVE = 2;
-    static constexpr int32_t REPORT_RECEIVED = 0;  // CallForHelpResult's
-    CodeMessageComposer(uint16_t header, int32_t code, std::string message) : Composer(header), code_(code), message_(std::move(message)) {}
-
-protected:
-    void body(Writer& w) const override { w.i32(code_).str(message_); }
-
-private:
-    int32_t code_;
-    std::string message_;
 };
 
 // CallForHelpPendingCalls (Arcturus's ReportRoomFormComposer): one's open calls, as strings: id, when (Unix seconds), message.

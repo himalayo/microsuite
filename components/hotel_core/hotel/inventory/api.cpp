@@ -2,7 +2,7 @@
 #include <string>
 #include <vector>
 
-#include "hotel/api/services.hpp"
+#include "hotel/inventory/inventory.api.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/common/settings.hpp"
 #include "hotel/inventory/composers.hpp"

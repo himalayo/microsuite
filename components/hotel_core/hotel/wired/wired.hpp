@@ -20,9 +20,8 @@ struct RoomItem;
 // Wired furniture (Arcturus's InteractionWired): a trigger, condition, effect or extra.
 bool is_wired(const RoomItem& item);
 
-// Arcturus's setHideWired (:hidewired): wired furniture leaves everyone's view of the room, or comes back into it.
-void hide_wired(Hotel& h, Room& room, bool hidden);
-
+// Its events heard: among them RoomWiredHidden, Arcturus's setHideWired (:hidewired), which takes wired furniture out of everyone's
+// view of the room, or brings it back. The rooms told which furniture is wired (set_wired_boxes, hotel/rooms/furniture.hpp).
 void listen_wired(Hotel& h);
 void route_wired(Router& router);
 

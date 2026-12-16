@@ -1,6 +1,5 @@
 #include "hotel/users/profile.hpp"
 
-#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
@@ -11,7 +10,6 @@
 #include "core/clock.hpp"
 #include "hotel/common/dates.hpp"
 #include "hotel/hotel.hpp"
-#include "hotel/messenger/friend_graph.hpp"
 #include "hotel/protocol/codec.hpp"
 #include "hotel/protocol/composer.hpp"
 #include "hotel/protocol/packets.hpp"
@@ -39,14 +37,14 @@ int64_t now_s() { return core::now_us() / core::US_PER_S; }
 // [bool favourite][int32 owner][bool owned])*[int32 seconds since last online][bool open profile: true]
 class UserProfileComposer : public Composer {
 public:
-    UserProfileComposer(const User& user, const User& viewer, const FriendGraph& friends, std::vector<ProfileGroup> groups)
+    UserProfileComposer(const User& user, std::vector<ProfileGroup> groups, int32_t friends, bool is_friend, bool requested)
         : Composer(packets::out::USER_PROFILE),
           user_(user),
           groups_(std::move(groups)),
           registered_(dates::day_month_year(user.created_s)),
-          friends_(int32_t(friends.friend_count(user.id))),
-          is_friend_(friends.are_friends(viewer.id, user.id)),
-          requested_(friends.has_request(viewer.id, user.id)),
+          friends_(friends),
+          is_friend_(is_friend),
+          requested_(requested),
           last_online_(int32_t(now_s() - user.last_online_s)) {}
 
 protected:
@@ -70,46 +68,14 @@ private:
     int32_t last_online_;
 };
 
-// [int32 user id][int32 relations][int32 relation][int32 friends][int32 friend id][str username][str look]...: for heart, smile
-// and bobba in turn, those with any friends, each shown with the first of them. (Arcturus picks one at random.)
-class RelationshipsComposer : public Composer {
-public:
-    RelationshipsComposer(const User& user, const FriendGraph& friends) : Composer(packets::out::RELATIONSHIPS), user_(user) {
-        for (const auto f : friends.friends_of(user.id)) {
-            const int r = int(f.relation());
-            if (r < 1 || r > 3) continue;
-            Shown& s = shown_[r - 1];
-            if (s.count++ == 0) s.first = &f.user();
-        }
-    }
-
-protected:
-    void body(Writer& w) const override {
-        int32_t n = 0;
-        for (const Shown& s : shown_) n += s.count > 0;
-        w.i32(user_.id).i32(n);
-        for (size_t i = 0; i < shown_.size(); i++) {
-            const Shown& s = shown_[i];
-            if (s.count == 0) continue;
-            w.i32(int32_t(i + 1)).i32(s.count).i32(s.first->id).str(s.first->username()).str(s.first->look());
-        }
-    }
-
-private:
-    struct Shown {
-        int32_t count = 0;
-        const User* first = nullptr;
-    };
-    const User& user_;
-    std::array<Shown, 3> shown_{};
-};
-
 }  // namespace
 
 bool send_profile(Hotel& h, Connection& c, const User& user) {
     std::vector<ProfileGroup> groups;
-    h.events.publish(h, ProfileShowing{user, groups});
-    return send(c, UserProfileComposer{user, *c.user, h.friends, std::move(groups)});
+    int32_t friends = 0;
+    bool is_friend = false, requested = false;
+    h.events.publish(h, ProfileShowing{user, *c.user, groups, friends, is_friend, requested});
+    return send(c, UserProfileComposer{user, std::move(groups), friends, is_friend, requested});
 }
 
 bool on_get_profile(Hotel& h, Connection& c, Reader& r) {
@@ -118,14 +84,6 @@ bool on_get_profile(Hotel& h, Connection& c, Reader& r) {
     const User* user = h.users.find_by_id(id);
     if (!user) return true;
     return send_profile(h, c, *user);
-}
-
-bool on_get_relationships(Hotel& h, Connection& c, Reader& r) {
-    const int32_t id = r.i32();
-    if (!r.ok()) return false;
-    const User* user = h.users.find_by_id(id);
-    if (!user) return true;
-    return send(c, RelationshipsComposer{*user, h.friends});
 }
 
 bool on_get_user_tags(Hotel&, Connection& c, Reader& r) {

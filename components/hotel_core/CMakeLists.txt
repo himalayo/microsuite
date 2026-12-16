@@ -15,7 +15,8 @@ set(HOTEL_CORE_SOURCES
     hotel/navigator/navigator.cpp hotel/navigator/record.cpp hotel/navigator/routes.cpp
     hotel/persist/persist.cpp
     hotel/rooms/chat.cpp hotel/rooms/cycle.cpp hotel/rooms/entry.cpp hotel/rooms/expressions.cpp hotel/rooms/listeners.cpp hotel/rooms/record.cpp hotel/rooms/routes.cpp hotel/navigator/classic.cpp hotel/rooms/models.cpp hotel/rooms/rights.cpp hotel/rooms/settings.cpp hotel/crafting/crafting.cpp hotel/rooms/floor_plan.cpp hotel/rooms/furniture.cpp
-    hotel/rooms/pathfinding.cpp hotel/rooms/rooms.cpp hotel/rooms/walking.cpp hotel/rooms/hand_items.cpp
+    hotel/rooms/pathfinding.cpp hotel/rooms/rooms.cpp hotel/rooms/walking.cpp hotel/rooms/hand_items.cpp hotel/rooms/categories.cpp
+    hotel/common/fields.cpp
     hotel/users/achievement_rules.cpp hotel/users/achievements.cpp hotel/users/appearance.cpp hotel/users/badges.cpp hotel/users/camera.cpp hotel/users/clothing.cpp hotel/users/effects.cpp hotel/users/furniture.cpp hotel/users/ignoring.cpp hotel/users/naming.cpp hotel/users/profile.cpp hotel/users/record.cpp hotel/users/routes.cpp hotel/users/tour.cpp hotel/users/settings.cpp hotel/users/talents.cpp hotel/users/activity.cpp hotel/users/club.cpp hotel/users/user_events.cpp hotel/users/wardrobe.cpp hotel/users/users.cpp
     hotel/forums/forum.cpp hotel/forums/handlers.cpp hotel/forums/listeners.cpp hotel/forums/record.cpp hotel/forums/routes.cpp
     hotel/api/api.cpp hotel/api/api.pb.cpp hotel/api/codec.cpp hotel/api/link.cpp hotel/api/local.cpp hotel/rooms/api.cpp hotel/rooms/rooms.pb.cpp hotel/users/api.cpp hotel/users/users.pb.cpp

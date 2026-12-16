@@ -23,6 +23,8 @@ for f in "$ROOT"/components/hotel_commands/*.[ch]pp "$ROOT"/components/hotel_sta
     fi
 done
 "$ROOT/scripts/gen_protos.sh" --check
+# Inside hotel_core, no include points up a layer: infrastructure, domain (users, rooms, items, inventory), features, composition.
+python3 "$ROOT/scripts/check_layers.py"
 OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
 LINUX_BUILD=${LINUX_BUILD:-$ROOT/build-linux}

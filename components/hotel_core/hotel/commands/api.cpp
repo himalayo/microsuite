@@ -5,6 +5,7 @@
 
 #include "hotel/common/permissions.hpp"
 #include "hotel/common/text.hpp"
+#include "hotel/groups/group.hpp"
 #include "hotel/groups/membership.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/protocol/packets.hpp"
@@ -47,7 +48,8 @@ bool may_use(const Command& c, const User& u, const Room& room) {
     const char access = access_of(c, u.rank().id);
     if (access == '1') return true;
     if (access != '2') return false;
-    return has_rights(room, u) || (room.group && group_rights_level(*room.group, u.id) >= 2) || u.rank().place_furni == Access::Yes;
+    const bool group_rights = room.group && group_rights_level(*group_of(room.group), u.id) >= 2;
+    return has_rights(room, u) || group_rights || u.rank().place_furni == Access::Yes;
 }
 
 }  // namespace
@@ -124,6 +126,9 @@ void outcome(Hotel& h, const msg::Outcome& r, api::Answer<msg::Done> answer) {
 void listen(Hotel& h) {
     // A client gone: its commands are no longer (the lines it held are said by the rooms module).
     h.api.on_disconnect([&h](api::ClientId id) { std::erase_if(h.commands_api.commands, [id](const Command& c) { return c.client == id; }); });
+    h.events.listen<CommandOffered>([](Hotel& h, const CommandOffered& e) {
+        if (!e.taken) e.taken = dispatch(h, e.room, e.unit, e.said, e.message, e.emotion, e.bubble, e.shout);
+    });
 }
 
 }  // namespace hotel::commands_api

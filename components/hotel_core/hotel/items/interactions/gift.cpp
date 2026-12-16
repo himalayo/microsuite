@@ -12,7 +12,7 @@
 #include "hotel/items/gifts.hpp"
 #include "hotel/items/interactions/common.hpp"
 #include "hotel/items/interactions/interactions.hpp"
-#include "hotel/persist/record.hpp"
+#include "hotel/common/record.hpp"
 #include "hotel/rooms/pathfinding.hpp"
 
 namespace hotel::items {

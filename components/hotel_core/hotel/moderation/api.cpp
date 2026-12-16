@@ -6,7 +6,7 @@
 #include <algorithm>
 
 #include "core/clock.hpp"
-#include "hotel/api/services.hpp"
+#include "hotel/moderation/moderation.api.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/protocol/packets.hpp"
 #include "hotel/rooms/chat.hpp"

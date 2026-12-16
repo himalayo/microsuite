@@ -12,6 +12,7 @@
 #include "hotel/common/permissions.hpp"
 #include "hotel/common/text.hpp"
 #include "hotel/groups/composers.hpp"
+#include "hotel/groups/group.hpp"
 #include "hotel/groups/membership.hpp"
 #include "hotel/groups/parts.hpp"
 #include "hotel/hotel.hpp"
@@ -52,7 +53,7 @@ std::string_view room_name(Hotel& h, const Group& g) {
 }
 
 void send_information(Hotel& h, User& to, const Group& g, bool new_window = false) {
-    send_to(to, GroupInformationComposer{g, to.id, to.groups.favourite == &g, username_of(h, g.owner_id), room_name(h, g), new_window});
+    send_to(to, GroupInformationComposer{g, to.id, to.favourite_group == &g, username_of(h, g.owner_id), room_name(h, g), new_window});
 }
 
 GroupMemberShown shown(Hotel& h, const GroupMember& m) {
@@ -140,8 +141,8 @@ std::pair<std::vector<GroupMemberShown>, int32_t> members_page(Hotel& h, const G
 void show_favourite(User& u) {
     if (!u.room) return;
     if (const RoomUnit* unit = u.room->unit_of(u)) {
-        if (u.groups.favourite) send_room(*u.room, RoomUsersGuildBadgesComposer{{u.groups.favourite}});
-        send_room(*u.room, FavoriteMembershipUpdateComposer{unit->id, u.groups.favourite});
+        if (u.favourite_group) send_room(*u.room, RoomUsersGuildBadgesComposer{{group_of(u.favourite_group)}});
+        send_room(*u.room, FavoriteMembershipUpdateComposer{unit->id, group_of(u.favourite_group)});
     }
 }
 
@@ -176,7 +177,7 @@ bool on_group_join(Hotel& h, Connection& c, Reader& r) {
     if (g->state == GroupState::Closed || g->state == GroupState::LargeClosed) return send(c, GroupIntsComposer{out::GROUP_JOIN_FAILED, JOIN_CLOSED});
     // Arcturus's joinGuild: then GroupInformation whatever it did.
     const bool exclusive = g->state == GroupState::Exclusive;
-    if (u.groups.ids.size() >= MAX_GROUPS_JOINED) send(c, GroupIntsComposer{out::GROUP_JOIN_FAILED, JOIN_LIMIT});
+    if (groups_of(u).ids.size() >= MAX_GROUPS_JOINED) send(c, GroupIntsComposer{out::GROUP_JOIN_FAILED, JOIN_LIMIT});
     else if (size_t(g->member_count()) >= MAX_GROUP_MEMBERS) send(c, GroupIntsComposer{out::GROUP_JOIN_FAILED, JOIN_GROUP_FULL});
     else if (exclusive && size_t(g->request_count()) >= MAX_GROUP_REQUESTS) send(c, GroupIntsComposer{out::GROUP_JOIN_FAILED, JOIN_NO_REQUESTS});
     else if (!g->member(u.id)) set_member(h, *g, u.id, exclusive ? GroupRank::Requested : GroupRank::Member, now_s());
@@ -196,7 +197,8 @@ bool on_group_membership_accept(Hotel& h, Connection& c, Reader& r) {
     if (!target) return true;
     if (g->has_member(user_id)) return send(c, GroupIntsComposer{out::GUILD_MEMBER_MGMT_FAILED, g->id, ACCEPT_ALREADY_ACCEPTED});
     if (!g->member(user_id)) return send(c, GroupIntsComposer{out::GUILD_MEMBER_MGMT_FAILED, g->id, ACCEPT_NO_LONGER_MEMBER});
-    if (target->groups.ids.size() >= MAX_GROUPS_JOINED) return send(c, GroupIntsComposer{out::GROUP_JOIN_FAILED, JOIN_MEMBER_LIMIT});
+    if (groups_of(*target).ids.size() >= MAX_GROUPS_JOINED)
+        return send(c, GroupIntsComposer{out::GROUP_JOIN_FAILED, JOIN_MEMBER_LIMIT});
     set_member(h, *g, user_id, GroupRank::Member, now_s());
     send(c, GroupIntsComposer{out::GROUP_MEMBERS_REFRESH, g->id, 0});
     if (in_group_room(*target, *g)) {
@@ -231,7 +233,7 @@ bool on_group_remove_member(Hotel& h, Connection& c, Reader& r) {
     if (!g || !g->member(u.id) || user_id == g->owner_id) return true;
     if (user_id != u.id && !manages(*g, u)) return true;
     User* target = h.users.find_by_id(user_id);
-    const bool wore_it = target && target->groups.favourite == g;
+    const bool wore_it = target && target->favourite_group == g;
     remove_member(h, *g, user_id);
     if (user_id != u.id) send(c, GroupIntsComposer{out::GROUP_MEMBERS_REFRESH, g->id, 0});
     if (target) {
@@ -298,7 +300,7 @@ bool on_group_unfavorite(Hotel& h, Connection& c, Reader& r) {
     const Group* g = h.groups.find(id);
     if (!g || !g->has_member(u.id)) return true;
     // Arcturus takes off whichever badge they wear: here only this group's.
-    if (u.groups.favourite == g) {
+    if (u.favourite_group == g) {
         set_favourite(h, u, nullptr);
         show_favourite(u);
     }
@@ -416,7 +418,7 @@ bool on_group_delete(Hotel& h, Connection& c, Reader& r) {
     // Those wearing its badge are seen without it (Arcturus clears it on every member in a room, whatever they wear).
     std::vector<User*> wearing;
     for (const GroupMember& m : g->members)
-        if (User* u = h.users.find_by_id(m.user_id); u && u->groups.favourite == g) wearing.push_back(u);
+        if (User* u = h.users.find_by_id(m.user_id); u && u->favourite_group == g) wearing.push_back(u);
     Room* room = h.rooms.find(g->room_id);
     delete_group(h, *g);
     for (User* u : wearing) show_favourite(*u);
@@ -437,9 +439,10 @@ bool on_group_badge_parts(Hotel& h, Connection& c, Reader&) {
 bool on_guild_memberships(Hotel& h, Connection& c, Reader&) {
     User& u = *c.user;
     std::vector<GroupListed> listed;
-    for (const int32_t id : u.groups.ids)
+    for (const int32_t id : groups_of(u).ids)
         if (const Group* g = h.groups.find(id); g && g->has_member(u.id))
-            listed.push_back({g, h.groups.colours.symbol(g->colour_one), h.groups.colours.background(g->colour_two), u.groups.favourite == g});
+            listed.push_back(
+                {g, h.groups.colours.symbol(g->colour_one), h.groups.colours.background(g->colour_two), u.favourite_group == g});
     return send(c, GuildMembershipsComposer{std::move(listed)});
 }
 

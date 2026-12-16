@@ -1,4 +1,4 @@
-// The navigator's part of a user's saved record (hotel/persist/record.hpp): favourite rooms and saved searches, as listeners of
+// The navigator's part of a user's saved record (hotel/common/record.hpp): favourite rooms and saved searches, as listeners of
 // UserSaving and UserLoading.
 #pragma once
 

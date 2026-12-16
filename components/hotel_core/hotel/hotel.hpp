@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <functional>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "core/accounts.hpp"
@@ -116,6 +117,9 @@ Connection* connection_of(const User& u);
 
 // send to the user's connection, when they have one.
 void send_to(User& user, const Composer& p);
+
+// A message box (GenericAlert) to the user, when online: Arcturus's habbo.alert.
+void alert(User& u, std::string message);
 
 // Closes the connection. The user goes offline once its socket has closed, unless they have logged in again.
 void disconnect(Connection& c);

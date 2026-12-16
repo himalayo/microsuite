@@ -7,6 +7,7 @@
 #include "core/clock.hpp"
 #include "hotel/common/permissions.hpp"
 #include "hotel/common/text.hpp"
+#include "hotel/forums/forum.hpp"
 #include "hotel/forums/forums.hpp"
 #include "hotel/groups/group.hpp"
 #include "hotel/hotel.hpp"
@@ -150,7 +151,7 @@ ShownPost shown_post(const Hotel& h, const ForumPost& p, int64_t now) {
     if (const User* u = h.users.find_by_id(p.user_id)) {
         s.user_name = u->username();
         s.user_look = u->look();
-        s.user_posts = u->forums.posts;
+        s.user_posts = forums_of(*u).posts;
     }
     s.age_s = age(now, p.created_s);
     s.message = p.message;
@@ -190,7 +191,7 @@ bool on_forum_list(Hotel& h, Connection& c, Reader& r) {
     };
     std::vector<Ranked> ranked;
     if (mode == 2) {
-        for (const int32_t id : u.groups.ids)
+        for (const int32_t id : groups_of(u).ids)
             if (const Group* g = h.groups.find(id); g && g->forum && g->has_member(u.id)) ranked.push_back({g, 0});
     } else {
         for (const Group& g : h.groups.all()) {
@@ -281,7 +282,7 @@ bool on_forum_post(Hotel& h, Connection& c, Reader& r) {
         if (!may(*g, g->post_threads, u)) return refuse(c, 403);
         ForumThread* t = h.forums.start(g->id, u.id, std::string(subject), std::string(message), now);
         if (!t) return refuse(c, 500);
-        u.forums.posts++;
+        forums_of(u).posts++;
         u.mark_saved();
         send(c, ForumThreadComposer{packets::out::GROUP_FORUM_POST_THREAD, g->id, shown_thread(h, *t, now)});
         return true;
@@ -292,7 +293,7 @@ bool on_forum_post(Hotel& h, Connection& c, Reader& r) {
     if ((t->locked || t->state == ForumState::HiddenByAdmin) && !sees_hidden(*g, u)) return refuse(c, 403);
     ForumPost* p = h.forums.reply(*t, u.id, std::string(message), now);
     if (!p) return refuse(c, 500);
-    u.forums.posts++;
+    forums_of(u).posts++;
     u.mark_saved();
     send(c, ForumPostComposer{packets::out::GROUP_FORUM_POST, g->id, t->id, shown_post(h, *p, now)});
     return true;

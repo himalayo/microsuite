@@ -6,7 +6,7 @@
 #include <string>
 
 #include "hotel/hotel.hpp"
-#include "hotel/persist/record.hpp"
+#include "hotel/common/record.hpp"
 #include "hotel/users/users.hpp"
 
 namespace hotel {

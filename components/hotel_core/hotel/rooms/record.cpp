@@ -7,7 +7,7 @@
 #include "core/config.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/inventory/items.hpp"
-#include "hotel/persist/record.hpp"
+#include "hotel/common/record.hpp"
 #include "hotel/rooms/rooms.hpp"
 #include "hotel/users/users.hpp"
 

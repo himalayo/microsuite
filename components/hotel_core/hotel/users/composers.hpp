@@ -180,6 +180,37 @@ private:
     std::string message_, link_;
 };
 
+// [int32 code][str message]: IssueCloseNotification (Arcturus's ModToolIssueHandledComposer), a moderator's message or what became
+// of one's call for help; and CallForHelpResult (ModToolReportReceivedAlertComposer).
+class CodeMessageComposer : public Composer {
+public:
+    // IssueCloseNotification's codes.
+    static constexpr int32_t HANDLED = 0, USELESS = 1, ABUSIVE = 2;
+    static constexpr int32_t REPORT_RECEIVED = 0;  // CallForHelpResult's
+    CodeMessageComposer(uint16_t header, int32_t code, std::string message) : Composer(header), code_(code), message_(std::move(message)) {}
+
+protected:
+    void body(Writer& w) const override { w.i32(code_).str(message_); }
+
+private:
+    int32_t code_;
+    std::string message_;
+};
+
+// ConnectionError: [int32 message id][int32 code][str timestamp], an HTTP-like code (Arcturus's ConnectionErrorComposer(code)). What
+// the forums answer a request they refuse (400 bad, 401 not a member, 403 not allowed, 404 no such thing, 500 not kept), and a
+// YouTube TV one it cannot play (1000).
+class ConnectionErrorComposer : public Composer {
+public:
+    explicit ConnectionErrorComposer(int32_t code) : Composer(packets::out::CONNECTION_ERROR), code_(code) {}
+
+protected:
+    void body(Writer& w) const override { w.i32(0).i32(code_).str(""); }
+
+private:
+    int32_t code_;
+};
+
 // A message box: Arcturus's habbo.alert.
 class GenericAlertComposer : public Composer {
 public:
