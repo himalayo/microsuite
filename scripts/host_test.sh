@@ -78,6 +78,7 @@ for t in "$ROOT"/test/host/*_test.cpp; do
     g++ "${FLAGS[@]}" "$t" $PLATFORM_OBJECTS $extra -lcrypto -o "$OUT/$name"
     echo "== $name"
     "$OUT/$name"
+    rm -f "$OUT/$name"  # each is about 300 MB with the sanitizers, and $OUT may be a tmpfs: only one at a time
 done
 fuzz=0
 for t in "$ROOT"/test/fuzz/*_fuzz.cpp; do
@@ -91,5 +92,6 @@ for t in "$ROOT"/test/fuzz/*_fuzz.cpp; do
         -o "$OUT/$name"
     echo "== $name"
     "$OUT/$name" "$ROOT/test/fuzz/seeds/$name" "$ROOT/test/fuzz/crashes/$name"
+    rm -f "$OUT/$name"
 done
 echo "== all $count host tests built and passed, and $fuzz fuzz targets replayed"  # set -e: a failure stops the script before this
