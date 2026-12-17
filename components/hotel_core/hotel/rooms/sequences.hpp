@@ -87,6 +87,16 @@ struct ChatSaid {
     core::Outcome outcome;
 };
 
+// ---- the rooms' background work: drained a slice at a time between packets and ticks, never in one ----
+
+// A user's click waits for its path (hotel/rooms/walking.cpp): found here, between ticks, or by the tick if this comes too late.
+struct PathWanted {
+    int32_t room_id = 0;
+    int32_t unit_id = 0;
+};
+
+using RoomBackground = core::AsyncEventBus<Hotel, PathWanted>;
+
 // ---- the rooms' asynchronous bus: every move of their sequences, and what is told once they are done, in one order ----
 
 using RoomAsyncEvents = core::AsyncEventBus<Hotel, core::SequenceEvent<ChatSequence>, core::SequenceEvent<WalkSequence>, ChatSaid>;

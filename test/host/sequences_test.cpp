@@ -64,6 +64,11 @@ void the_bus_is_never_inline() {
     CHECK(bus.empty() && wakes == 1);
     bus.publish(Said{4, "again"});
     CHECK(wakes == 2);
+    // A slice at a time: past its budget, a turn stops after the event that used it up (0: one an event a turn).
+    bus.publish(Said{5, "more"});
+    w.log.clear();
+    CHECK(bus.drain_for(w, 0) && w.log == std::vector<std::string>{"4 again"});
+    CHECK(!bus.drain_for(w, 0) && w.log.size() == 2 && bus.empty());
 }
 
 // ---- sequences ----

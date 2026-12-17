@@ -10,7 +10,8 @@
 //   bus.publish(ChatSaid{u.id, text});                         // never runs a listener
 //   bus.drain(hotel);                                          // on the game thread, later
 //
-// Bounded: past max_queued an event is dropped, and counted. Listen at start-up.
+// Bounded: past max_queued an event is dropped, and counted. Listen at start-up. A bus of background work is drained a slice at a
+// time (drain_for), so what waits behind it (packets, ticks) runs in between.
 #pragma once
 
 #include <cstddef>
@@ -22,6 +23,8 @@
 #include <utility>
 #include <variant>
 #include <vector>
+
+#include "core/clock.hpp"
 
 namespace core {
 
@@ -67,23 +70,39 @@ public:
     void drain(Context& context) {
         if (draining_) return;
         draining_ = true;
+        while (!queue_.empty()) deliver(context);
+        draining_ = false;
+    }
+
+    // As drain, but stops once budget_us has gone by (after the event that used it up): true when some are left, for another turn.
+    bool drain_for(Context& context, int64_t budget_us) {
+        if (draining_) return !queue_.empty();
+        draining_ = true;
+        const int64_t until = now_us() + budget_us;
         while (!queue_.empty()) {
-            std::variant<Events...> event = std::move(queue_.front());
-            queue_.pop_front();
-            std::visit(
-                [&](const auto& e) {
-                    using E = std::decay_t<decltype(e)>;
-                    for (const Listener<E>& listener : std::get<std::vector<Listener<E>>>(listeners_)) listener(context, e);
-                },
-                event);
+            deliver(context);
+            if (now_us() >= until) break;
         }
         draining_ = false;
+        return !queue_.empty();
     }
 
     bool empty() const { return queue_.empty(); }
     uint64_t dropped() const { return dropped_; }
 
 private:
+    // The first event, to its listeners.
+    void deliver(Context& context) {
+        std::variant<Events...> event = std::move(queue_.front());
+        queue_.pop_front();
+        std::visit(
+            [&](const auto& e) {
+                using E = std::decay_t<decltype(e)>;
+                for (const Listener<E>& listener : std::get<std::vector<Listener<E>>>(listeners_)) listener(context, e);
+            },
+            event);
+    }
+
     size_t max_queued_;
     std::function<void()> wake_;
     std::deque<std::variant<Events...>> queue_;

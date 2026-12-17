@@ -19,9 +19,11 @@ void listen_walking(Hotel& h);
 // Arcturus's setGoalLocation: the unit walks to (x, y) from where it stands, on a new path; with none, its goal is where it stands.
 // Drops a click not yet walked to (want_to_walk).
 void walk_to(Room& room, RoomUnit& unit, int32_t x, int32_t y);
-// A user's click: walk_to (x, y) on the next tick, before its step, so the path is found once however many clicks come between
-// two ticks, and never in the packet's handler. Arcturus finds it at once; the client sees it the same, on the tick's status.
-void want_to_walk(RoomUnit& unit, int32_t x, int32_t y);
+// A user's click: walk_to (x, y), never in the packet's handler. The path is found in the rooms' background work, between packets
+// and ticks, a slice at a time (PathWanted), so the clicks of a tick are not all found in it; the tick finds what that has not
+// reached yet, before the unit's step. Clicks that come before it is found cost one path, the last one's. Arcturus finds it at
+// once; the client sees it the same, on the tick's status.
+void want_to_walk(Hotel& h, const Room& room, RoomUnit& unit, int32_t x, int32_t y);
 // On its way somewhere: a path to walk, or a click to walk to (Arcturus's path not empty, for a user).
 inline bool has_way(const RoomUnit& u) { return !u.path.empty() || u.wanted.has_value(); }
 

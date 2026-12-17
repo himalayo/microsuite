@@ -9,10 +9,27 @@
 #include "hotel/rooms/furniture.hpp"
 #include "hotel/rooms/pathfinding.hpp"
 #include "hotel/users/users.hpp"
+#include "platform/platform.hpp"
 
 namespace hotel {
 
 namespace {
+
+// How long a turn of the rooms' background work runs before it lets packets and ticks in.
+constexpr int64_t BACKGROUND_BUDGET_US = 500;
+
+// A turn of the rooms' background work; another is posted while some is left.
+void work(Hotel& h) {
+    if (h.rooms.background.drain_for(h, BACKGROUND_BUDGET_US) && !platform::post([&h] { work(h); }))
+        LOGW("rooms", "game thread queue full: the rooms' background work waits for housekeeping");
+}
+
+// A click's path, unless it has been found already (by the tick, or for a later click) or the click was dropped.
+void find_wanted_path(Hotel& h, const PathWanted& e) {
+    Room* room = h.rooms.find(e.room_id);
+    RoomUnit* unit = room && room->model_data ? room->unit_by_id(e.unit_id) : nullptr;
+    if (unit && unit->wanted) walk_to(*room, *unit, unit->wanted->first, unit->wanted->second);
+}
 
 // Arcturus's walk with cmdTeleport: straight onto the tile, at its height, whatever is between; Arcturus shows it rolling there
 // (RoomUnitOnRollerComposer), here it is its status that shows it.
@@ -78,12 +95,24 @@ void WalkSequence::commit(Hotel& h, RoomWalk& w, const core::Outcome& outcome) {
     if (!k.unit) return;
     if (k.unit->teleport) return teleport_to(*k.room, *k.unit, w.x, w.y);
     if (is_idle(*k.unit)) un_idle(*k.room, *k.unit);
-    want_to_walk(*k.unit, w.x, w.y);
+    want_to_walk(h, *k.room, *k.unit, w.x, w.y);
 }
 
-void listen_walking(Hotel& h) { h.rooms.walk.join(WalkSequence::Step::Checking, on_checking); }
+void listen_walking(Hotel& h) {
+    h.rooms.walk.join(WalkSequence::Step::Checking, on_checking);
+    h.rooms.background.listen<PathWanted>(find_wanted_path);
+    h.rooms.background.wake_with([&h] {
+        if (!platform::post([&h] { work(h); }))
+            LOGW("rooms", "game thread queue full: the rooms' background work waits for housekeeping");
+    });
+    h.events.listen<Housekeeping>([](Hotel& h, const Housekeeping&) { h.rooms.background.drain(h); });
+}
 
-void want_to_walk(RoomUnit& unit, int32_t x, int32_t y) { unit.wanted = {x, y}; }
+void want_to_walk(Hotel& h, const Room& room, RoomUnit& unit, int32_t x, int32_t y) {
+    const bool asked = unit.wanted.has_value();  // its path is asked for already: it finds this click instead
+    unit.wanted = {x, y};
+    if (!asked) h.rooms.background.publish(PathWanted{.room_id = room.id, .unit_id = unit.id});
+}
 
 void walk_to(Room& room, RoomUnit& unit, int32_t x, int32_t y) {
     unit.wanted.reset();

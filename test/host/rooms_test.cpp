@@ -499,11 +499,16 @@ void walking() {
     tick();
     tick();
     CHECK(fake::sent.empty());
-    // Clicks are walked to on the tick, the last one only: nothing found in the handler, and one path for them all.
+    // Clicks: nothing found in the handler; the path is found in the rooms' background work, the last click's only, before the tick.
     hotel::RoomUnit* fu = room->unit_of(*frank);
-    walk_to(81, 0, 2);
-    walk_to(81, 2, 3);
+    for (const auto [x, y] : {std::pair{0, 2}, std::pair{2, 3}}) {
+        std::vector<uint8_t> b = i32_body(x);
+        put_i32(b, y);
+        CHECK(hotel::on_message(g_hotel, 81, packet_with(in::WALK, b)));
+    }
     CHECK(fu->path.empty() && fu->wanted == std::make_pair(2, 3) && fu->goal_x == 2 && fu->goal_y == 4);
+    fake::run_posted();
+    CHECK(!fu->wanted && fu->goal_x == 2 && fu->goal_y == 3 && fu->path.size() == 1);
     tick();
     st = statuses(80);
     CHECK(st.size() == 1 && st[0].status == "/flatctrl 0/mv 2,3,1.0/" && !fu->wanted && fu->goal_y == 3);
