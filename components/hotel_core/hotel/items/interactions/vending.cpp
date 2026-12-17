@@ -68,7 +68,7 @@ void set_open(Room& room, RoomItem& item, bool open) {
 // useVendingMachine: it opens, the user turns to it (standing still, not sitting or lying, and facing well away), and it serves soon.
 void use(Room& room, RoomItem& item, RoomUnit& unit) {
     set_open(room, item, true);
-    const bool still = unit.path.empty() && !unit.moving && !unit.sitting && !unit.furni_sit && !unit.furni_lay;
+    const bool still = !has_way(unit) && !unit.moving && !unit.sitting && !unit.furni_sit && !unit.furni_lay;
     const int32_t towards = rotation_towards(unit.x, unit.y, item.x, item.y);
     if (still && std::abs(unit.body_rotation - towards) > 1) {
         unit.head_rotation = unit.body_rotation = towards;
@@ -107,7 +107,7 @@ void on_steps_shown(Hotel&, const StepsShown& e) {
         RoomUnit* unit = unit_by_id(e.room, w.unit);
         RoomItem* item = find_item(e.room, w.item);
         if (!unit || !item || !is_vending(*item) || unit->goal_x != w.goal_x || unit->goal_y != w.goal_y) return true;
-        if (!unit->path.empty() || unit->moving) return false;
+        if (has_way(*unit) || unit->moving) return false;
         if (unit->x == w.goal_x && unit->y == w.goal_y) arrived.emplace_back(w.unit, w.item);
         return true;
     });

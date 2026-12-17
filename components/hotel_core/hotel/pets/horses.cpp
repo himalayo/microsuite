@@ -28,6 +28,7 @@ constexpr int64_t RIDE_WAIT_S = 3;  // the horse stands still for its rider-to-b
 
 void stop(RoomUnit& u) {
     u.path.clear();
+    u.wanted.reset();
     u.goal_x = u.x;
     u.goal_y = u.y;
 }
@@ -58,6 +59,7 @@ void mount(Hotel&, Room& room, RoomUnit& rider, Pet& horse, RoomUnit& horse_unit
     rider.furni_lay.reset();
     give_effect(room, rider, RIDING_EFFECT, EFFECT_FOR_EVER, pet_now_s());
     rider.riding_pet = horse.id;
+    rider.wanted.reset();
     rider.x = rider.prev_x = rider.goal_x = horse_unit.x;
     rider.y = rider.prev_y = rider.goal_y = horse_unit.y;
     rider.z = rider.prev_z = horse_unit.z + 1;

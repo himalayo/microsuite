@@ -19,6 +19,7 @@ namespace {
 void teleport_to(Room& room, RoomUnit& unit, int32_t x, int32_t y) {
     if (!is_tile(*room.model_data, x, y)) return;
     unit.path.clear();
+    unit.wanted.reset();
     unit.prev_x = unit.x, unit.prev_y = unit.y, unit.prev_z = unit.z;
     unit.x = unit.goal_x = x;
     unit.y = unit.goal_y = y;
@@ -42,11 +43,14 @@ bool on_walk(Hotel&, Connection& c, Reader& r) {
     if (x == unit->x && y == unit->y) return true;
     if (!is_tile(*room->model_data, x, y)) return true;
     if (is_idle(*unit)) un_idle(*room, *unit);
-    walk_to(*room, *unit, x, y);
+    want_to_walk(*unit, x, y);
     return true;
 }
 
+void want_to_walk(RoomUnit& unit, int32_t x, int32_t y) { unit.wanted = {x, y}; }
+
 void walk_to(Room& room, RoomUnit& unit, int32_t x, int32_t y) {
+    unit.wanted.reset();
     unit.path = find_path(room, unit, x, y);
     if (unit.path.empty()) {
         unit.goal_x = unit.x;
@@ -59,6 +63,7 @@ void walk_to(Room& room, RoomUnit& unit, int32_t x, int32_t y) {
 
 bool step_unit(Hotel& h, Room& room, RoomUnit& unit) {
     const RoomModel& m = *room.model_data;
+    if (unit.wanted) walk_to(room, unit, unit.wanted->first, unit.wanted->second);  // the last click since the last tick
     const bool changed = std::exchange(unit.status_changed, false);  // turned to look somewhere
     if (unit.path.empty()) {
         const bool arrived = std::exchange(unit.moving, false);  // arrived on the last tick

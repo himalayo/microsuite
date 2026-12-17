@@ -78,6 +78,7 @@ void kick_from_room(Hotel& h, Room& room, User& target, bool told) {
     RoomUnit* unit = room.unit_of(target);
     if (!unit || !room.model_data) return;
     const RoomModel& m = *room.model_data;
+    unit->wanted.reset();
     unit->path = find_path(room, *unit, m.door_x(), m.door_y());
     unit->goal_x = m.door_x();
     unit->goal_y = m.door_y();

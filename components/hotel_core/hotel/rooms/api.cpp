@@ -228,6 +228,7 @@ void set_unit(Hotel& h, const msg::SetUnit& r, api::Answer<msg::Done> answer) {
         if (unit.invisible) return send_room(room, RoomUserRemoveComposer{unit.id});
         if (room.model_data) {
             unit.path.clear();
+            unit.wanted.reset();
             unit.x = unit.goal_x = room.model_data->door_x();
             unit.y = unit.goal_y = room.model_data->door_y();
             unit.z = tile_stack_height(room, unit.x, unit.y);

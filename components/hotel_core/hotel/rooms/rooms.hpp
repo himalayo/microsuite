@@ -11,6 +11,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -58,6 +59,9 @@ struct RoomUnit {
     double prev_z = 0;
     int32_t goal_x = 0, goal_y = 0;
     std::vector<uint16_t> path;  // tiles (y * width + x) still to walk, the next one last
+    // Where a user clicked: walked to from the next tick, its path found then (want_to_walk). Until then goal and path are the
+    // old ones; whatever stops or sends the unit elsewhere first drops it.
+    std::optional<std::pair<int32_t, int32_t>> wanted;
     bool moving = false;         // the "mv" status: stepping from prev to x, y, z
     bool leaving_by_door = false;  // stepped onto the door: out of the room on the next tick, as Arcturus's RoomUnitKick
 

@@ -499,6 +499,25 @@ void walking() {
     tick();
     tick();
     CHECK(fake::sent.empty());
+    // Clicks are walked to on the tick, the last one only: nothing found in the handler, and one path for them all.
+    hotel::RoomUnit* fu = room->unit_of(*frank);
+    walk_to(81, 0, 2);
+    walk_to(81, 2, 3);
+    CHECK(fu->path.empty() && fu->wanted == std::make_pair(2, 3) && fu->goal_x == 2 && fu->goal_y == 4);
+    tick();
+    st = statuses(80);
+    CHECK(st.size() == 1 && st[0].status == "/flatctrl 0/mv 2,3,1.0/" && !fu->wanted && fu->goal_y == 3);
+    tick();
+    tick();
+    CHECK(fake::sent.empty());
+    // A click, then sitting down before the tick: the sit stops the walk, as Arcturus's stopWalking.
+    walk_to(81, 2, 4);
+    send_from(81, in::SIT, {});
+    CHECK(!fu->wanted && fu->sitting);
+    tick();
+    for (const Status& s : statuses(80)) CHECK(s.status.find("mv") == std::string::npos);
+    CHECK(fu->x == 2 && fu->y == 3 && fu->sitting);
+    tick();
     // Malformed: closed.
     CHECK(!hotel::on_message(g_hotel, 81, packet_with(in::WALK, i32_body(1))));
 

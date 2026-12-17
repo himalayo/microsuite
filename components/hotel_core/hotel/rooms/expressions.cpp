@@ -6,6 +6,7 @@
 #include "hotel/rooms/entry.hpp"
 #include "hotel/rooms/furniture.hpp"
 #include "hotel/rooms/pathfinding.hpp"
+#include "hotel/rooms/walking.hpp"
 #include "hotel/users/users.hpp"
 
 namespace hotel {
@@ -144,8 +145,9 @@ bool on_sign(Hotel&, Connection& c, Reader& r) {
 bool on_sit(Hotel&, Connection& c, Reader&) {
     const auto [room, unit] = in_room(c);
     if (!unit) return true;
-    if (!unit->path.empty() || unit->moving) {  // Arcturus's stopWalking
+    if (has_way(*unit) || unit->moving) {  // Arcturus's stopWalking
         unit->path.clear();
+        unit->wanted.reset();
         unit->moving = false;
         unit->goal_x = unit->x;
         unit->goal_y = unit->y;
@@ -160,7 +162,7 @@ bool on_look_at(Hotel&, Connection& c, Reader& r) {
     const int32_t y = r.i32();
     if (!r.ok()) return false;
     const auto [room, unit] = in_room(c);
-    if (!unit || !room->model_data || !unit->path.empty() || unit->moving || is_idle(*unit)) return true;
+    if (!unit || !room->model_data || has_way(*unit) || unit->moving || is_idle(*unit)) return true;
     const RoomModel& m = *room->model_data;
     if ((x == unit->x && y == unit->y) || x < 0 || y < 0 || x >= m.width() || y >= m.height()) return true;
     // Arcturus's lookAtPoint: the body turns too when standing; the head only as far as one step from the body.

@@ -11,11 +11,17 @@
 
 namespace hotel {
 
-// [int32 x][int32 y]
+// [int32 x][int32 y]: walked to from the next tick (want_to_walk).
 bool on_walk(Hotel& h, Connection& c, Reader& r);
 
 // Arcturus's setGoalLocation: the unit walks to (x, y) from where it stands, on a new path; with none, its goal is where it stands.
+// Drops a click not yet walked to (want_to_walk).
 void walk_to(Room& room, RoomUnit& unit, int32_t x, int32_t y);
+// A user's click: walk_to (x, y) on the next tick, before its step, so the path is found once however many clicks come between
+// two ticks, and never in the packet's handler. Arcturus finds it at once; the client sees it the same, on the tick's status.
+void want_to_walk(RoomUnit& unit, int32_t x, int32_t y);
+// On its way somewhere: a path to walk, or a click to walk to (Arcturus's path not empty, for a user).
+inline bool has_way(const RoomUnit& u) { return !u.path.empty() || u.wanted.has_value(); }
 
 // The unit's part of a room tick: its next step, or its stop. True when its status changed (a step, an arrival, a turn of the head
 // asked for since the last tick), for the tick's RoomUserStatus. A step tells UnitWalkedOff and UnitWalkedOn (hotel/events.hpp), for

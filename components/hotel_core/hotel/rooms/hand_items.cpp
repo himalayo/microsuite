@@ -44,7 +44,8 @@ bool advance(Room& room, Room::HandOver& w, bool started) {
     RoomUnit* giver = unit_by_id(room, w.giver);
     RoomUnit* target = unit_by_id(room, w.target);
     if (!giver || !target) return false;
-    if (started && (giver->goal_x != w.goal_x || giver->goal_y != w.goal_y)) return false;  // walked elsewhere: called off
+    // Walked elsewhere, or clicked to (a click is walked to after this, on the tick's steps): called off.
+    if (started && (giver->wanted || giver->goal_x != w.goal_x || giver->goal_y != w.goal_y)) return false;
     bool way = false;
     if (const auto goal = closest_adjacent_tile(room, *giver, target->x, target->y)) {
         walk_to(room, *giver, goal->first, goal->second);
