@@ -29,11 +29,13 @@ struct Open {
 };
 
 // The search's scratch, grown to the biggest room searched and kept for the next search: a nibble per tile (the direction it was
-// reached in), its cost so far, whether it is done, and the tiles waiting.
+// reached in), its cost so far, whether it is done, and the tiles waiting. Between searches every tile is as new (no direction,
+// NO_COST, not done): a search puts back the tiles it reached (g_reached), so it never clears the room's worth.
 std::vector<uint8_t> g_came_from;
 std::vector<uint16_t> g_cost;
 std::vector<uint8_t> g_done;
 std::vector<Open> g_open;
+std::vector<uint16_t> g_reached;
 
 uint8_t came_from(uint32_t i) { return (g_came_from[i / 2] >> (i % 2 * 4)) & 0xF; }
 void set_came_from(uint32_t i, uint8_t v) {
@@ -79,28 +81,71 @@ bool can_step(const Room& room, int32_t x, int32_t y, int32_t nx, int32_t ny, in
 
 namespace {
 
+// Puts back the tiles a search reached, as it ends.
+struct PutBack {
+    ~PutBack() {
+        for (const uint16_t i : g_reached) {
+            g_cost[i] = NO_COST;
+            g_came_from[i / 2] = uint8_t(g_came_from[i / 2] | 0xF << (i % 2 * 4));
+            g_done[i / 8] = uint8_t(g_done[i / 8] & ~(1 << (i % 8)));
+        }
+        g_reached.clear();
+        g_open.clear();
+    }
+};
+
+// Another unit stands on the tile, and the search may not cross it: more than 2 tiles from the door, and with walk_through only
+// on the goal.
+bool blocked_by_unit(const Room& room, const RoomUnit& unit, int32_t x, int32_t y, int32_t gx, int32_t gy, bool walk_through) {
+    const RoomModel& m = *room.model_data;
+    const int32_t dx = x - m.door_x(), dy = y - m.door_y();
+    if (dx * dx + dy * dy <= 4 || !has_other_unit(room, unit, x, y)) return false;  // within 2 of the door: never blocked
+    return !walk_through || (x == gx && y == gy);
+}
+
+// Whether the search could reach the goal at all: the last step is onto it from a tile beside it, the start or one the search could
+// stand on, and that step allowed. Without one the search would look at every tile it can reach before giving up, which is what a
+// click on furniture or a wall would cost. Only what the search itself checks, so a path it finds is never refused.
+bool goal_has_way_in(const Room& room, const RoomUnit& unit, int32_t gx, int32_t gy, bool walk_through) {
+    const RoomModel& m = *room.model_data;
+    if (blocked_by_unit(room, unit, gx, gy, gx, gy, walk_through)) return false;
+    for (uint8_t d = 0; d < 8; d++) {
+        if (d % 2 && !room.move_diagonally) continue;
+        const int32_t x = gx - DX[d], y = gy - DY[d];  // a step in direction d from (x, y) lands on the goal
+        if (x < 0 || y < 0 || x >= m.width() || y >= m.height()) continue;
+        if (x != unit.x || y != unit.y) {
+            if (!is_tile(m, x, y)) continue;
+            const TileState state = tile_state(room, x, y);
+            if (state == TileState::Invalid || state == TileState::Blocked || state == TileState::Sit || state == TileState::Lay) continue;
+            if (blocked_by_unit(room, unit, x, y, gx, gy, walk_through)) continue;
+        }
+        if (can_step(room, x, y, gx, gy, d, gx, gy)) return true;
+    }
+    return false;
+}
+
 // Arcturus's findPath, as one search: walk_through lets units' tiles be crossed, all but the goal's.
 std::vector<uint16_t> search(const Room& room, const RoomUnit& unit, int32_t gx, int32_t gy, bool walk_through) {
     const RoomModel& m = *room.model_data;
     const int32_t w = m.width();
     const uint32_t tiles = uint32_t(w) * uint32_t(m.height());
-    g_came_from.assign((tiles + 1) / 2, 0xFF);
-    g_cost.assign(tiles, NO_COST);
-    g_done.assign((tiles + 7) / 8, 0);
-    g_open.clear();
+    if (g_cost.size() < tiles) {  // grown as new: no direction, no cost, not done
+        g_came_from.resize((tiles + 1) / 2, 0xFF);
+        g_cost.resize(tiles, NO_COST);
+        g_done.resize((tiles + 7) / 8, 0);
+    }
+    if (!goal_has_way_in(room, unit, gx, gy, walk_through)) return {};
+    const PutBack put_back;
     const auto index = [w](int32_t x, int32_t y) { return uint16_t(y * w + x); };
     const auto estimate = [gx, gy](int32_t x, int32_t y, uint32_t cost) {
         return cost + STRAIGHT_COST * uint32_t(std::abs(x - gx) + std::abs(y - gy));
     };
-    const auto blocked_by_unit = [&](int32_t x, int32_t y) {
-        const int32_t dx = x - m.door_x(), dy = y - m.door_y();
-        if (dx * dx + dy * dy <= 4 || !has_other_unit(room, unit, x, y)) return false;  // within 2 of the door: never blocked
-        return !walk_through || (x == gx && y == gy);
-    };
     uint32_t queued = 0;
     const auto queue = [&](int32_t x, int32_t y, uint32_t cost) {
-        g_cost[index(x, y)] = uint16_t(cost);
-        g_open.push_back({estimate(x, y, cost), queued++, index(x, y)});
+        const uint16_t i = index(x, y);
+        if (g_cost[i] == NO_COST) g_reached.push_back(i);
+        g_cost[i] = uint16_t(cost);
+        g_open.push_back({estimate(x, y, cost), queued++, i});
         std::ranges::push_heap(g_open, std::greater<>{});
     };
     set_came_from(index(unit.x, unit.y), START);
@@ -127,7 +172,7 @@ std::vector<uint16_t> search(const Room& room, const RoomUnit& unit, int32_t gx,
             if (nx < 0 || ny < 0 || nx >= w || ny >= m.height() || done(index(nx, ny))) continue;
             const uint32_t cost = g_cost[at] + (d % 2 ? DIAGONAL_COST : STRAIGHT_COST);
             if (cost >= g_cost[index(nx, ny)]) continue;
-            if (!can_step(room, x, y, nx, ny, d, gx, gy) || blocked_by_unit(nx, ny)) continue;
+            if (!can_step(room, x, y, nx, ny, d, gx, gy) || blocked_by_unit(room, unit, nx, ny, gx, gy, walk_through)) continue;
             set_came_from(index(nx, ny), d);
             queue(nx, ny, cost);
         }

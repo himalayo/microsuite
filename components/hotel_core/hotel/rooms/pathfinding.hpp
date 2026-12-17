@@ -6,7 +6,9 @@
 // along x and along y. That estimate overrates straight steps, so the path steps diagonally towards the goal first and then
 // straight, the way Habbo walks; among equal tiles the first found is taken, neighbours in Arcturus's order. Not Arcturus's quirks:
 // a tile it could not step onto from one side it never tries from another. The search needs, a tile, 4 bits (where it was reached
-// from), its cost so far and a bit, and the tiles waiting, shared by all searches and only used during one.
+// from), its cost so far and a bit, and the tiles waiting, shared by all searches and only used during one; a search puts back only
+// the tiles it reached, so a short walk in a big room costs a short search. A goal no step could end on (furniture, a wall, a tile
+// another unit stands on) is refused before searching, with the answer the search would have given.
 #pragma once
 
 #include <cstdint>
