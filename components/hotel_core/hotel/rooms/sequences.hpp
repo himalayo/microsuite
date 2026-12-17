@@ -48,6 +48,32 @@ struct ChatSequence {
     static void after(Hotel& h, RoomChatLine& l, const core::Outcome& outcome);
 };
 
+// ---- rooms.Walk: a user clicks a tile to walk to (hAPI's spec, "Catalogue"; hotel/rooms/walking.cpp) ----
+
+struct RoomWalk {
+    int32_t room_id = 0;
+    int32_t user_id = 0;
+    int32_t x = 0, y = 0;  // the tile clicked
+};
+
+struct WalkSequence {
+    using Key = int32_t;  // the walker
+    using Fields = RoomWalk;
+    enum class Step : uint8_t {
+        Checking,  // the room's own (rooms): CANCEL FROZEN, LEAVING, NOWHERE (not a tile, or the one they stand on)
+        Claiming,  // plugins and wired: MODIFY x, y (Arcturus's RoomUnitSetGoalEvent.setGoal), CLAIM, or CANCEL
+    };
+    static constexpr size_t STEPS = 2;
+    enum Reason : int32_t { FROZEN = 1, LEAVING, NOWHERE, PLUGIN, WIRED };
+    static constexpr int64_t DEADLINE_US = 500'000;  // a room tick: a walk held longer is felt
+
+    static Key key_of(const RoomWalk& w) { return w.user_id; }
+    static int64_t deadline_us(Step) { return DEADLINE_US; }
+    static bool recheck(Hotel& h, const RoomWalk& w);  // the walker is still in the room they clicked in
+    static void commit(Hotel& h, RoomWalk& w, const core::Outcome& outcome);
+    static void after(Hotel&, RoomWalk&, const core::Outcome&) {}
+};
+
 // ---- what the rooms tell once it is done ----
 
 // The user said something in the room (Talk, Shout or Whisper; to: who a whisper was to, otherwise 0), as they wrote it, and what
@@ -63,7 +89,8 @@ struct ChatSaid {
 
 // ---- the rooms' asynchronous bus: every move of their sequences, and what is told once they are done, in one order ----
 
-using RoomAsyncEvents = core::AsyncEventBus<Hotel, core::SequenceEvent<ChatSequence>, ChatSaid>;
+using RoomAsyncEvents = core::AsyncEventBus<Hotel, core::SequenceEvent<ChatSequence>, core::SequenceEvent<WalkSequence>, ChatSaid>;
 using ChatSequences = core::Sequences<Hotel, ChatSequence, RoomAsyncEvents>;
+using WalkSequences = core::Sequences<Hotel, WalkSequence, RoomAsyncEvents>;
 
 }  // namespace hotel

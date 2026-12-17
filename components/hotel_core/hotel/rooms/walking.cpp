@@ -30,22 +30,58 @@ void teleport_to(Room& room, RoomUnit& unit, int32_t x, int32_t y) {
     send_status(room, unit);
 }
 
+// ---- rooms.Walk (hotel/rooms/sequences.hpp) ----
+
+struct Walker {
+    Room* room = nullptr;
+    RoomUnit* unit = nullptr;
+};
+
+Walker walker_of(Hotel& h, const RoomWalk& w) {
+    User* u = h.users.find_by_id(w.user_id);
+    Room* room = u ? u->room : nullptr;
+    RoomUnit* unit = room && room->id == w.room_id && room->model_data ? room->unit_of(*u) : nullptr;
+    return unit ? Walker{room, unit} : Walker{};
+}
+
+// Arcturus's RoomUserWalkEvent checks, in its order: frozen or on the way out, then (unless teleporting) a tile, not its own.
+core::Reply on_checking(Hotel& h, RoomWalk& w, core::Ticket) {
+    const Walker k = walker_of(h, w);
+    if (!k.unit) return core::Reply::now();  // the re-check aborts it
+    const RoomUnit& u = *k.unit;
+    if (u.leaving_by_door) return core::Reply::now({core::Verdict::Cancel, WalkSequence::LEAVING});
+    if (!u.can_walk) return core::Reply::now({core::Verdict::Cancel, WalkSequence::FROZEN});
+    if (u.teleport) return core::Reply::now();
+    if ((w.x == u.x && w.y == u.y) || !is_tile(*k.room->model_data, w.x, w.y))
+        return core::Reply::now({core::Verdict::Cancel, WalkSequence::NOWHERE});
+    return core::Reply::now();
+}
+
 }  // namespace
 
-bool on_walk(Hotel&, Connection& c, Reader& r) {
+bool on_walk(Hotel& h, Connection& c, Reader& r) {
     const int32_t x = r.i32();
     const int32_t y = r.i32();
     if (!r.ok()) return false;
     Room* room = c.user->room;
     RoomUnit* unit = room ? room->unit_of(*c.user) : nullptr;
-    if (!unit || !room->model_data || unit->leaving_by_door || !unit->can_walk) return true;
-    if (unit->teleport) return teleport_to(*room, *unit, x, y), true;
-    if (x == unit->x && y == unit->y) return true;
-    if (!is_tile(*room->model_data, x, y)) return true;
-    if (is_idle(*unit)) un_idle(*room, *unit);
-    want_to_walk(*unit, x, y);
+    if (!unit || !room->model_data) return true;
+    h.rooms.walk.start(RoomWalk{.room_id = room->id, .user_id = c.user->id, .x = x, .y = y});
     return true;
 }
+
+bool WalkSequence::recheck(Hotel& h, const RoomWalk& w) { return walker_of(h, w).unit != nullptr; }
+
+void WalkSequence::commit(Hotel& h, RoomWalk& w, const core::Outcome& outcome) {
+    if (outcome.kind != core::Outcome::Kind::Committed) return;
+    const Walker k = walker_of(h, w);
+    if (!k.unit) return;
+    if (k.unit->teleport) return teleport_to(*k.room, *k.unit, w.x, w.y);
+    if (is_idle(*k.unit)) un_idle(*k.room, *k.unit);
+    want_to_walk(*k.unit, w.x, w.y);
+}
+
+void listen_walking(Hotel& h) { h.rooms.walk.join(WalkSequence::Step::Checking, on_checking); }
 
 void want_to_walk(RoomUnit& unit, int32_t x, int32_t y) { unit.wanted = {x, y}; }
 

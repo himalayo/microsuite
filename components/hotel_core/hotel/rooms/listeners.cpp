@@ -7,6 +7,7 @@
 #include "hotel/rooms/composers.hpp"
 #include "hotel/rooms/entry.hpp"
 #include "hotel/rooms/expressions.hpp"
+#include "hotel/rooms/walking.hpp"
 #include "hotel/users/composers.hpp"
 #include "hotel/users/users.hpp"
 
@@ -58,6 +59,7 @@ void show_user_data(User& u, bool show_alone) {
 
 void listen_rooms(Hotel& h) {
     listen_chat(h);
+    listen_walking(h);
     h.events.listen<UserLoggingIn>(on_logging_in);
     h.events.listen<UserLoggedOut>(on_logged_out);
     h.events.listen<UserRemoving>(rooms_on_user_removing);

@@ -294,6 +294,7 @@ public:
     // the features take part in. The bus first: the sequences listen to it.
     RoomAsyncEvents async_events;
     ChatSequences chat{async_events};
+    WalkSequences walk{async_events};
 
 private:
     std::function<void(int32_t)> on_change_;

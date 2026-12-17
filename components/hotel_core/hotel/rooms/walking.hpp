@@ -11,8 +11,10 @@
 
 namespace hotel {
 
-// [int32 x][int32 y]: walked to from the next tick (want_to_walk).
+// [int32 x][int32 y]: starts a rooms.Walk (hotel/rooms/sequences.hpp), walked to from the next tick once it commits.
 bool on_walk(Hotel& h, Connection& c, Reader& r);
+// rooms.Walk's own participants: the room's checks.
+void listen_walking(Hotel& h);
 
 // Arcturus's setGoalLocation: the unit walks to (x, y) from where it stands, on a new path; with none, its goal is where it stands.
 // Drops a click not yet walked to (want_to_walk).
