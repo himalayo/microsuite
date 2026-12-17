@@ -77,6 +77,12 @@ public:
         }
         return *this;
     }
+    // An IEEE 754 float, big-endian: Java's DataOutputStream.writeFloat, the clients' readFloat.
+    Writer& f32(float v) {
+        uint32_t bits = 0;
+        std::memcpy(&bits, &v, sizeof bits);
+        return i32(int32_t(bits));
+    }
     // An IEEE 754 double, big-endian: Java's DataOutputStream.writeDouble, Nitro's readDouble.
     Writer& f64(double v) {
         uint64_t bits = 0;

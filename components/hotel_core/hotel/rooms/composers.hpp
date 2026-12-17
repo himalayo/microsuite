@@ -70,13 +70,29 @@ private:
     std::string_view type_, value_;
 };
 
+// [int32 level] in Nitro v1; WIN63's YouAreController names the room first.
 class RoomRightsComposer : public Composer {
 public:
-    explicit RoomRightsComposer(int32_t level) : Composer(packets::out::ROOM_RIGHTS), level_(level) {}
+    RoomRightsComposer(int32_t room_id, int32_t level) : Composer(packets::out::ROOM_RIGHTS), room_id_(room_id), level_(level) {}
 protected:
-    void body(Writer& w) const override { w.i32(level_); }
+    void body(Writer& w) const override {
+        if (w.revision() == Revision::Win63) w.i32(room_id_);
+        w.i32(level_);
+    }
 private:
-    int32_t level_;
+    int32_t room_id_, level_;
+};
+
+// Empty in Nitro v1; WIN63 names the room ([int32 room]): ROOM_OPEN (OpenConnection) and ROOM_OWNER (YouAreOwner).
+class RoomIdOnWin63Composer : public Composer {
+public:
+    RoomIdOnWin63Composer(uint16_t header, int32_t room_id) : Composer(header), room_id_(room_id) {}
+protected:
+    void body(Writer& w) const override {
+        if (w.revision() == Revision::Win63) w.i32(room_id_);
+    }
+private:
+    int32_t room_id_;
 };
 
 // [int32 room][int32 n]([int32 user][str name])*: the users with rights in the room (Arcturus's RoomRightsListComposer), those the
@@ -198,13 +214,18 @@ protected:
 };
 
 // [str name] Arcturus's HideDoorbellComposer: to the one let in, with "" (the doorbell answered, or nobody needed it), and to those in
-// the room with the name of one no longer waiting at it.
+// the room with the name of one no longer waiting at it. WIN63's FlatAccessible names the room first.
 class HideDoorbellComposer : public Composer {
 public:
-    explicit HideDoorbellComposer(std::string_view name = "") : Composer(packets::out::HIDE_DOORBELL), name_(name) {}
+    explicit HideDoorbellComposer(int32_t room_id, std::string_view name = "")
+        : Composer(packets::out::HIDE_DOORBELL), room_id_(room_id), name_(name) {}
 protected:
-    void body(Writer& w) const override { w.str(name_); }
+    void body(Writer& w) const override {
+        if (w.revision() == Revision::Win63) w.i32(room_id_);
+        w.str(name_);
+    }
 private:
+    int32_t room_id_;
     std::string_view name_;
 };
 
@@ -247,13 +268,38 @@ private:
     int32_t code_;
 };
 
+// [int32 x][int32 y][int32 direction]: the door, for the floor plan editor (Arcturus's FloorPlanEditorDoorSettingsComposer), and in
+// WIN63 also as a room is entered (Habbo's RoomEntryTile).
+class RoomEntryTileComposer : public Composer {
+public:
+    explicit RoomEntryTileComposer(const RoomModel& m) : Composer(packets::out::ROOM_ENTRY_TILE), m_(m) {}
+protected:
+    void body(Writer& w) const override { w.i32(m_.door_x()).i32(m_.door_y()).i32(m_.door_direction()); }
+private:
+    const RoomModel& m_;
+};
+
+// [int32 n]([str name][str alias])*: the furniture aliases WIN63's client asks for at login. The hotel has none; Nitro v1 asks with
+// the header Arcturus reads as the room's heightmap request (on_furniture_aliases).
+class FurnitureAliasesComposer : public Composer {
+public:
+    FurnitureAliasesComposer() : Composer(packets::out::FURNITURE_ALIASES) {}
+protected:
+    void body(Writer& w) const override { w.i32(0); }
+};
+
 // The heightmap itself (Arcturus's RoomHeightMapComposer, Nitro's FloorHeightMap).
 class RoomHeightMapComposer : public Composer {
 public:
     RoomHeightMapComposer(const RoomModel& m, int32_t wall_height)
         : Composer(packets::out::ROOM_HEIGHT_MAP), m_(m), wall_height_(wall_height) {}
 protected:
-    void body(Writer& w) const override { w.boolean(true).i32(wall_height_).str(m_.heightmap()); }
+    void body(Writer& w) const override {
+        w.boolean(true).i32(wall_height_).str(m_.heightmap());
+        // WIN63's FloorHeightMap goes on: the hidden areas (none: the hotel has no area hide furni), and where the camera starts,
+        // on the door, as turbo-cloud starts it.
+        if (w.revision() == Revision::Win63) w.i32(0).i32(m_.door_x()).i32(m_.door_y()).f32(float(m_.door_z()));
+    }
 private:
     const RoomModel& m_;
     int32_t wall_height_;

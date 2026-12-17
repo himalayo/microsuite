@@ -90,13 +90,13 @@ void kick_from_room(Hotel& h, Room& room, User& target, bool told) {
 int32_t send_rights(Hotel& h, User& u, Room& room) {
     int32_t level = RIGHTS_NONE;
     if (is_room_owner(room, u)) {
-        send_to(u, Composer{packets::out::ROOM_OWNER});
+        send_to(u, RoomIdOnWin63Composer{packets::out::ROOM_OWNER, room.id});
         level = RIGHTS_MODERATOR;
     } else {
         if (has_rights(room, u)) level = RIGHTS_RIGHTS;
         h.rooms.events.publish(h, RightsFiguring{room, u, level});
     }
-    send_to(u, RoomRightsComposer{level});
+    send_to(u, RoomRightsComposer{room.id, level});
     if (RoomUnit* unit = room.unit_of(u)) {
         unit->rights_level = level;
         unit->status_changed = true;
@@ -188,7 +188,7 @@ bool on_take_all_rights(Hotel& h, Connection& c, Reader& r) {
             // Arcturus's RoomUserRemoveRightsComposer is [room][user], but Nitro reads the header as NoSuchFlat, [room] alone:
             // the user would be bytes it never reads.
             send_room(room, RoomIdComposer{packets::out::ROOM_USER_REMOVE_RIGHTS, room.id});
-            send_to(*target, RoomRightsComposer{RIGHTS_NONE});
+            send_to(*target, RoomRightsComposer{room.id, RIGHTS_NONE});
         }
     remove_all_rights(h, room);
     return true;
@@ -304,9 +304,9 @@ bool on_doorbell(Hotel& h, Connection& c, Reader& r) {
     Room& room = *c.user->room;
     User* target = h.users.find_by_username(name);
     if (!target || !target->online() || target->room_state.room_queue != room.id) return true;
-    send_room(room, HideDoorbellComposer{target->username()});  // Arcturus's removeFromQueue
+    send_room(room, HideDoorbellComposer{room.id, target->username()});  // Arcturus's removeFromQueue
     if (let_in) {
-        send_to(*target, HideDoorbellComposer{});
+        send_to(*target, HideDoorbellComposer{room.id});
         enter_room_past_checks(h, *target, room);
     } else {
         send_to(*target, RoomAccessDeniedComposer{});

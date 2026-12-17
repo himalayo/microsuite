@@ -22,7 +22,7 @@ void route_rooms(Router& router) {
     router.add(in::GET_ROOM_ENTRY_TILE, on_room_entry_tile);
     router.add(in::GET_GUEST_ROOM, on_get_guest_room);
     router.add(in::ROOM_ENTER, on_room_enter);
-    router.add(in::FURNITURE_ALIASES, on_room_entry_data);
+    router.add(in::FURNITURE_ALIASES, on_furniture_aliases);
     router.add(in::ROOM_ENTRY_DATA, on_room_entry_data);
     router.add(in::HOTEL_VIEW, on_hotel_view);
     router.add(in::WALK, on_walk);

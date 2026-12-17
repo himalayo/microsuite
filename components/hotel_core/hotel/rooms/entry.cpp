@@ -98,16 +98,31 @@ void to_hotel_view(Hotel& h, User& u) {
     send_to(u, Composer{packets::out::HOTEL_VIEW});
 }
 
-// The rest of Arcturus's openRoom, once the room has its model.
+void enter_room(Hotel& h, User& u, Room& room);  // below
+
+// The room itself: its maps, then the user in it with its units and furniture. Nitro v1 asks for it once the room is ready; WIN63 has
+// no such request, and gets it unasked (send_room_open).
+void send_room_contents(Hotel& h, User& u, Room& room) {
+    send_to(u, RoomRelativeMapComposer{room});
+    send_to(u, RoomHeightMapComposer{*room.model_data, room.wall_height});
+    enter_room(h, u, room);
+}
+
+// The rest of Arcturus's openRoom, once the room has its model. To a WIN63 client, in Habbo's order: RoomReady, the entry tile, the
+// room's properties, then the room itself, as turbo-cloud sends it.
 void send_room_open(Hotel& h, User& u, Room& room) {
-    send_to(u, Composer{packets::out::ROOM_OPEN});
+    const Connection* c = connection_of(u);
+    const bool win63 = c && c->revision == Revision::Win63;
+    send_to(u, RoomIdOnWin63Composer{packets::out::ROOM_OPEN, room.id});
     send_to(u, RoomReadyComposer{room.model_data->name(), room.id});
+    if (win63) send_to(u, RoomEntryTileComposer{*room.model_data});
     if (room.paper_wall != "0.0") send_to(u, RoomPaintComposer{"wallpaper", room.paper_wall});
     if (room.paper_floor != "0.0") send_to(u, RoomPaintComposer{"floor", room.paper_floor});
     send_to(u, RoomPaintComposer{"landscape", room.paper_landscape});
     send_rights(h, u, room);
     send_to(u, RoomScoreComposer{room.score, may_vote(room, u)});
     send_to(u, RoomEventComposer{});
+    if (win63) send_room_contents(h, u, room);
     // Arcturus progresses RoomEntry here for a room of another's the user has not visited, but with hotel.room.enter.logs on (the
     // base data's setting) its logEnter has already marked the room visited by then, so it never does: neither does this.
 }
@@ -133,10 +148,10 @@ void open_with_items(Hotel& h, User& u, Room& room) {
 void open_room(Hotel& h, User& u, Room& room) {
     log_visit(u, room);
     if (u.room_state.room_queue > 0) {  // let in at the doorbell: no longer waiting there
-        if (Room* queued = h.rooms.find(u.room_state.room_queue)) send_room(*queued, HideDoorbellComposer{u.username()});
+        if (Room* queued = h.rooms.find(u.room_state.room_queue)) send_room(*queued, HideDoorbellComposer{queued->id, u.username()});
     }
     u.room_state.room_queue = 0;
-    send_to(u, HideDoorbellComposer{});
+    send_to(u, HideDoorbellComposer{room.id});
     if (room.user_count() >= room.users_max && u.rank().full_rooms != Access::Yes && !is_room_owner(room, u))
         return send_to(u, RoomEnterErrorComposer{RoomEnterErrorComposer::FULL});
     u.room_state.loading_room = room.id;
@@ -256,7 +271,7 @@ void rooms_on_user_removing(Hotel& h, const UserRemoving& e) {
     leave_room(h, e.user, false, false);
     e.user.room_state.removed_from = {};
     if (const int32_t queued = std::exchange(e.user.room_state.room_queue, 0))
-        if (Room* room = h.rooms.find(queued)) send_room(*room, HideDoorbellComposer{e.user.username()});
+        if (Room* room = h.rooms.find(queued)) send_room(*room, HideDoorbellComposer{room->id, e.user.username()});
 }
 
 void rooms_on_user_renamed(Hotel& h, const UserRenamed& e) {
@@ -300,7 +315,7 @@ void clear_inactive_rooms(Hotel& h) {
 
 void enter_room_past_checks(Hotel& h, User& u, Room& room) {
     if (banned_from(room, u)) return send_to(u, RoomEnterErrorComposer{RoomEnterErrorComposer::BANNED});
-    if (u.room_state.room_queue != room.id) send_room(room, HideDoorbellComposer{u.username()});
+    if (u.room_state.room_queue != room.id) send_room(room, HideDoorbellComposer{room.id, u.username()});
     open_room(h, u, room);
 }
 
@@ -342,7 +357,7 @@ bool on_room_enter(Hotel& h, Connection& c, Reader& r) {
     }
     // Arcturus takes the user out of the room's doorbell queue first, unless it is the one they wait at, which tells those in the
     // room whether or not they were in it.
-    if (u.room_state.room_queue != room->id) send_room(*room, HideDoorbellComposer{u.username()});
+    if (u.room_state.room_queue != room->id) send_room(*room, HideDoorbellComposer{room->id, u.username()});
     if (is_room_owner(*room, u) || room->state == RoomState::Open || u.rank().enter_any_room == Access::Yes || has_rights(*room, u)) {
         open_room(h, u, *room);
     } else if (room->state == RoomState::Locked) {
@@ -378,9 +393,15 @@ bool on_room_entry_data(Hotel& h, Connection& c, Reader&) {
     if (u.room_state.loading_room == 0) return true;
     Room* room = h.rooms.find(u.room_state.loading_room);
     if (!room || !room->model_data) return true;  // asked before RoomReady: the model is still on its way
-    send(c, RoomRelativeMapComposer{*room});
-    send(c, RoomHeightMapComposer{*room->model_data, room->wall_height});
-    enter_room(h, u, *room);
+    send_room_contents(h, u, *room);
+    return true;
+}
+
+// Nitro v1's FurnitureAliases is the header Arcturus takes for the room's heightmap request; WIN63's GetFurnitureAliases, at login,
+// is what it says, and its room comes unasked.
+bool on_furniture_aliases(Hotel& h, Connection& c, Reader& r) {
+    if (c.revision != Revision::Win63) return on_room_entry_data(h, c, r);
+    send(c, FurnitureAliasesComposer{});
     return true;
 }
 
@@ -393,7 +414,7 @@ bool on_hotel_view(Hotel& h, Connection& c, Reader&) {
     // Waiting at a doorbell: no longer. (Arcturus leaves the user's queued room set, so letting them in later would still tell that
     // room; so does this.)
     if (u.room_state.room_queue != 0) {
-        if (Room* queued = h.rooms.find(u.room_state.room_queue)) send_room(*queued, HideDoorbellComposer{u.username()});
+        if (Room* queued = h.rooms.find(u.room_state.room_queue)) send_room(*queued, HideDoorbellComposer{queued->id, u.username()});
         else u.room_state.room_queue = 0;
         send(c, Composer{packets::out::HOTEL_VIEW});
     }

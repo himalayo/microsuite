@@ -22,9 +22,17 @@
 
 namespace hotel {
 
+// Empty in Nitro v1. WIN63's AuthenticationOK: [int32 account][int32 n][int16 suggested login action]*[int32 identity], the user's
+// id as both, as turbo-cloud sends it, and no login actions (the hotel has no new user flow to suggest).
 class SecureLoginOKComposer : public Composer {
 public:
-    SecureLoginOKComposer() : Composer(packets::out::SECURE_LOGIN_OK) {}
+    explicit SecureLoginOKComposer(int32_t user_id) : Composer(packets::out::SECURE_LOGIN_OK), user_id_(user_id) {}
+protected:
+    void body(Writer& w) const override {
+        if (w.revision() == Revision::Win63) w.i32(user_id_).i32(0).i32(user_id_);
+    }
+private:
+    int32_t user_id_;
 };
 
 class UserHomeRoomComposer : public Composer {
@@ -64,6 +72,9 @@ protected:
             .str("01-01-1970 00:00:00")
             .boolean(user_.allow_name_change())
             .boolean(false);
+        // WIN63's UserObject goes on: trade locked, name colour (none), respect replenishes left (the hotel has none to give) and
+        // the respect a day.
+        if (w.revision() == Revision::Win63) w.boolean(false).str("").i32(0).i32(int32_t(User::DAILY_RESPECT));
     }
 private:
     User& user_;
@@ -249,6 +260,9 @@ protected:
     void body(Writer& w) const override {
         w.i32(s_.volume_system).i32(s_.volume_furni).i32(s_.volume_trax);
         w.boolean(s_.old_chat).boolean(s_.block_room_invites).boolean(s_.block_camera_follow).i32(s_.ui_flags).i32(s_.chat_color);
+        // WIN63's AccountPreferences goes on with the wired editor's: no menu or inspect button, play test off, the variable syntax
+        // mode turbo-cloud starts a user with (1), and wired whispers on. What comes after those the client reads only if sent.
+        if (w.revision() == Revision::Win63) w.boolean(false).boolean(false).boolean(false).i32(1).boolean(false);
     }
 
 private:
@@ -457,6 +471,10 @@ private:
     std::span<const Achievement> achievements_;
 };
 
+// WIN63's achievement data ends with the achievement's state, a short: enabled (Habbo's and turbo-cloud's 1), as every achievement the
+// hotel lists is.
+constexpr int16_t ACHIEVEMENT_ENABLED = 1;
+
 // The achievements window: every achievement with the user's progress in it, as Arcturus's AchievementListComposer. Per achievement
 // [int32 id][int32 level][str badge][int32 progress at the start of the level][int32 progress needed][int32 reward amount]
 // [int32 reward type][int32 progress][bool final level reached][str category][str sub-category, unused][int32 level count]
@@ -481,6 +499,7 @@ protected:
             w.i32(s.next ? s.next->reward_amount : -1).i32(s.next ? s.next->reward_type : -1);
             w.i32(std::max<int32_t>(progress, 0)).boolean(s.achieved);
             w.str(a.category).str("").i32(s.level_count).i32(s.achieved ? 1 : 0);
+            if (w.revision() == Revision::Win63) w.i16(ACHIEVEMENT_ENABLED);
         }
         w.str("");
     }
@@ -510,6 +529,7 @@ protected:
         w.i32(s.next ? s.next->reward_amount : 0).i32(s.next ? s.next->reward_type : 0);
         w.i32(std::max<int32_t>(progress, 0)).boolean(s.achieved);
         w.str(a_.category).str("").i32(s.level_count).i32(0);
+        if (w.revision() == Revision::Win63) w.i16(ACHIEVEMENT_ENABLED);
     }
 
 private:

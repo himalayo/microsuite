@@ -19,6 +19,7 @@ bool on_get_guest_room(Hotel& h, Connection& c, Reader& r);
 bool on_room_enter(Hotel& h, Connection& c, Reader& r);
 // FurnitureAliases and GetRoomEntryData: no body.
 bool on_room_entry_data(Hotel& h, Connection& c, Reader& r);
+bool on_furniture_aliases(Hotel& h, Connection& c, Reader& r);
 // DesktopView: back to the hotel view, out of any room.
 bool on_hotel_view(Hotel& h, Connection& c, Reader& r);
 

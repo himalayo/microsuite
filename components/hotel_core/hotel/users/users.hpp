@@ -63,6 +63,9 @@ struct User {
     User(const User&) = delete;
     User& operator=(const User&) = delete;
 
+    // The respect a user starts with to give (Arcturus's hotel.daily.respect, 3 in its data).
+    static constexpr uint32_t DAILY_RESPECT = 3;
+
     int32_t id = -1;
     UserRef ref() const { return {id}; }
     const std::string& username() const { return username_; }  // set by UserStore: add, restore and rename
@@ -258,7 +261,7 @@ private:
     int32_t points_ = 10;
     uint32_t respect_points_received_ = 0;
     uint32_t respect_points_given_ = 0;
-    uint32_t respect_points_to_give_ = 3;
+    uint32_t respect_points_to_give_ = DAILY_RESPECT;
     uint32_t pet_respect_points_to_give_ = 3;
     bool allow_name_change_ = false;
     const Rank* rank_ = &DEFAULT_RANK;  // never null

@@ -619,6 +619,7 @@ constexpr uint16_t ROOM_SETTINGS_ERROR = 2897;
 constexpr uint16_t ROOM_FILTER_WORDS = 2937;
 constexpr uint16_t OCCUPIED_TILES = 3990;           // Nitro's ROOM_MODEL_BLOCKED_TILES, FloorPlanEditorBlockedTilesComposer
 constexpr uint16_t ROOM_ENTRY_TILE = 1664;          // Nitro's ROOM_MODEL_DOOR, FloorPlanEditorDoorSettingsComposer
+constexpr uint16_t FURNITURE_ALIASES = 1723;        // Arcturus never sends it: only to WIN63's GetFurnitureAliases
 }  // namespace out
 
 }  // namespace hotel::packets

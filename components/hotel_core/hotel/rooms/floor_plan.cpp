@@ -8,6 +8,7 @@
 #include "hotel/protocol/codec.hpp"
 #include "hotel/protocol/composer.hpp"
 #include "hotel/protocol/packets.hpp"
+#include "hotel/rooms/composers.hpp"
 #include "hotel/rooms/furniture.hpp"
 #include "hotel/rooms/models.hpp"
 
@@ -25,15 +26,6 @@ protected:
     }
 private:
     const Tiles& tiles_;
-};
-
-class RoomEntryTileComposer : public Composer {
-public:
-    explicit RoomEntryTileComposer(const RoomModel& m) : Composer(packets::out::ROOM_ENTRY_TILE), m_(m) {}
-protected:
-    void body(Writer& w) const override { w.i32(m_.door_x()).i32(m_.door_y()).i32(m_.door_direction()); }
-private:
-    const RoomModel& m_;
 };
 
 }  // namespace

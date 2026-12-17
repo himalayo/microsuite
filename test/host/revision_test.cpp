@@ -7,6 +7,9 @@
 
 #include "helpers.hpp"
 #include "hotel/rooms/composers.hpp"
+#include "hotel/rooms/models.hpp"
+#include "hotel/rooms/rooms.hpp"
+#include "hotel/users/composers.hpp"
 
 namespace {
 
@@ -137,6 +140,103 @@ void chat_ends_with_the_revisions_int() {
     CHECK(!composed(game, Revision::Nitro).empty() && composed(game, Revision::Win63).empty());
 }
 
+// A composed packet's body: the bytes after its length and header.
+std::vector<uint8_t> body_of(const hotel::Composer& c, Revision revision) {
+    const std::vector<uint8_t> bytes = composed(c, revision);
+    return bytes.size() < 6 ? std::vector<uint8_t>{} : std::vector<uint8_t>(bytes.begin() + 6, bytes.end());
+}
+
+std::vector<uint8_t> ints(std::initializer_list<int32_t> values) {
+    std::vector<uint8_t> b;
+    for (const int32_t v : values) put_i32(b, v);
+    return b;
+}
+
+// The six packets whose WIN63 layout is not Nitro v1's, as nitro-next reads them: login, the user, the room opening, its owner,
+// one's rights and the floor.
+void win63_layouts_are_nitro_next_s() {
+    CHECK(body_of(hotel::SecureLoginOKComposer{7}, Revision::Nitro).empty());
+    CHECK(body_of(hotel::SecureLoginOKComposer{7}, Revision::Win63) == ints({7, 0, 7}));  // account, no login actions, identity
+    const hotel::RoomIdOnWin63Composer open{out::ROOM_OPEN, 9}, owner{out::ROOM_OWNER, 9};
+    CHECK(body_of(open, Revision::Nitro).empty() && body_of(open, Revision::Win63) == ints({9}));
+    CHECK(body_of(owner, Revision::Nitro).empty() && body_of(owner, Revision::Win63) == ints({9}));
+    CHECK(body_of(hotel::RoomRightsComposer{9, 4}, Revision::Nitro) == ints({4}));
+    CHECK(body_of(hotel::RoomRightsComposer{9, 4}, Revision::Win63) == ints({9, 4}));
+
+    hotel::User u;
+    u.id = 7;
+    const std::vector<uint8_t> nitro_user = body_of(hotel::UserDataComposer{u}, Revision::Nitro);
+    const std::vector<uint8_t> win63_user = body_of(hotel::UserDataComposer{u}, Revision::Win63);
+    // The same up to account safety locked; then trade locked, an empty name colour, no replenishes and the respect a day.
+    std::vector<uint8_t> tail{0, 0, 0};
+    put_i32(tail, 0);
+    put_i32(tail, int32_t(hotel::User::DAILY_RESPECT));
+    CHECK(win63_user.size() == nitro_user.size() + tail.size() && std::equal(nitro_user.begin(), nitro_user.end(), win63_user.begin()));
+    CHECK(std::equal(tail.begin(), tail.end(), win63_user.end() - std::ptrdiff_t(tail.size())));
+
+    const auto model = hotel::RoomModel::parse("test", "1|0|2|0|x1x\r000\r000");
+    CHECK(model != nullptr);
+    if (!model) return;
+    const hotel::RoomHeightMapComposer floor{*model, -1};
+    const std::vector<uint8_t> nitro_floor = body_of(floor, Revision::Nitro), win63_floor = body_of(floor, Revision::Win63);
+    // Then no hidden areas, and the camera on the door: x, y and its height as a float (1.0f).
+    std::vector<uint8_t> camera = ints({0, model->door_x(), model->door_y(), 0x3f800000});
+    CHECK(model->door_z() == 1);
+    CHECK(win63_floor.size() == nitro_floor.size() + camera.size() && std::equal(nitro_floor.begin(), nitro_floor.end(), win63_floor.begin()));
+    CHECK(std::equal(camera.begin(), camera.end(), win63_floor.end() - std::ptrdiff_t(camera.size())));
+}
+
+// A WIN63 client has no request for the room's contents: entering, it gets them unasked, after RoomReady and the entry tile. Its
+// GetFurnitureAliases (Nitro v1's heightmap request, as Arcturus reads that header) is answered with the aliases.
+void win63_room_comes_unasked() {
+    begin();
+    CHECK(hotel::on_open(g_hotel, 44));
+    CHECK(hotel::on_message(g_hotel, 44, hello(WIN63)));
+    CHECK(hotel::on_message(g_hotel, 44, login_as(Revision::Win63, token_for("erin"))));
+    fake::run_posted();
+    hotel::User* erin = g_hotel.users.find_by_username("erin");
+    CHECK(erin != nullptr);
+    if (!erin) return end({44});
+    auto model = hotel::RoomModel::parse("win63_model", "1|0|2|0|x0x\r\n000\r\n000");
+    CHECK(model != nullptr);
+    if (!model) return end({44});
+    hotel::cache_room_model(model);
+    hotel::Room* room = g_hotel.rooms.create(erin->id, erin->username(), "Erin's", "", "win63_model", 1, 25, 0);
+    CHECK(room != nullptr);
+    if (!room) return end({44});
+    erin->nux = false;
+
+    const auto from_win63 = [](uint16_t id, const std::vector<uint8_t>& body) {
+        fake::sent.clear();
+        std::vector<uint8_t> p = packet_with(id, body);
+        const uint16_t header = win63_in(id);
+        p[4] = uint8_t(header >> 8);
+        p[5] = uint8_t(header);
+        CHECK(header && hotel::on_message(g_hotel, 44, p));
+        fake::run_posted();
+    };
+    std::vector<uint8_t> enter;
+    put_i32(enter, room->id);
+    put_str(enter, "");
+    from_win63(in::ROOM_ENTER, enter);
+    const std::vector<uint16_t> got = headers_sent_to(44);
+    const auto at = [&](uint16_t id) { return std::ranges::find(got, hotel::wire_header(Revision::Win63, id)) - got.begin(); };
+    const auto n = std::ptrdiff_t(got.size());
+    CHECK(at(out::ROOM_ENTRY_TILE) == at(out::ROOM_READY) + 1);
+    CHECK(at(out::ROOM_HEIGHT_MAP) < n && at(out::ROOM_USERS) < n && at(out::ROOM_FLOOR_ITEMS) < n);
+    CHECK(at(out::ROOM_EVENT) < at(out::ROOM_RELATIVE_MAP) && at(out::ROOM_RELATIVE_MAP) < at(out::ROOM_HEIGHT_MAP));
+    CHECK(erin->room == room && erin->in_room());
+    // The doorbell's answer to the one let in names the room first.
+    if (const fake::Sent* s = sent_with(44, hotel::wire_header(Revision::Win63, out::HIDE_DOORBELL))) {
+        BodyReader r{s->bytes};
+        CHECK(r.i32() == room->id && r.str().empty() && r.at_end());
+    }
+
+    from_win63(in::FURNITURE_ALIASES, {});
+    CHECK(headers_sent_to(44) == std::vector<uint16_t>{hotel::wire_header(Revision::Win63, out::FURNITURE_ALIASES)});
+    end({44});
+}
+
 }  // namespace
 
 int main() {
@@ -147,5 +247,7 @@ int main() {
         {"nitro_numbers_from_a_win63_connection_are_ignored", nitro_numbers_from_a_win63_connection_are_ignored},
         {"a_session_keeps_its_revision", a_session_keeps_its_revision},
         {"chat_ends_with_the_revisions_int", chat_ends_with_the_revisions_int},
+        {"win63_layouts_are_nitro_next_s", win63_layouts_are_nitro_next_s},
+        {"win63_room_comes_unasked", win63_room_comes_unasked},
     });
 }
