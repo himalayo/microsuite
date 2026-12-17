@@ -2,8 +2,9 @@
 // everyone, a whisper by its target and staff with acc_see_whispers. A ranked user's chat goes out between two RoomUserNameChanged,
 // the first with the rank's prefix. More than 5 messages lately (the room's chat protection, 2 by default) mutes for 30 seconds,
 // longer each time; one message is forgotten a second. Typing shows to everyone.
-// Something said aloud is heard first by the room's wired (UnitSaying), which may take it.
-// A line a client of the API intercepts (the chat commands) waits for it first (hotel/rooms/api.hpp).
+// Talk and shouts are rooms.Chat sequences (hotel/rooms/sequences.hpp): the chat commands and the API's clients that intercept a
+// line may claim it, and so may the room's wired, before the flood count; a user's lines keep their order while one waits.
+// Whispers are said at once. Every line is logged once done (ChatSaid).
 // Not yet: the hotel's word filter, tents.
 #pragma once
 
@@ -31,9 +32,16 @@ bool on_whisper(Hotel& h, Connection& c, Reader& r);
 bool on_start_typing(Hotel& h, Connection& c, Reader& r);
 bool on_stop_typing(Hotel& h, Connection& c, Reader& r);
 
-// A line said aloud as talk() goes on once no client of the API took it (hotel/rooms/api.hpp): wired hears it, the flood count goes
-// up, and the room hears it. message as it is said (filtered, trimmed).
-void say_aloud(Hotel& h, Room& room, RoomUnit& unit, std::string message, int32_t emotion, int32_t bubble, bool shout);
+// rooms.Chat's own steps (Filtering, Checking, Flooding), and the rooms' housekeeping of their sequences and events: joined first.
+void listen_chat(Hotel& h);
+
+// Who said a line, where they said it: none (all null) once they are not in that room any more.
+struct Speaker {
+    Room* room = nullptr;
+    RoomUnit* unit = nullptr;
+    User* user = nullptr;
+};
+Speaker speaker_of(Hotel& h, const RoomChatLine& line);
 
 // Arcturus's Habbo.mute: the user says nothing anywhere for seconds more (from now, when not muted), and is told how long, twice
 // (FloodCounter, RemainingMute). Not for staff with acc_nomute. (Arcturus also sends the user's room IgnoreResult 2, which Nitro

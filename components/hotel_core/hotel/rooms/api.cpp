@@ -58,22 +58,6 @@ void with_unit(Hotel& h, const api::Answer<msg::Done>& answer, int32_t user_id, 
     answer({});
 }
 
-// The user's held lines, from their first, while each has its verdict: said (if they are still in its room), or not.
-void release(Hotel& h, int32_t user_id) {
-    for (;;) {
-        std::vector<HeldLine>& held = h.rooms_api.held;
-        const auto it = std::ranges::find(held, user_id, &HeldLine::user_id);
-        if (it == held.end() || it->verdict == HeldLine::Verdict::Waiting) return;
-        HeldLine line = std::move(*it);
-        held.erase(it);  // before it is said: saying it may hold another
-        if (line.verdict == HeldLine::Verdict::Taken) continue;
-        User* u = h.users.find_by_id(line.user_id);
-        Room* room = u ? u->room : nullptr;
-        RoomUnit* unit = room && room->id == line.room_id ? room->unit_of(*u) : nullptr;
-        if (unit) say_aloud(h, *room, *unit, std::move(line.message), line.emotion, line.bubble, line.shout);
-    }
-}
-
 }  // namespace
 
 // ---- rooms ----
@@ -147,7 +131,8 @@ void intercept(Hotel& h, const msg::Intercept& r, api::Answer<msg::Done> answer)
 }
 
 void verdict(Hotel& h, const msg::Verdict& r, api::Answer<msg::Done> answer) {
-    if (give(h, answer.client(), r.line_id, r.taken)) answer({});
+    const core::Answer a = r.taken ? core::Answer{core::Verdict::Claim, ChatSequence::PLUGIN} : core::Answer{};
+    if (h.rooms.chat.answer(r.line_id, answer.client(), a)) answer({});
     else answer.status(api::Status::NOT_FOUND);
 }
 
@@ -319,80 +304,22 @@ void pick_up(Hotel& h, const msg::PickUp& r, api::Answer<msg::Done> answer) {
     answer({});
 }
 
-uint32_t hold(Hotel& h, Room& room, RoomUnit& unit, api::ClientId client, const std::string& message, int32_t emotion, int32_t bubble,
-              bool shout) {
-    State& s = h.rooms_api;
-    const uint32_t id = s.next_line++;
-    if (s.next_line == 0) s.next_line = 1;
-    s.held.push_back({id, client, unit.user ? unit.user->id : 0, room.id, message, emotion, bubble, shout, platform::now_us() + HELD_US,
-                      client ? HeldLine::Verdict::Waiting : HeldLine::Verdict::Said});
-    return id;
-}
-
-bool give(Hotel& h, api::ClientId client, uint32_t line_id, bool taken) {
-    std::vector<HeldLine>& held = h.rooms_api.held;
-    const auto it = std::ranges::find_if(held, [&](const HeldLine& l) {
-        return l.id == line_id && l.client == client && l.verdict == HeldLine::Verdict::Waiting;
-    });
-    if (it == held.end()) return false;
-    it->verdict = taken ? HeldLine::Verdict::Taken : HeldLine::Verdict::Said;
-    release(h, it->user_id);
-    return true;
-}
-
-bool intercept(Hotel& h, Room& room, RoomUnit& unit, std::string_view said, const std::string& message, int32_t emotion, int32_t bubble,
-               bool shout) {
-    State& s = h.rooms_api;
-    if (!unit.user) return false;
-    bool taken = false;  // Arcturus's commands come first
-    h.rooms.events.publish(h, CommandOffered{room, unit, said, message, emotion, bubble, shout, taken});
-    if (taken) return true;
-    const int32_t user_id = unit.user->id;
-    const auto by = std::ranges::find_if(s.interceptors, [&](const Interceptor& i) { return said.starts_with(i.prefix); });
-    const bool behind = std::ranges::find(s.held, user_id, &HeldLine::user_id) != s.held.end();
-    if (by == s.interceptors.end() && !behind) return false;
-    const api::ClientId client = by == s.interceptors.end() ? 0 : by->client;
-    const uint32_t id = hold(h, room, unit, client, message, emotion, bubble, shout);
-    if (!client) return true;  // said once those before it are
-    msg::send(h.api, client, msg::Intercepted{.line_id = id, .user_id = user_id, .room_id = room.id, .unit_id = unit.id, .text = std::string(said)});
-    return true;
-}
-
-namespace {
-
-// Every line of these users that has its verdict, said in order.
-void release_all(Hotel& h, std::vector<int32_t> users) {
-    std::ranges::sort(users);
-    const auto [first, last] = std::ranges::unique(users);
-    users.erase(first, last);
-    for (const int32_t user_id : users) release(h, user_id);
-}
-
-}  // namespace
-
 void listen(Hotel& h) {
+    // rooms.Chat's Claiming step: the first client whose prefix the line starts with is asked, and the line waits for its verdict.
+    h.rooms.chat.join(ChatSequence::Step::Claiming, [](Hotel& h, RoomChatLine& line, core::Ticket ticket) {
+        const auto& interceptors = h.rooms_api.interceptors;
+        const auto by = std::ranges::find_if(interceptors, [&](const Interceptor& i) { return line.said.starts_with(i.prefix); });
+        const Speaker s = speaker_of(h, line);
+        if (by == interceptors.end() || !s.unit) return core::Reply::now();
+        msg::send(h.api, by->client,
+                  msg::Intercepted{.line_id = uint32_t(ticket), .user_id = line.user_id, .room_id = line.room_id, .unit_id = s.unit->id,
+                                   .text = line.said});
+        return core::Reply::later(by->client);
+    });
     // A client gone: what it intercepted is no longer, and the lines it held are said (as if given back).
     h.api.on_disconnect([&h](api::ClientId id) {
-        State& s = h.rooms_api;
-        std::erase_if(s.interceptors, [id](const Interceptor& i) { return i.client == id; });
-        std::vector<int32_t> users;
-        for (HeldLine& line : s.held) {
-            if (line.client != id || line.verdict != HeldLine::Verdict::Waiting) continue;
-            line.verdict = HeldLine::Verdict::Said;
-            users.push_back(line.user_id);
-        }
-        release_all(h, std::move(users));
-    });
-    // A client that has not answered in time: given back for it.
-    h.events.listen<Housekeeping>([](Hotel& h, const Housekeeping&) {
-        const int64_t now = platform::now_us();
-        std::vector<int32_t> users;
-        for (HeldLine& line : h.rooms_api.held) {
-            if (line.verdict != HeldLine::Verdict::Waiting || now < line.deadline_us) continue;
-            line.verdict = HeldLine::Verdict::Said;
-            users.push_back(line.user_id);
-        }
-        release_all(h, std::move(users));
+        std::erase_if(h.rooms_api.interceptors, [id](const Interceptor& i) { return i.client == id; });
+        h.rooms.chat.forget(id);
     });
 }
 

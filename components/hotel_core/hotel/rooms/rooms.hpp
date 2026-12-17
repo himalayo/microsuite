@@ -20,6 +20,7 @@
 #include "hotel/common/states.hpp"
 #include "hotel/items/definitions.hpp"
 #include "hotel/rooms/events.hpp"
+#include "hotel/rooms/sequences.hpp"
 #include "hotel/rooms/models.hpp"
 
 namespace hotel {
@@ -285,6 +286,10 @@ public:
 
     // What happens in the rooms, for the features to hear (hotel/rooms/events.hpp).
     RoomEvents events;
+    // The asynchronous bus, drained on the game thread (hotel/rooms/sequences.hpp), and the sequences organised on it: the actions
+    // the features take part in. The bus first: the sequences listen to it.
+    RoomAsyncEvents async_events;
+    ChatSequences chat{async_events};
 
 private:
     std::function<void(int32_t)> on_change_;

@@ -1,5 +1,5 @@
 // Room chat as the mod tool reads it (Arcturus's chatlogs_room): the last core::CHATLOG_LINES lines said in each room and by each
-// user, newest last, from UserChatted (hotel/events.hpp). In RAM only: a restart forgets it, where Arcturus's database keeps it.
+// user, newest last, from ChatSaid (hotel/rooms/sequences.hpp). In RAM only: a restart forgets it, where Arcturus's database keeps it.
 // Arcturus writes its log every 30 seconds or so; this has a line as soon as it is said.
 #pragma once
 

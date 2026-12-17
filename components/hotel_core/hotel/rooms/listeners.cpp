@@ -3,6 +3,7 @@
 #include "core/clock.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/inventory/composers.hpp"
+#include "hotel/rooms/chat.hpp"
 #include "hotel/rooms/composers.hpp"
 #include "hotel/rooms/entry.hpp"
 #include "hotel/rooms/expressions.hpp"
@@ -56,6 +57,7 @@ void show_user_data(User& u, bool show_alone) {
 }  // namespace
 
 void listen_rooms(Hotel& h) {
+    listen_chat(h);
     h.events.listen<UserLoggingIn>(on_logging_in);
     h.events.listen<UserLoggedOut>(on_logged_out);
     h.events.listen<UserRemoving>(rooms_on_user_removing);

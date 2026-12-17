@@ -9,7 +9,7 @@
 #include "hotel/groups/membership.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/protocol/packets.hpp"
-#include "hotel/rooms/api.hpp"
+#include "hotel/rooms/chat.hpp"
 #include "hotel/rooms/composers.hpp"
 #include "hotel/rooms/entry.hpp"
 #include "hotel/rooms/rooms.hpp"
@@ -20,8 +20,6 @@ namespace hotel::commands_api {
 namespace msg = api::commands;
 
 namespace {
-
-constexpr int32_t BUBBLE_ALERT = 1;  // Arcturus's RoomChatMessageBubbles.ALERT
 
 const Command* find(const State& s, std::string_view key) {
     for (const Command& c : s.commands)
@@ -68,18 +66,18 @@ std::vector<std::string> java_split(std::string_view line, size_t max_words) {
     return out;
 }
 
-bool dispatch(Hotel& h, Room& room, RoomUnit& unit, std::string_view said, const std::string& message, int32_t emotion, int32_t bubble,
-              bool shout) {
-    if (!unit.user || !said.starts_with(':')) return false;
-    std::vector<std::string> words = java_split(said.substr(1));
+core::Reply dispatch(Hotel& h, RoomChatLine& line, core::Ticket ticket) {
+    const Speaker s = speaker_of(h, line);
+    if (!s.unit || !line.said.starts_with(':')) return core::Reply::now();
+    std::vector<std::string> words = java_split(std::string_view(line.said).substr(1));
     const Command* c = words.empty() ? nullptr : find(h.commands_api, words[0]);
-    if (!c || !may_use(*c, *unit.user, room)) return false;
+    if (!c || !may_use(*c, *s.user, *s.room)) return core::Reply::now();
     const api::ClientId client = c->client;
-    const User& u = *unit.user;
-    const uint32_t line_id = rooms_api::hold(h, room, unit, client, message, emotion, bubble, shout);
-    send_room(room, RoomUnitValueComposer{packets::out::ROOM_USER_TYPING, unit.id, 0});
-    msg::send(h.api, client, msg::Invoked{.line_id = line_id, .user_id = u.id, .room_id = room.id, .rank = u.rank().id, .words = std::move(words)});
-    return true;
+    // The step's notice: Arcturus tells the room the user stopped typing before a command runs, whatever comes of it.
+    send_room(*s.room, RoomUnitValueComposer{packets::out::ROOM_USER_TYPING, s.unit->id, 0});
+    msg::send(h.api, client,
+              msg::Invoked{.line_id = uint32_t(ticket), .user_id = s.user->id, .room_id = s.room->id, .rank = s.user->rank().id, .words = std::move(words)});
+    return core::Reply::later(client);
 }
 
 void register_command(Hotel& h, const msg::Register& r, api::Answer<msg::Done> answer) {
@@ -106,29 +104,24 @@ void available(Hotel& h, const msg::Available& r, api::Answer<msg::Commands> ans
 }
 
 void outcome(Hotel& h, const msg::Outcome& r, api::Answer<msg::Done> answer) {
-    if (r.kind == msg::Outcome::Kind::REPLY) {
-        // Whispered first, as Arcturus's handler whispers before it returns; only to a line the client holds.
-        const auto& held = h.rooms_api.held;
-        const auto it = std::ranges::find_if(held, [&](const rooms_api::HeldLine& l) {
-            return l.id == r.line_id && l.client == answer.client() && l.verdict == rooms_api::HeldLine::Verdict::Waiting;
-        });
-        if (it != held.end())
-            if (User* u = h.users.find_by_id(it->user_id); u && u->room)
-                if (const RoomUnit* unit = u->room->unit_of(*u))
-                    send_to(*u, RoomChatComposer{packets::out::ROOM_USER_WHISPER, unit->id, r.reply, 0, BUBBLE_ALERT});
-    }
+    // Taken (with a reply, whispered to the user as the line is committed) or said after all: a CLAIM, or a CONTINUE.
     const bool taken = r.kind != msg::Outcome::Kind::SAID;
-    if (rooms_api::give(h, answer.client(), r.line_id, taken)) answer({});
+    const core::Answer a = taken ? core::Answer{core::Verdict::Claim, ChatSequence::COMMAND} : core::Answer{};
+    ChatSequences::Modify reply;
+    if (r.kind == msg::Outcome::Kind::REPLY) reply = [&r](RoomChatLine& line) { line.reply = r.reply; };
+    if (h.rooms.chat.answer(r.line_id, answer.client(), a, reply)) answer({});
     else answer.status(api::Status::NOT_FOUND);
 }
 
 
 void listen(Hotel& h) {
-    // A client gone: its commands are no longer (the lines it held are said by the rooms module).
-    h.api.on_disconnect([&h](api::ClientId id) { std::erase_if(h.commands_api.commands, [id](const Command& c) { return c.client == id; }); });
-    h.rooms.events.listen<CommandOffered>([](Hotel& h, const CommandOffered& e) {
-        if (!e.taken) e.taken = dispatch(h, e.room, e.unit, e.said, e.message, e.emotion, e.bubble, e.shout);
+    // A client gone: its commands are no longer, and the lines it held are said (as if given back).
+    h.api.on_disconnect([&h](api::ClientId id) {
+        std::erase_if(h.commands_api.commands, [id](const Command& c) { return c.client == id; });
+        h.rooms.chat.forget(id);
     });
+    // rooms.Chat's Claiming step, first: a command line the user may use is its client's.
+    h.rooms.chat.join(ChatSequence::Step::Claiming, dispatch);
 }
 
 }  // namespace hotel::commands_api

@@ -23,7 +23,7 @@ namespace {
 
 int64_t now_s() { return core::now_us() / core::US_PER_S; }
 
-void log_chat(Hotel& h, const UserChatted& e) { h.moderation.chat.add(now_s(), e.room.id, e.user.id, e.message); }
+void log_chat(Hotel& h, const ChatSaid& e) { h.moderation.chat.add(e.at_s, e.room_id, e.user_id, e.message); }
 
 void forget_removed_room(Hotel& h, const RoomChanged& e) {
     if (!h.rooms.find(e.room_id)) h.moderation.chat.forget_room(e.room_id);
@@ -100,7 +100,7 @@ void on_housekeeping(Hotel& h, const Housekeeping& e) { self_handle_tickets(h, e
 }  // namespace
 
 void listen_moderation(Hotel& h) {
-    h.rooms.events.listen<UserChatted>(log_chat);
+    h.rooms.async_events.listen<ChatSaid>(log_chat);
     h.events.listen<RoomChanged>(forget_removed_room);
     h.events.listen<UserRemoving>(forget_removed_user);
     h.events.listen<LoginChecking>(refuse_banned);

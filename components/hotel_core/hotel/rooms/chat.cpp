@@ -16,6 +16,7 @@
 #include "hotel/rooms/expressions.hpp"
 #include "hotel/rooms/rights.hpp"
 #include "hotel/users/users.hpp"
+#include "platform/platform.hpp"
 
 namespace hotel {
 
@@ -24,6 +25,7 @@ namespace {
 enum class ChatType { Talk, Shout, Whisper };
 
 constexpr int32_t BUBBLE_NORMAL = 0;
+constexpr int32_t BUBBLE_ALERT = 1;       // Arcturus's RoomChatMessageBubbles.ALERT
 constexpr int32_t BUBBLE_AMBASSADOR = 37;  // needs acc_ambassador
 constexpr int32_t BUBBLE_LAST = 45;        // Arcturus's RoomChatMessageBubbles: an id past these is the normal one
 constexpr std::string_view CHAT_COLORS[] = {"@red@", "@cyan@", "@blue@", "@green@", "@purple@"};  // for club members only
@@ -63,12 +65,17 @@ void flood_mute(User& u) {
     mute_user(u, seconds);
 }
 
-// Arcturus's check in Room.talk: past 3 messages, the room's chat protection (0, 1 or 2) decides; the owner is never muted.
-bool floods(const Room& room, User& u) {
+// Arcturus's check in Room.talk: past 3 messages, the room's chat protection (0, 1 or 2) decides; the owner is never muted. Looked at
+// only: count_chat counts the message once it is said.
+bool would_flood(const Room& room, const User& u) {
     if (u.rank().chat_no_flood == Access::Yes) return false;
-    const int32_t count = ++u.room_state.chat_counter;
+    const int32_t count = u.room_state.chat_counter + 1;
     if (count <= 3 || has_rights(room, u)) return false;
     return room.chat_protection == 0 || (room.chat_protection == 1 && count > 4) || (room.chat_protection == 2 && count > 5);
+}
+
+void count_chat(User& u) {
+    if (u.rank().chat_no_flood != Access::Yes) u.room_state.chat_counter++;
 }
 
 // Sends p to u, between the two RoomUserNameChanged of a ranked speaker when there are any.
@@ -78,67 +85,25 @@ void send_chat(User& u, const Composer& p, const Composer* prefix, const Compose
     if (clear_prefix) send_to(u, *clear_prefix);
 }
 
-void speak(Hotel& h, Room& room, RoomUnit& unit, std::string message, int32_t emotion, int32_t bubble, ChatType type, User* target);
+// A ranked user's name shows the rank's prefix while their message does (room.chat.prefix.format): the two name changes around it.
+struct Prefix {
+    std::optional<RoomUserNameChangedComposer> before, after;
 
-// Arcturus's Room.talk, for a message as its RoomChatMessage left it.
-// said: the line as the packet had it, which is what a command is read from (Arcturus's getUnfilteredMessage).
-void talk(Hotel& h, Room& room, RoomUnit& unit, std::string message, std::string_view said, int32_t emotion, int32_t bubble, ChatType type,
-          User* target) {
-    User& u = *unit.user;
-    un_idle(room, unit);
-    send_room(room, RoomUnitValueComposer{packets::out::ROOM_USER_TYPING, unit.id, 0});
-    if (message.empty()) return;
-    filter_room_chat(room, u, message);
-    if (muted_in_room(room, u, now_s())) return;  // as Arcturus: after the user stops idling and typing
-    // Trailing whitespace off, as Java's \s+$; nothing left is a single space.
-    message.erase(message.find_last_not_of(" \t\n\v\f\r") + 1);
-    if (message.empty()) message = " ";
-    // Said aloud, a client of the API may take it first (the chat commands: Arcturus's CommandHandler), or give it back to be said.
-    if (type != ChatType::Whisper && rooms_api::intercept(h, room, unit, said, message, emotion, bubble, type == ChatType::Shout)) return;
-    speak(h, room, unit, std::move(message), emotion, bubble, type, target);
-}
-
-// The rest of Room.talk: what no client took is heard.
-void speak(Hotel& h, Room& room, RoomUnit& unit, std::string message, int32_t emotion, int32_t bubble, ChatType type, User* target) {
-    User& u = *unit.user;
-    // Said aloud, a wired trigger may hear it first (before the flood count, as Arcturus): the room then hears nothing, and the user
-    // alone sees what they said.
-    if (type != ChatType::Whisper) {
-        bool taken = false;
-        h.rooms.events.publish(h, UnitSaying{room, unit, message, taken});
-        if (taken) {
-            if (u.online()) send_to(u, RoomChatComposer{packets::out::ROOM_USER_WHISPER, unit.id, message, emotion, bubble});
-            return;
-        }
-    }
-    if (floods(room, u)) return flood_mute(u);
-
-    // A ranked user's name shows the rank's prefix while their message does (room.chat.prefix.format).
-    std::optional<RoomUserNameChangedComposer> prefix, clear_prefix;
-    if (u.rank().has_prefix()) {
-        prefix.emplace(u.id, unit.id,
+    explicit Prefix(const User& u, const RoomUnit& unit) {
+        if (!u.rank().has_prefix()) return;
+        before.emplace(u.id, unit.id,
                        "[<font color=\"" + std::string(u.rank().prefix_color) + "\">" + std::string(u.rank().prefix) + "</font>] " +
                            std::string(u.username()));
-        clear_prefix.emplace(u.id, unit.id, std::string(u.username()));
+        after.emplace(u.id, unit.id, std::string(u.username()));
     }
-    const Composer* before = prefix ? &*prefix : nullptr;
-    const Composer* after = clear_prefix ? &*clear_prefix : nullptr;
+    const Composer* first() const { return before ? &*before : nullptr; }
+    const Composer* last() const { return after ? &*after : nullptr; }
+};
 
-    if (type == ChatType::Whisper) {
-        const RoomChatComposer whisper{packets::out::ROOM_USER_WHISPER, unit.id, message, emotion, bubble};
-        const std::string staff_text = "To " + std::string(target->username()) + ": " + message;
-        const RoomChatComposer staff{packets::out::ROOM_USER_WHISPER, unit.id, staff_text, emotion, bubble};
-        for (RoomUnit& other : room.users()) {
-            User& h = *other.user;
-            if (&h == target || &h == &u) {
-                if (!h.ignores(u)) send_chat(h, whisper, before, after);
-            } else if (h.rank().see_whispers == Access::Yes) {
-                send_to(h, staff);
-            }
-        }
-        return;
-    }
-    const bool shout = type == ChatType::Shout;
+// The rest of Arcturus's Room.talk for a line heard: everyone it reaches hears it.
+void say(Room& room, RoomUnit& unit, const std::string& message, int32_t emotion, int32_t bubble, bool shout) {
+    User& u = *unit.user;
+    const Prefix prefix{u, unit};
     const RoomChatComposer chat{shout ? packets::out::ROOM_USER_SHOUT : packets::out::ROOM_USER_TALK, unit.id, message, emotion,
                                 bubble};
     const bool no_limit = u.rank().chat_no_limit == Access::Yes;
@@ -150,8 +115,59 @@ void speak(Hotel& h, Room& room, RoomUnit& unit, std::string message, int32_t em
         User& h = *other.user;
         if (!hears || h.ignores(u)) continue;
         // As Arcturus: no name prefix for old chat, in talk and shouts only.
-        send_chat(h, chat, h.settings.old_chat ? nullptr : before, h.settings.old_chat ? nullptr : after);
+        send_chat(h, chat, h.settings.old_chat ? nullptr : prefix.first(), h.settings.old_chat ? nullptr : prefix.last());
     }
+}
+
+// Trailing whitespace off, as Java's \s+$; nothing left is a single space.
+void trim(std::string& message) {
+    message.erase(message.find_last_not_of(" \t\n\v\f\r") + 1);
+    if (message.empty()) message = " ";
+}
+
+// Arcturus's Room.talk for a whisper, said at once: no command, client or wired hears one, but it counts towards a flood.
+void whisper(Room& room, RoomUnit& unit, std::string message, int32_t emotion, int32_t bubble, User& target) {
+    User& u = *unit.user;
+    filter_room_chat(room, u, message);
+    if (muted_in_room(room, u, now_s())) return;  // as Arcturus: after the user stops idling and typing
+    trim(message);
+    if (would_flood(room, u)) return flood_mute(u);
+    count_chat(u);
+    const Prefix prefix{u, unit};
+    const RoomChatComposer whisper{packets::out::ROOM_USER_WHISPER, unit.id, message, emotion, bubble};
+    const std::string staff_text = "To " + std::string(target.username()) + ": " + message;
+    const RoomChatComposer staff{packets::out::ROOM_USER_WHISPER, unit.id, staff_text, emotion, bubble};
+    for (RoomUnit& other : room.users()) {
+        User& h = *other.user;
+        if (&h == &target || &h == &u) {
+            if (!h.ignores(u)) send_chat(h, whisper, prefix.first(), prefix.last());
+        } else if (h.rank().see_whispers == Access::Yes) {
+            send_to(h, staff);
+        }
+    }
+}
+
+// ---- rooms.Chat's own steps ----
+
+core::Reply on_filtering(Hotel& h, RoomChatLine& line, core::Ticket) {
+    const Speaker s = speaker_of(h, line);
+    if (s.unit) {
+        filter_room_chat(*s.room, *s.user, line.message);
+        trim(line.message);
+    }
+    return core::Reply::now();
+}
+
+core::Reply on_checking(Hotel& h, RoomChatLine& line, core::Ticket) {
+    const Speaker s = speaker_of(h, line);
+    if (s.unit && muted_in_room(*s.room, *s.user, now_s())) return core::Reply::now({core::Verdict::Cancel, ChatSequence::MUTED});
+    return core::Reply::now();
+}
+
+core::Reply on_flooding(Hotel& h, RoomChatLine& line, core::Ticket) {
+    const Speaker s = speaker_of(h, line);
+    if (s.unit && would_flood(*s.room, *s.user)) return core::Reply::now({core::Verdict::Cancel, ChatSequence::FLOOD});
+    return core::Reply::now();
 }
 
 // Talk, Shout and Whisper, as Arcturus's events and RoomChatMessage.
@@ -181,16 +197,92 @@ bool on_chat(Hotel& h, Connection& c, Reader& r, ChatType type) {
         for (const std::string_view color : CHAT_COLORS) remove_all(message, color);
     if (text::chars(message) > CHAT_MAX_LENGTH) return true;  // Arcturus reports a scripter, and drops it
     if (type == ChatType::Whisper && !target) return true;
-    talk(h, *room, *unit, std::move(message), text, emotion, bubble, type, target);
+    // What speaking does whatever comes of the line (Arcturus's Room.talk, first).
+    un_idle(*room, *unit);
+    send_room(*room, RoomUnitValueComposer{packets::out::ROOM_USER_TYPING, unit->id, 0});
+    if (!message.empty() && type != ChatType::Whisper) {
+        h.rooms.chat.start(RoomChatLine{.room_id = room->id,
+                                   .user_id = u.id,
+                                   .said = std::string(text),
+                                   .message = std::move(message),
+                                   .emotion = emotion,
+                                   .bubble = bubble,
+                                   .shout = type == ChatType::Shout,
+                                   .reply = {}});
+        return true;  // logged once done (ChatSequence::after)
+    }
+    if (!message.empty()) whisper(*room, *unit, std::move(message), emotion, bubble, *target);
     // As Arcturus logs it: the text as the user wrote it, heard or not.
-    h.rooms.events.publish(h, UserChatted{*room, u, text, target ? target->id : 0});
+    h.rooms.async_events.publish(ChatSaid{.at_s = now_s(),
+                                          .room_id = room->id,
+                                          .user_id = u.id,
+                                          .to = target ? target->id : 0,
+                                          .message = std::string(text),
+                                          .outcome = {}});
     return true;
 }
 
 }  // namespace
 
-void say_aloud(Hotel& h, Room& room, RoomUnit& unit, std::string message, int32_t emotion, int32_t bubble, bool shout) {
-    speak(h, room, unit, std::move(message), emotion, bubble, shout ? ChatType::Shout : ChatType::Talk, nullptr);
+// ---- rooms.Chat (hotel/rooms/sequences.hpp) ----
+
+Speaker speaker_of(Hotel& h, const RoomChatLine& line) {
+    User* u = h.users.find_by_id(line.user_id);
+    Room* room = u ? u->room : nullptr;
+    RoomUnit* unit = room && room->id == line.room_id ? room->unit_of(*u) : nullptr;
+    return unit ? Speaker{room, unit, u} : Speaker{};
+}
+
+bool ChatSequence::recheck(Hotel& h, const RoomChatLine& l) { return speaker_of(h, l).unit != nullptr; }
+
+void ChatSequence::commit(Hotel& h, RoomChatLine& l, const core::Outcome& outcome) {
+    using Kind = core::Outcome::Kind;
+    const Speaker s = speaker_of(h, l);
+    if (outcome.kind == Kind::Aborted || !s.unit) return;
+    User& u = *s.user;
+    // Got as far as the room's wired: its triggers that hear the line light up, and go off (Arcturus's wired heard it before the
+    // flood count, and before anyone else).
+    if (outcome.step >= uint8_t(Step::Hearing)) h.rooms.events.publish(h, UnitHeard{*s.room, *s.unit, l.message});
+    switch (outcome.kind) {
+        case Kind::Committed:
+            count_chat(u);
+            say(*s.room, *s.unit, l.message, l.emotion, l.bubble, l.shout);
+            break;
+        case Kind::Claimed:
+            if (outcome.reason == WIRED) {  // the user alone sees what they said
+                if (u.online()) send_to(u, RoomChatComposer{packets::out::ROOM_USER_WHISPER, s.unit->id, l.message, l.emotion, l.bubble});
+            } else if (!l.reply.empty()) {  // a command's reply, whispered as Arcturus's handlers whisper
+                send_to(u, RoomChatComposer{packets::out::ROOM_USER_WHISPER, s.unit->id, l.reply, 0, BUBBLE_ALERT});
+            }
+            break;
+        case Kind::Cancelled:
+            if (outcome.reason == FLOOD) flood_mute(u);
+            break;
+        case Kind::Aborted:
+            break;
+    }
+}
+
+void ChatSequence::after(Hotel& h, RoomChatLine& l, const core::Outcome& outcome) {
+    // As Arcturus logs it: the text as the user wrote it, heard or not.
+    h.rooms.async_events.publish(
+        ChatSaid{.at_s = now_s(), .room_id = l.room_id, .user_id = l.user_id, .to = 0, .message = std::move(l.said), .outcome = outcome});
+}
+
+void listen_chat(Hotel& h) {
+    h.rooms.chat.join(ChatSequence::Step::Filtering, on_filtering);
+    h.rooms.chat.join(ChatSequence::Step::Checking, on_checking);
+    h.rooms.chat.join(ChatSequence::Step::Flooding, on_flooding);
+    // The bus is drained on the game thread as soon as it has something; by housekeeping when that cannot be posted, which also
+    // gives a participant that does not answer in time its default.
+    h.rooms.async_events.wake_with([&h] {
+        if (!platform::post([&h] { h.rooms.async_events.drain(h); }))
+            LOGW("rooms", "game thread queue full: the rooms' asynchronous events wait for housekeeping");
+    });
+    h.events.listen<Housekeeping>([](Hotel& h, const Housekeeping&) {
+        h.rooms.chat.expire(core::now_us());
+        h.rooms.async_events.drain(h);
+    });
 }
 
 int32_t mute_left(const User& u) { return int32_t(std::max<int64_t>(0, u.room_state.mute_end_s - now_s())); }

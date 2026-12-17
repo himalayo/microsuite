@@ -2,7 +2,7 @@
 // sanction (tool.cpp); users call for help (reports.cpp) and moderators pick their tickets up and close them (issues.cpp);
 // sanctions climb a ladder of alerts, mutes and bans (sanctions.cpp, hotel/moderation/support.hpp), and a banned user cannot log in.
 //
-// Other modules are not called for any of it: room chat comes in as UserChatted, logins as LoginChecking and UserLoggedIn, the clock
+// Other modules are not called for any of it: room chat comes in as ChatSaid (on h.rooms.async_events), logins as LoginChecking and UserLoggedIn, the clock
 // as Housekeeping (hotel/events.hpp). What moderation does to rooms and users goes through their own functions (kicking, muting,
 // ignoring, leaving a room).
 #pragma once

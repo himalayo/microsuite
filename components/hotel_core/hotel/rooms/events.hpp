@@ -174,35 +174,12 @@ struct UnitWalkedOn {
 
 // ---- Chat and moderation in the room (hotel/rooms/chat.cpp, rights.cpp, the rooms API) ----
 
-// The user is saying something aloud in the room (talk or a shout), after the room's mutes and before anyone hears it: taken, the
-// room hears nothing (a wired trigger heard it instead, and the user alone sees what they said).
-struct UnitSaying {
+// The room heard the unit say something aloud (talk or a shout): rooms.Chat (hotel/rooms/sequences.hpp) got as far as its Hearing
+// step, and is committed. Wired sets off its triggers that hear it, which it found in that step. Before the line is said, if it is.
+struct UnitHeard {
     Room& room;
     RoomUnit& unit;
     std::string_view message;
-    bool& taken;
-};
-
-// A line said aloud (talk or a shout), offered to the chat commands (hotel/commands/api.hpp) before the room's API clients intercept
-// it: said as the packet had it, message as it would be said. Taken, it goes no further: a command has it.
-struct CommandOffered {
-    Room& room;
-    RoomUnit& unit;
-    std::string_view said;
-    const std::string& message;
-    int32_t emotion;
-    int32_t bubble;
-    bool shout;
-    bool& taken;
-};
-
-// The user said something in the room (Talk, Shout or Whisper; to: who a whisper was to, otherwise 0), as they wrote it, whether
-// anyone heard it or not: what moderation logs (Arcturus's chatlogs_room). Published after the room has handled it.
-struct UserChatted {
-    Room& room;
-    User& user;
-    std::string_view message;
-    int32_t to = 0;
 };
 
 // by kicked target out of the room.
@@ -230,7 +207,7 @@ struct RoomWiredHidden {
 using RoomEvents = core::EventBus<Hotel, RoomStarted, RoomTicked, UnitsStepped, StepsShown, RoomItemsUnloading, RoomDisposed, RoomSaving,
                                   RoomLoading, UnitEntered, UsersShown, OtherUnitsShowing, RoomEntered, VisitorLeft, RightsFiguring,
                                   FurnitureShown, FurnitureClicked, FurniturePlaced, FurniturePickingUp, StickyPlaced, RoomPainted,
-                                  UnitWalkedOff, UnitWalkedOn, UnitSaying, CommandOffered, UserChatted, UserKicked, UserMuted,
+                                  UnitWalkedOff, UnitWalkedOn, UnitHeard, UserKicked, UserMuted,
                                   RoomWiredHidden>;
 
 }  // namespace hotel

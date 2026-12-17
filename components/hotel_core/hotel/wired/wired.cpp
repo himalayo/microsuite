@@ -318,6 +318,34 @@ bool trigger_fires(Room& room, const RoomItem& trigger, const WiredBox& box, Roo
     return false;
 }
 
+// The trigger's box, when the trigger is of the type, on the floor, set up, off its cooldown, and hears what set it off.
+WiredBox* listening(Room& room, const RoomItem& trigger, std::string_view type, RoomUnit* unit, std::string_view said, int64_t now) {
+    if (!trigger.definition || trigger.definition->interaction() != type || !trigger.on_floor()) return nullptr;
+    auto at = wired_of(room).boxes.find(trigger.id);
+    if (at == wired_of(room).boxes.end()) return nullptr;
+    WiredBox& box = at->second;
+    if (now - box.cooldown_ms < COOLDOWN_MS || !trigger_fires(room, trigger, box, unit, said)) return nullptr;
+    return &box;
+}
+
+// Every condition on the trigger's tile holds.
+bool conditions_hold(Room& room, const RoomItem& trigger) {
+    for (RoomItem* c : stack_of(room, trigger.x, trigger.y, Role::Condition)) {
+        static const WiredBox none;
+        auto cb = wired_of(room).boxes.find(c->id);
+        if (!holds(room, *c, cb == wired_of(room).boxes.end() ? none : cb->second)) return false;
+    }
+    return true;
+}
+
+// Whether set_off_now would set anything off, looked at only: nothing lights up, no cooldown starts.
+bool would_set_off(Room& room, std::string_view type, RoomUnit* unit, std::string_view said) {
+    const int64_t now = now_ms();
+    for (const RoomItem& trigger : room.items)
+        if (listening(room, trigger, type, unit, said, now) && conditions_hold(room, trigger)) return true;
+    return false;
+}
+
 // WiredHandler.handle: the room's triggers of the type, one a tile, each with its conditions all holding, set their tiles' effects off
 // (each once), at once or after its delay. True when any went off.
 bool set_off_now(Hotel& h, Room& room, std::string_view type, RoomUnit* unit, std::string_view said, int depth) {
@@ -327,24 +355,12 @@ bool set_off_now(Hotel& h, Room& room, std::string_view type, RoomUnit* unit, st
     std::vector<int32_t> effects;
     bool fired = false;
     for (RoomItem& trigger : room.items) {
-        if (!trigger.definition || trigger.definition->interaction() != type || !trigger.on_floor()) continue;
         if (tiles.contains({trigger.x, trigger.y})) continue;
-        auto at = wired_of(room).boxes.find(trigger.id);
-        if (at == wired_of(room).boxes.end()) continue;
-        WiredBox& box = at->second;
-        if (now - box.cooldown_ms < COOLDOWN_MS || !trigger_fires(room, trigger, box, unit, said)) continue;
+        WiredBox* box = listening(room, trigger, type, unit, said, now);
+        if (!box) continue;
         light_up(room, trigger);
-        bool ok = true;
-        for (RoomItem* c : stack_of(room, trigger.x, trigger.y, Role::Condition)) {
-            static const WiredBox none;
-            auto cb = wired_of(room).boxes.find(c->id);
-            if (!holds(room, *c, cb == wired_of(room).boxes.end() ? none : cb->second)) {
-                ok = false;
-                break;
-            }
-        }
-        if (!ok) continue;
-        box.cooldown_ms = now;
+        if (!conditions_hold(room, trigger)) continue;
+        box->cooldown_ms = now;
         tiles.insert({trigger.x, trigger.y});
         fired = true;
         for (RoomItem* e : stack_of(room, trigger.x, trigger.y, Role::Effect))
@@ -372,9 +388,16 @@ void set_off(Hotel& h, Room& room, std::string_view type, RoomUnit* unit, std::s
 
 // ---- listeners ----
 
-void on_saying(Hotel& h, const UnitSaying& e) {
-    if (set_off_now(h, e.room, "wf_trg_says_something", &e.unit, e.message, 0)) e.taken = true;
+// rooms.Chat's Hearing step: a trigger that would hear the line claims it, and the room hears nothing (the user alone sees it).
+core::Reply on_hearing(Hotel& h, RoomChatLine& line, core::Ticket) {
+    const Speaker s = speaker_of(h, line);
+    if (s.unit && would_set_off(*s.room, "wf_trg_says_something", s.unit, line.message))
+        return core::Reply::now({core::Verdict::Claim, ChatSequence::WIRED});
+    return core::Reply::now();
 }
+
+// Committed past the Hearing step: the triggers that hear it light up, and those whose conditions hold go off.
+void on_heard(Hotel& h, const UnitHeard& e) { set_off_now(h, e.room, "wf_trg_says_something", &e.unit, e.message, 0); }
 
 void on_ticked(Hotel& h, const RoomTicked& e) {
     Room& room = e.room;
@@ -565,7 +588,8 @@ void on_wired_hidden(Hotel& h, const RoomWiredHidden& e) {
 void listen_wired(Hotel& h) {
     set_wired_boxes(is_wired);
     h.rooms.events.listen<RoomWiredHidden>(on_wired_hidden);
-    h.rooms.events.listen<UnitSaying>(on_saying);
+    h.rooms.chat.join(ChatSequence::Step::Hearing, on_hearing);
+    h.rooms.events.listen<UnitHeard>(on_heard);
     h.rooms.events.listen<RoomTicked>(on_ticked);
     h.rooms.events.listen<FurnitureClicked>(on_clicked);
     h.rooms.events.listen<FurniturePickingUp>(on_picking_up);
