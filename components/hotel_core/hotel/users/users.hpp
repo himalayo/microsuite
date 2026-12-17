@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <functional>
 #include <list>
+#include <unordered_map>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -347,6 +348,7 @@ private:
         User* usr = &slots_.emplace_back();
         usr->store_ = this;
         usr->id = int32_t(id);
+        by_id_[usr->id] = usr;
         count_ = std::max(count_, id + 1);
         usr->username_hash = core::sha256(username);
         usr->username_ = std::string(username.data(), username.size());
@@ -360,6 +362,9 @@ private:
     Naming naming_;
     // A list adds and removes users without moving the others, so every other User& stays valid, and User needs no move.
     std::list<User> slots_;
+    // Each user by id: find_by_id is asked for on every hop of a chat line or a walk (their sequences carry ids, not references),
+    // and a walk down the list costs a cache miss a user.
+    std::unordered_map<int32_t, User*> by_id_;
 };
 
 inline void User::first_change() {
