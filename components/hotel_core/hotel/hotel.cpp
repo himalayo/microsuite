@@ -153,7 +153,13 @@ bool on_message(Hotel& h, int conn, std::span<const uint8_t> bytes) {
     if (!r.ok() || size != int32_t(bytes.size()) - 4) return false;
     const uint16_t id = packet_id(c->revision, uint16_t(header));
     if (!id) return true;  // none the hotel knows in the connection's revision: ignored, as an unknown packet is
-    return h.router.dispatch(h, *c, id, r);
+    h.in_message = true;
+    const bool ok = h.router.dispatch(h, *c, id, r);
+    h.in_message = false;
+    // What the packet started on the rooms' asynchronous bus (a chat line, a walk) goes on now, after its handler and before its
+    // replies are flushed, so they leave together.
+    h.rooms.async_events.drain(h);
+    return ok;
 }
 
 void on_closed(Hotel& h, int conn) {

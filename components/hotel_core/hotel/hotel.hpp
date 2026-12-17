@@ -91,6 +91,9 @@ struct Hotel {
     // platform keeps the hotel, so an id is never reused).
     int32_t next_saved_search_id = 1;
     bool user_changes_posted = false;  // a flush of user changes is queued (hotel/users/user_events.hpp)
+    // A packet's handler is running (on_message): what it publishes on an asynchronous bus is heard once it returns, in the same
+    // turn, before what it sends is flushed, instead of in a turn of its own.
+    bool in_message = false;
 };
 
 void start(Hotel& h);  // listens for ended sessions (hotel/login.hpp)

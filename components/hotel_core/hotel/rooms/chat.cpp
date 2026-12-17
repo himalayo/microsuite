@@ -273,9 +273,11 @@ void listen_chat(Hotel& h) {
     h.rooms.chat.join(ChatSequence::Step::Filtering, on_filtering);
     h.rooms.chat.join(ChatSequence::Step::Checking, on_checking);
     h.rooms.chat.join(ChatSequence::Step::Flooding, on_flooding);
-    // The bus is drained on the game thread as soon as it has something; by housekeeping when that cannot be posted, which also
-    // gives a participant that does not answer in time its default.
+    // The bus is drained on the game thread as soon as it has something: at the end of the packet that published, or in a turn
+    // posted for it (an API client's answer, a tick); by housekeeping when that cannot be posted, which also gives a participant
+    // that does not answer in time its default.
     h.rooms.async_events.wake_with([&h] {
+        if (h.in_message) return;  // on_message drains it
         if (!platform::post([&h] { h.rooms.async_events.drain(h); }))
             LOGW("rooms", "game thread queue full: the rooms' asynchronous events wait for housekeeping");
     });
