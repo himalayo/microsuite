@@ -181,7 +181,9 @@ void horses_and_plants() {
         CHECK(false);
         return end({90});
     }
-    star->room_id = fern->room_id = room->id;
+    g_hotel.pets.store.set_room(*star, room->id);
+    g_hotel.pets.store.set_room(*fern, room->id);
+    CHECK(g_hotel.pets.store.indexes_hold());
     star->x = star->y = 3;
     star->rotation = 2;
     fern->x = fern->y = 0;
@@ -370,6 +372,42 @@ void in_a_room() {
     end({90, 91});
 }
 
+// PetStore finds an owner's inventory and a room's pets from its indexes, in id order, through create, set_room, remove and restore.
+void pet_indexes() {
+    hotel::PetStore store;
+    const auto ids = [](const std::vector<Pet*>& pets) {
+        std::vector<int32_t> out;
+        for (const Pet* p : pets) out.push_back(p->id);
+        return out;
+    };
+    Pet* a = store.create(1, 0, 0, "a", 0);
+    Pet* b = store.create(2, 0, 0, "b", 0);
+    Pet* c = store.create(1, 0, 0, "c", 0);
+    CHECK(a && b && c);
+    if (!a || !b || !c) return;
+    CHECK((ids(store.inventory_of(1)) == std::vector<int32_t>{a->id, c->id}) && store.inventory_size(1) == 2);
+    CHECK(store.in_room(9).empty() && store.in_room(0).empty());
+    store.set_room(*c, 9);
+    store.set_room(*b, 9);
+    CHECK((ids(store.inventory_of(1)) == std::vector<int32_t>{a->id}) && store.inventory_size(1) == 1 && store.inventory_size(2) == 0);
+    CHECK((ids(store.in_room(9)) == std::vector<int32_t>{b->id, c->id}));  // by id, not as placed
+    store.set_room(*c, 4);
+    CHECK((ids(store.in_room(9)) == std::vector<int32_t>{b->id}) && (ids(store.in_room(4)) == std::vector<int32_t>{c->id}));
+    store.set_room(*b, 0);
+    CHECK(store.in_room(9).empty() && (ids(store.inventory_of(2)) == std::vector<int32_t>{b->id}));
+    store.remove(c->id);
+    CHECK(store.in_room(4).empty() && store.indexes_hold());
+    // Restored pets are filled in after they are made: the indexes catch up when next asked.
+    Pet* r = store.restore(20);
+    CHECK(r != nullptr);
+    if (!r) return;
+    r->owner_id = 1;
+    r->room_id = 9;
+    CHECK((ids(store.in_room(9)) == std::vector<int32_t>{20}) && (ids(store.inventory_of(1)) == std::vector<int32_t>{a->id}));
+    store.set_room(*r, 0);
+    CHECK((ids(store.inventory_of(1)) == std::vector<int32_t>{a->id, 20}) && store.indexes_hold());
+}
+
 void name_check() {
     begin();
     online(92, "cid");
@@ -399,5 +437,6 @@ int main() {
                       {"kinds", kinds},
                       {"horses_and_plants", horses_and_plants},
                       {"in_a_room", in_a_room},
+                      {"pet_indexes", pet_indexes},
                       {"name_check", name_check}});
 }

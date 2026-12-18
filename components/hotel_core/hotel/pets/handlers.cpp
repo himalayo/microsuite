@@ -126,7 +126,7 @@ bool on_place_pet(Hotel& h, Connection& c, Reader& r) {
     }
     if (!open_tile(*room, tx, ty) || stack_height(*room, tx, ty) < 0)
         return send(c, PetIntComposer{packets::out::PET_PLACING_ERROR, PetIntComposer::TILE_NOT_FREE}), true;
-    pet->room_id = room->id;
+    h.pets.store.set_room(*pet, room->id);
     pet->x = tx;
     pet->y = ty;
     pet->z = tile_stack_height(*room, tx, ty);

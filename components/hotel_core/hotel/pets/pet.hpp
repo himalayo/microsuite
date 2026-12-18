@@ -8,8 +8,10 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <set>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "hotel/pets/kinds.hpp"
@@ -53,7 +55,7 @@ struct PetLife {
 struct Pet {
     int32_t id = 0;
     int32_t owner_id = 0;
-    int32_t room_id = 0;  // 0: in its owner's inventory
+    int32_t room_id = 0;  // 0: in its owner's inventory. Changed only by PetStore::set_room, which keeps its index
     std::string name;
     int32_t type = 0, race = 0;
     std::string color;  // "FFFFFF"
@@ -96,10 +98,13 @@ public:
 
     Pet* find(int32_t id);
     const Pet* find(int32_t id) const;
-    // The owner's pets in their inventory, and the pets in a room, by id.
+    // The owner's pets in their inventory, and the pets in a room, by id: from the indexes below, not a walk through every pet.
     std::vector<Pet*> inventory_of(int32_t owner_id);
     std::vector<Pet*> in_room(int32_t room_id);
     size_t inventory_size(int32_t owner_id) const;
+    // The pet into the room, or with 0 out of any into its owner's inventory. A pet's room_id is changed only so, or the indexes
+    // above are wrong; its owner_id only as it is made (create, or restore and filled in).
+    void set_room(Pet& p, int32_t room_id);
     // A new pet of the type, numbered next, its kind's as new; nullptr when the pets are as many as they may be.
     Pet* create(int32_t owner_id, int32_t type, int32_t race, std::string name, int64_t now_s);
     // The pet gone for good; on_pet tells of it, finding none.
@@ -116,10 +121,23 @@ public:
     int32_t next_id() const { return next_id_; }
     void reserve_ids(int32_t next) { next_id_ = std::max(next_id_, next); }
 
+    // ---- for the tests ----
+    // Whether the indexes hold what a walk through every pet finds.
+    bool indexes_hold() const;
+
 private:
+    using Ids = std::set<int32_t>;  // in id order, as the pets themselves
+    void index(const Pet& p) const;
+    void unindex(const Pet& p) const;
+    void reindex_if_stale() const;
+
     std::function<void(int32_t)> on_pet_;
     std::map<int32_t, Pet> pets_;
     int32_t next_id_ = 1;
+    // Each owner's pets, wherever they are, and each room's (room 0 has none). Built again, all of them, when asked after a restore:
+    // a restored pet is filled in after it is made.
+    mutable std::unordered_map<int32_t, Ids> by_owner_, by_room_;
+    mutable bool stale_ = false;
 };
 
 // Someone walking up to a pet: to respect it (Arcturus's RoomUnitWalkToLocation), which they do once there, and once they stop short

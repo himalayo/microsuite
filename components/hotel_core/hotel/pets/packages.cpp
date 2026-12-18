@@ -81,7 +81,7 @@ RoomUnit& place_pet(Hotel& h, Room& room, Pet& pet, int32_t x, int32_t y, double
         x = room.model_data ? room.model_data->door_x() : 0;
         y = room.model_data ? room.model_data->door_y() : 0;
     }
-    pet.room_id = room.id;
+    h.pets.store.set_room(pet, room.id);
     pet.x = x;
     pet.y = y;
     pet.z = z;

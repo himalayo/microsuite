@@ -163,7 +163,7 @@ void return_pet(Hotel& h, Room& room, Pet& pet) {
         pet.rotation = unit->body_rotation;
         room.units.erase_if([&pet](const RoomUnit& u) { return !u.is_user() && u.pet_id == pet.id; });
     }
-    pet.room_id = 0;
+    h.pets.store.set_room(pet, 0);
     pet.life = {};
     h.pets.store.changed(pet);
     if (User* owner = h.users.find_by_id(pet.owner_id); owner && owner->online()) send_to(*owner, PetAddedComposer{pet});
@@ -376,7 +376,7 @@ void put_pets_away(Hotel& h, const RoomDisposed& e) {
 void room_removed(Hotel& h, const RoomChanged& e) {
     if (h.rooms.find(e.room_id)) return;
     for (Pet* pet : h.pets.store.in_room(e.room_id)) {
-        pet->room_id = 0;
+        h.pets.store.set_room(*pet, 0);
         pet->life = {};
         h.pets.store.changed(*pet);
         if (User* owner = h.users.find_by_id(pet->owner_id); owner && owner->online()) send_to(*owner, PetAddedComposer{*pet});
