@@ -27,6 +27,7 @@ using hotel::User;
 
 void send_from(int fd, uint16_t header, const std::vector<uint8_t>& body) {
     fake::sent.clear();
+    fake::now_us += core::US_PER_S;  // each packet a new try: past any packet's limit (Router::limit)
     CHECK(hotel::on_message(g_hotel, fd, packet_with(header, body)));
     fake::run_posted();
 }

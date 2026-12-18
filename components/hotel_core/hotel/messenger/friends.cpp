@@ -287,13 +287,16 @@ void route_messenger(Router& router) {
     router.add(in::REQUEST_FRIENDS_INIT, on_friends_init);
     router.add(in::FRIEND_REQUESTS, on_friend_requests);
     router.add(in::ACCEPT_FRIEND_REQUESTS, on_accept_friend_requests);
+    router.limit(in::ACCEPT_FRIEND_REQUESTS, 500);  // Arcturus's AcceptFriendRequestEvent.getRatelimit
     router.add(in::DECLINE_FRIEND_REQUESTS, on_decline_friend_requests);
     router.add(in::REQUEST_FRIEND, on_request_friend);
+    router.limit(in::REQUEST_FRIEND, 500);  // Arcturus's FriendRequestEvent.getRatelimit
     router.add(in::REMOVE_FRIENDS, on_remove_friends);
     router.add(in::CHANGE_RELATION, on_change_relation);
     router.add(in::SEARCH_USER, on_search_user);
     router.add(in::FRIEND_PRIVATE_MESSAGE, on_friend_private_message);
     router.add(in::SEND_ROOM_INVITE, on_send_room_invite);
+    router.limit(in::SEND_ROOM_INVITE, 500);  // Arcturus's InviteFriendsEvent.getRatelimit
     router.add(in::FOLLOW_FRIEND, on_follow_friend);
     router.add(in::FIND_NEW_FRIENDS, on_find_new_friends);
     router.add(in::GET_RELATIONSHIPS, on_get_relationships);

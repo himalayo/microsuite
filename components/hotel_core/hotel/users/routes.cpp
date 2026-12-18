@@ -72,6 +72,7 @@ void route_users(Router& router) {
     router.add(in::RENDER_ROOM_THUMBNAIL, on_camera_render);
     router.add(in::GET_TALENT_TRACK, on_talent_track);
     router.add(in::USER_ACTIVITY, on_user_activity);
+    router.limit(in::USER_ACTIVITY, 250);  // Arcturus's UserActivityEvent.getRatelimit
     router.add(in::GET_USER_TAGS, on_get_user_tags);
     router.add(in::SET_HOME_ROOM, on_set_home_room);
     router.add(in::GET_TALENT_TRACK_LEVEL, on_talent_track_level);
@@ -80,12 +81,14 @@ void route_users(Router& router) {
     router.add(in::REQUEST_ACHIEVEMENTS, on_request_achievements);
     router.add(in::ACHIEVEMENT_RESOLUTION, on_resolution);
     router.add(in::REQUEST_INVENTORY_ITEMS, on_request_inventory_items);
+    router.limit(in::REQUEST_INVENTORY_ITEMS, 500);  // Arcturus's RequestInventoryItemsEvent.getRatelimit
     router.add(in::INVENTORY_OUTSIDE_ROOM, on_request_inventory_items);  // Arcturus answers both alike
     router.add(in::REQUEST_USER_WARDROBE, on_request_wardrobe);
     router.add(in::SAVE_WARDROBE, on_save_wardrobe);
     router.add(in::REQUEST_BADGES, on_request_badges);
     router.add(in::REQUEST_WEARING_BADGES, on_request_wearing_badges);
     router.add(in::WEAR_BADGES, on_wear_badges);
+    router.limit(in::WEAR_BADGES, 250);  // Arcturus's UserWearBadgeEvent.getRatelimit
     router.add(in::SAVE_LOOK, on_save_look);
     router.add(in::SAVE_MOTTO, on_save_motto);
     router.add(in::CHECK_NAME, on_check_name);

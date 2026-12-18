@@ -37,6 +37,7 @@ void route_navigator(Router& router) {
     router.add(in::POPULAR_ROOMS_SEARCH, on_one_classic_search<in::POPULAR_ROOMS_SEARCH>);
     router.add(in::ROOMS_WITH_HIGHEST_SCORE_SEARCH, on_one_classic_search<in::ROOMS_WITH_HIGHEST_SCORE_SEARCH>);
     router.add(in::ROOM_TEXT_SEARCH, on_one_classic_search<in::ROOM_TEXT_SEARCH>);
+    router.limit(in::ROOM_TEXT_SEARCH, 500);  // Arcturus's SearchRoomsEvent.getRatelimit
     router.add(in::MY_GUILD_BASES_SEARCH, on_one_classic_search<in::MY_GUILD_BASES_SEARCH>);
     router.add(in::PROMOTED_ROOMS_SEARCH, on_one_classic_search<in::PROMOTED_ROOMS_SEARCH>);
     router.add(in::ADD_FAVOURITE_ROOM, on_add_favourite);
@@ -48,6 +49,7 @@ void route_navigator(Router& router) {
     router.add(in::CAN_CREATE_ROOM, on_can_create_room);
     router.add(in::CREATE_ROOM, on_create_room);
     router.add(in::DELETE_ROOM, on_delete_room);
+    router.limit(in::DELETE_ROOM, 500);  // Arcturus's RequestDeleteRoomEvent.getRatelimit
     router.add(in::TOGGLE_STAFF_PICK, on_toggle_staff_pick);
 }
 

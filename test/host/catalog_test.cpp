@@ -490,6 +490,7 @@ void buying() {
     u->set_credits(100);
     auto& items = u->inventory.items;
 
+    fake::now_us = (fake::now_us / core::US_PER_S + 1) * core::US_PER_S;  // so the purchase is at the start of a second
     buy(3, 27, 22);  // a chair, 2 credits
     CHECK(headers_sent_to(3) == BOUGHT && u->credits() == 98 && items.size() == 1 && items.items()[0].definition_id == 30);
     if (const auto ok = sent_to(3, out::PURCHASE_OK); ok.size() == 1) {
@@ -497,8 +498,14 @@ void buying() {
         CHECK(read_offer(r, false).id == 22 && r.at_end());
     }
 
-    // Again within the cooldown: refused.
+    // Again within a quarter of a second: dropped unanswered (Arcturus's CatalogBuyItemEvent.getRatelimit). Within the purchase
+    // cooldown, past that: refused.
     fake::sent.clear();
+    fake::now_us += 100'000;
+    CHECK(hotel::on_message(g_hotel, 3, buy_request(27, 22)));
+    fake::run_posted();
+    CHECK(fake_redis::queries.empty() && fake::sent.empty());
+    fake::now_us += 200'000;
     CHECK(hotel::on_message(g_hotel, 3, buy_request(27, 22)));
     fake::run_posted();
     CHECK(fake_redis::queries.empty() && failed_with(3) == hotel::AlertPurchaseFailedComposer::SERVER_ERROR);

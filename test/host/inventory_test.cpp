@@ -162,6 +162,7 @@ void request_inventory() {
     const int32_t note = alice->inventory.items.add(1, "FFFF33")->id;
     alice->inventory.items.add(77);  // no such definition
     fake::sent.clear();
+    fake::now_us += 500'000;  // past the packet's limit (Router::limit)
     CHECK(hotel::on_message(g_hotel, 1, request_packet(hotel::packets::in::REQUEST_INVENTORY_ITEMS)));
     CHECK(fake_redis::queries.size() == 1 && fake_redis::queries.front().commands.size() == 3);  // each definition once
     fake_redis::answer();
@@ -174,13 +175,21 @@ void request_inventory() {
 
     // Redis down, nothing cached: the inventory goes out empty.
     fake::sent.clear();
+    fake::now_us += 500'000;  // past the packet's limit (Router::limit)
     CHECK(hotel::on_message(g_hotel, 1, request_packet(hotel::packets::in::REQUEST_INVENTORY_ITEMS)));
     fake_redis::answer(false);
     sent = inventory_sent_to(1);
     CHECK(sent.size() == 1 && sent[0].items.empty());
 
+    // Asked again within half a second (Arcturus's RequestInventoryItemsEvent.getRatelimit): dropped, nothing asked or sent.
+    fake::sent.clear();
+    CHECK(hotel::on_message(g_hotel, 1, request_packet(hotel::packets::in::REQUEST_INVENTORY_ITEMS)));
+    fake::run_posted();
+    CHECK(fake_redis::queries.empty() && inventory_sent_to(1).empty());
+
     // Gone before Redis answers: nothing is sent.
     fake::sent.clear();
+    fake::now_us += 500'000;  // past the packet's limit (Router::limit)
     CHECK(hotel::on_message(g_hotel, 1, request_packet(hotel::packets::in::REQUEST_INVENTORY_ITEMS)));
     hotel::on_closed(g_hotel, 1);
     fake::run_posted();
@@ -249,6 +258,7 @@ void badges() {
               r.str() == "ACH_Login1" && r.at_end());
     }
     body.resize(body.size() - 1);  // cut off: not read
+    fake::now_us += core::US_PER_S;  // past the packet's limit (Router::limit), which would drop it unread
     CHECK(!hotel::on_message(g_hotel, 1, packet_with(hotel::packets::in::WEAR_BADGES, body)));
     CHECK(codes(badges.worn()) == (std::vector<std::string>{"HC1", "ACH_Login1"}));
     CHECK(login(1, token_for("Alice")));  // disconnected for that

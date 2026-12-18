@@ -773,7 +773,13 @@ def inventory_items(f):
 
 
 def request_inventory(h):
-    """Asks for the inventory, and reads its fragments: [(id, type, sprite id, extradata)], or None"""
+    """Asks for the inventory, and reads its fragments: [(id, type, sprite id, extradata)], or None. Waits first, if need be, until
+    half a second has passed since the connection last asked: the hotel drops it sooner (Arcturus's
+    RequestInventoryItemsEvent.getRatelimit), as a real client, which asks once, never notices."""
+    wait = getattr(h, "inventory_asked", 0) + 0.55 - time.monotonic()
+    if wait > 0:
+        time.sleep(wait)
+    h.inventory_asked = time.monotonic()
     h.frame(2, packet(PKT_REQUEST_INVENTORY_ITEMS))
     items, total, seen = [], 1, 0
     while seen < total:

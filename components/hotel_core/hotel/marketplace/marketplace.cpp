@@ -412,9 +412,11 @@ void route_marketplace(Router& router) {
     namespace in = packets::in;
     router.add(in::MARKET_CAN_SELL, on_market_can_sell);
     router.add(in::MARKET_SELL, on_market_sell);
+    router.limit(in::MARKET_SELL, 500);  // Arcturus's SellItemEvent.getRatelimit
     router.add(in::MARKET_OWN_OFFERS, on_market_own_offers);
     router.add(in::MARKET_TAKE_BACK, on_market_take_back);
     router.add(in::MARKET_OFFERS, on_market_offers);
+    router.limit(in::MARKET_OFFERS, 500);  // Arcturus's RequestOffersEvent.getRatelimit
     router.add(in::MARKET_ITEM_STATS, on_market_item_stats);
     router.add(in::MARKET_BUY, on_market_buy);
     router.add(in::MARKET_REDEEM, on_market_redeem);

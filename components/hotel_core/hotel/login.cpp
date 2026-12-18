@@ -110,7 +110,10 @@ void listen_login(Hotel& h) {
     h.events.listen<UserRenamed>(login_follows_rename);
 }
 
-void route_login(Router& router) { router.add(packets::in::SECURE_LOGIN, on_secure_login, Router::Needs::nothing); }
+void route_login(Router& router) {
+    router.add(packets::in::SECURE_LOGIN, on_secure_login, Router::Needs::nothing);
+    router.limit(packets::in::SECURE_LOGIN, 500);  // Arcturus's SecureLoginEvent.getRatelimit
+}
 
 void listen_ended_sessions(Hotel& h) {
     // Closed without a message: the protocol has no packet for this yet.

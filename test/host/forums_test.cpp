@@ -64,12 +64,14 @@ void post(int fd, int32_t group, int32_t thread, std::string_view subject, std::
     put_i32(b, thread);
     put_str(b, subject);
     put_str(b, message);
+    fake::now_us += core::US_PER_S;  // past the packet's limit (Router::limit), as each post here is a new try
     send_from(fd, in::FORUM_POST, b);
 }
 
 void ints_to(int fd, uint16_t header, std::initializer_list<int32_t> v) {
     std::vector<uint8_t> b;
     for (int32_t x : v) put_i32(b, x);
+    fake::now_us += core::US_PER_S;  // past the packet's limit (Router::limit)
     send_from(fd, header, b);
 }
 

@@ -19,6 +19,7 @@ void route_rooms(Router& router) {
     route_room_settings(router);
     router.add(in::GET_OCCUPIED_TILES, on_occupied_tiles);
     router.add(in::SAVE_FLOOR_PLAN, on_save_floor_plan);
+    router.limit(in::SAVE_FLOOR_PLAN, 500);  // Arcturus's FloorPlanEditorSaveEvent.getRatelimit
     router.add(in::GET_ROOM_ENTRY_TILE, on_room_entry_tile);
     router.add(in::GET_GUEST_ROOM, on_get_guest_room);
     router.add(in::ROOM_ENTER, on_room_enter);
@@ -36,11 +37,13 @@ void route_rooms(Router& router) {
     router.add(in::DROP_HAND_ITEM, on_drop_hand_item);
     router.add(in::ACTION, on_action);
     router.add(in::RESPECT, on_respect);
+    router.limit(in::RESPECT, 250);  // Arcturus's RoomUserGiveRespectEvent.getRatelimit
     router.add(in::SIGN, on_sign);
     router.add(in::SIT, on_sit);
     router.add(in::LOOK_AT, on_look_at);
     router.add(in::ROOM_GIVE_RIGHTS, on_give_rights);
     router.add(in::ROOM_TAKE_RIGHTS, on_take_rights);
+    router.limit(in::ROOM_TAKE_RIGHTS, 250);  // Arcturus's RoomRemoveRightsEvent.getRatelimit
     router.add(in::ROOM_TAKE_OWN_RIGHTS, on_take_own_rights);
     router.add(in::ROOM_TAKE_ALL_RIGHTS, on_take_all_rights);
     router.add(in::ROOM_RIGHTS_LIST, on_rights_list);

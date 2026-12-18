@@ -285,10 +285,13 @@ void messenger_packets() {
         BodyReader r{fake::sent[0].bytes};
         CHECK(r.i32() == erin->id && r.str() == "erin" && r.str() == erin->look() && r.at_end());
     }
+    fake::now_us += core::US_PER_S;  // past the packet's limit (Router::limit)
     send_from(50, in::REQUEST_FRIEND, str_body("frank"));
     CHECK(fake::sent.empty());
+    fake::now_us += core::US_PER_S;  // past the packet's limit (Router::limit)
     send_from(50, in::REQUEST_FRIEND, str_body("erin"));
     CHECK(fake::sent.empty());
+    fake::now_us += core::US_PER_S;  // past the packet's limit (Router::limit)
     send_from(50, in::REQUEST_FRIEND, str_body("nobody"));
     CHECK(headers_sent_to(50) == std::vector<uint16_t>{out::FRIEND_REQUEST_ERROR});
     send_from(51, in::ACCEPT_FRIEND_REQUESTS, ids_body({erin->id}));
@@ -416,6 +419,7 @@ void accept_and_decline_friend_requests() {
     // Accepting again, accepting a request never made, and accepting one's own request do nothing; an unknown user is an error.
     CHECK(g.request_friendship(erin->id, alice->id));
     fake::sent.clear();
+    fake::now_us += core::US_PER_S;  // past the packet's limit (Router::limit), as each ACCEPT_FRIEND_REQUESTS below
     CHECK(hotel::on_message(g_hotel, 45, packet_with(ACCEPT_FRIEND_REQUESTS, ids_body({frank->id, dave->id, alice->id, 999}))));
     fake::run_posted();
     CHECK(g.friend_count(erin->id) == 1 && g.has_request(erin->id, alice->id));
@@ -427,6 +431,7 @@ void accept_and_decline_friend_requests() {
 
     // A 0 stops the list, as Arcturus.
     CHECK(g.request_friendship(dave->id, erin->id));
+    fake::now_us += core::US_PER_S;
     CHECK(hotel::on_message(g_hotel, 45, packet_with(ACCEPT_FRIEND_REQUESTS, ids_body({0, dave->id}))));
     fake::run_posted();
     CHECK(!g.are_friends(erin->id, dave->id) && g.has_request(dave->id, erin->id));
@@ -445,6 +450,7 @@ void accept_and_decline_friend_requests() {
 
     // A list shorter than its count is malformed: the connection closes.
     CHECK(g.request_friendship(dave->id, erin->id));
+    fake::now_us += core::US_PER_S;
     CHECK(!hotel::on_message(g_hotel, 45, packet_with(ACCEPT_FRIEND_REQUESTS, ids_body({dave->id}, 2))));
 
     // Limits: 200, 500 in Habbo Club, none with acc_infinite_friends.

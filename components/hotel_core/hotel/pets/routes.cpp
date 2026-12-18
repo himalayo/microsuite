@@ -14,6 +14,7 @@ void route_pets(Router& router) {
     router.add(in::PET_TRAINING_PANEL, on_pet_training_panel);
     router.add(in::PET_RESPECT, on_respect_pet);
     router.add(in::PET_PALETTES, on_pet_palettes);
+    router.limit(in::PET_PALETTES, 500);  // Arcturus's RequestPetBreedsEvent.getRatelimit
     router.add(in::PET_NAME_CHECK, on_check_pet_name);
     router.add(in::PET_USE_PRODUCT, on_use_pet_product);
     router.add(in::PET_RIDE_SETTINGS, on_pet_ride_settings);

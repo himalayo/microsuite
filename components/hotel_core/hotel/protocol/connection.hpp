@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "core/clients.hpp"
@@ -19,6 +20,8 @@ struct Connection : core::Client {
     core::PacketList outbox;  // serialized packets
     bool flush_posted = false;  // a flush of the outbox is queued on the game thread
     Revision revision = Revision::Nitro;  // the protocol it speaks, from its ClientHello (hotel/protocol/revision.hpp)
+    // When each packet the router limits (Router::limit) was last let through, by header.
+    std::vector<std::pair<uint16_t, int64_t>> limited;
 };
 
 }  // namespace hotel
