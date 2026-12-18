@@ -182,20 +182,28 @@ bool make(Hotel& h, User& u, const Recipe& r, std::span<const int32_t> used, boo
     return true;
 }
 
-// [int32 count][int32 item]...: the user's items among them counted by furniture (an item named twice, twice, as Arcturus counts
-// it), and their ids, each once. all_there is false when one is not the user's.
-bool read_items(Reader& r, const User& u, Amounts& amounts, std::vector<int32_t>& ids, bool& all_there) {
+// The items with those ids counted by furniture, each item once (an id and its negation are the same item): false when one is not
+// in the user's inventory (any more).
+bool count_items(const User& u, std::span<const int32_t> ids, Amounts& amounts) {
+    amounts.clear();
+    std::vector<int32_t> seen;
+    for (const int32_t id : ids) {
+        const inventory::Item* item = u.inventory.items.find(id);
+        if (!item) return false;
+        if (std::ranges::find(seen, item->id) != seen.end()) continue;
+        seen.push_back(item->id);
+        amounts[item->definition_id]++;
+    }
+    return true;
+}
+
+// [int32 count][int32 item]...: the items' ids, each once. Arcturus counts an item named twice twice, so one chair named twice
+// made a recipe of two chairs, and only that one went.
+bool read_items(Reader& r, std::vector<int32_t>& ids) {
     const int32_t count = r.i32();
     if (!r.ok() || count < 0 || count > MAX_ITEMS_GIVEN) return false;
-    all_there = true;
     for (int32_t i = 0; i < count; i++) {
         const int32_t id = r.i32();
-        const inventory::Item* item = u.inventory.items.find(id);
-        if (!item) {
-            all_there = false;
-            continue;
-        }
-        amounts[item->definition_id]++;
         if (std::ranges::find(ids, id) == ids.end()) ids.push_back(id);
     }
     return r.ok();
@@ -287,10 +295,11 @@ bool on_craft(Hotel& h, Connection& c, Reader& r) {
 
 bool on_crafting_recipes_available(Hotel& h, Connection& c, Reader& r) {
     const int32_t item_id = r.i32();
-    Amounts items;
     std::vector<int32_t> ids;
-    bool all_there = true;
-    if (!read_items(r, *c.user, items, ids, all_there)) return false;
+    if (!read_items(r, ids)) return false;
+    std::erase_if(ids, [&c](int32_t id) { return !c.user->inventory.items.find(id); });  // those not the user's are not counted
+    Amounts items;
+    count_items(*c.user, ids, items);
     with_altar(h, *c.user, item_id, [items](Hotel&, User& u, const Altar& altar) {
         if (altar.recipes.empty()) return;
         if (const Recipe* same = recipe_of(altar, items); same && knows(u, same->id)) return;
@@ -323,11 +332,14 @@ bool on_craft_secret(Hotel& h, Connection& c, Reader& r) {
     const int32_t item_id = r.i32();
     Amounts items;
     std::vector<int32_t> ids;
-    bool all_there = true;
-    if (!read_items(r, *c.user, items, ids, all_there)) return false;
+    if (!read_items(r, ids)) return false;
     Room* room = c.user->room;
-    if (!room || !find_item(*room, item_id) || !all_there) return send(c, CraftingResultComposer{nullptr}), true;
-    with_altar(h, *c.user, item_id, [items, ids](Hotel& h, User& u, const Altar& altar) {
+    if (!room || !find_item(*room, item_id) || !count_items(*c.user, ids, items)) return send(c, CraftingResultComposer{nullptr}), true;
+    with_altar(h, *c.user, item_id, [ids](Hotel& h, User& u, const Altar& altar) {
+        // Counted again: while Redis answered, an item could have gone (placed, offered, sold), and made would be the reward
+        // with the item kept.
+        Amounts items;
+        if (!count_items(u, ids, items)) return send_to(u, CraftingResultComposer{nullptr});
         const Recipe* rec = recipe_of(altar, items);
         if (!rec) return send_to(u, CraftingResultComposer{nullptr});
         if (!altar.can_make(*rec)) return send_to(u, AlertLimitedSoldOutComposer{});
