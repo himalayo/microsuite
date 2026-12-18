@@ -264,8 +264,9 @@ bool on_market_sell(Hotel& h, Connection& c, Reader& r) {
         User* u = h.users.find_by_id(user_id);
         const inventory::Item* item = u ? u->inventory.items.find(item_id) : nullptr;
         if (!item || defs.empty() || !defs[0]) return;
-        // A scripter, to Arcturus (which opens a ticket on them): an item the marketplace does not take, or a price below nothing.
-        if (!defs[0]->allow_marketplace() || price < 0) return send_to(*u, IntsComposer{packets::out::ALERT_PURCHASE_FAILED, {0}});
+        // A scripter, to Arcturus (which opens a ticket on them): an item the marketplace does not take, or a price below nothing;
+        // here also one past the most the client is told it may ask.
+        if (!defs[0]->allow_marketplace() || price < 0 || price > MAX_MARKET_PRICE) return send_to(*u, IntsComposer{packets::out::ALERT_PURCHASE_FAILED, {0}});
         send_to(*u, IntsComposer{packets::out::INVENTORY_ITEM_REMOVED, {item_id}});
         send_to(*u, InventoryRefreshComposer{});
         const MarketOffer* offer = h.marketplace.add(u->id, *item, price, now_s());
@@ -300,7 +301,7 @@ bool on_market_take_back(Hotel& h, Connection& c, Reader& r) {
     MarketOffer* o = h.marketplace.find(id);
     User& u = *c.user;
     if (!o || o->seller_id != u.id) return true;
-    if (o->state != MarketState::Sold && u.inventory.items.restore(o->item)) {
+    if (o->state != MarketState::Sold && u.inventory.items.receive(o->item)) {
         const int32_t item_id = o->item.id;
         h.marketplace.remove(id);
         send(c, CancelledComposer{id, true});
@@ -379,11 +380,11 @@ bool on_market_buy(Hotel& h, Connection& c, Reader& r) {
             return;
         }
         if (price > u->credits()) return send_to(*u, IntsComposer{packets::out::MARKET_BUY_RESULT, {4, 0, id, price}});  // NOT_ENOUGH_CREDITS
-        if (!u->inventory.items.restore(o->item)) return;
+        if (!u->inventory.items.receive(o->item)) return;
         o->state = MarketState::Sold;
         o->sold_s = now_s();
         h.marketplace.changed(*o);
-        u->set_credits(u->credits() - price);
+        u->add_credits(-int64_t(price));
         if (price != 0) send_to(*u, UserCreditsComposer{*u});
         send_to(*u, AddHabboItemComposer{AddHabboItemComposer::CATEGORY_FURNI, o->item.id});
         send_to(*u, InventoryRefreshComposer{});
@@ -395,7 +396,7 @@ bool on_market_buy(Hotel& h, Connection& c, Reader& r) {
 // Arcturus's getCredits: the prices of what was sold, the offers kept without a seller.
 bool on_market_redeem(Hotel& h, Connection& c, Reader&) {
     User& u = *c.user;
-    int32_t credits = 0;
+    int64_t credits = 0;
     for (MarketOffer* o : own_offers(h, u.id)) {
         if (o->state != MarketState::Sold) continue;
         credits += o->price;
@@ -403,7 +404,7 @@ bool on_market_redeem(Hotel& h, Connection& c, Reader&) {
         h.marketplace.changed(*o);
     }
     if (credits == 0) return true;
-    u.set_credits(u.credits() + credits);
+    u.add_credits(credits);
     send(c, UserCreditsComposer{u});
     return true;
 }

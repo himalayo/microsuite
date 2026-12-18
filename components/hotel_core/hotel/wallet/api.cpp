@@ -44,8 +44,7 @@ void credit(Hotel& h, const msg::Credit& r, api::Answer<msg::Amount> answer) {
     if (!currency || r.amount == 0) return answer.status(api::Status::BAD_REQUEST);
     int32_t now = 0;
     if (*currency == CREDITS) {
-        now = int32_t(std::clamp<int64_t>(int64_t(u->credits()) + r.amount, INT32_MIN, INT32_MAX));
-        u->set_credits(now);
+        now = u->add_credits(r.amount);
         if (u->online()) send_to(*u, UserCreditsComposer{*u});
     } else {
         now = u->add_currency(*currency, r.amount);

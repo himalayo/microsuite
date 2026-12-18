@@ -32,7 +32,7 @@ bool on_redeem_item(Hotel& h, Connection& c, Reader& r) {
     const RoomItem item = take_item(h, room, id);
     send_room(room, FloorItemRemovedComposer{item});
     update_tiles(room, Tiles{{item.x, item.y}});  // the tile under it, told once
-    u.set_credits(u.credits() + credits);
+    u.add_credits(credits);
     send_to(u, UserCreditsComposer{u});
     return true;
 }

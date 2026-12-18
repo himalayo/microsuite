@@ -23,6 +23,10 @@ inline constexpr int64_t MARKET_OFFER_S = 172800;  // an offer stays open two da
 inline constexpr int32_t NO_SELLER = -1;           // a sold offer whose credits were collected
 
 // Arcturus's calculateCommision: what a buyer pays, a 1% commission on top, rounded up.
+// The most an offer may ask, as MarketplaceConfigComposer tells the client. Arcturus has no limit: past about 2,126,000,000 the
+// price with its commission wraps round below zero, and whoever buys it is paid for it.
+constexpr int32_t MAX_MARKET_PRICE = 1000000;
+
 constexpr int32_t with_commission(int32_t price) { return price + (price + 99) / 100; }
 
 struct MarketOffer {

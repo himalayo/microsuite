@@ -11,6 +11,7 @@
 
 #include "core/resp.hpp"
 #include "hotel/catalog/catalog.hpp"
+#include "hotel/marketplace/market.hpp"
 #include "hotel/protocol/composer.hpp"
 #include "hotel/protocol/packets.hpp"
 
@@ -310,7 +311,7 @@ public:
     MarketplaceConfigComposer() : Composer(packets::out::MARKETPLACE_CONFIG) {}
 
 protected:
-    void body(Writer& w) const override { w.boolean(true).i32(1).i32(10).i32(5).i32(1).i32(1000000).i32(48).i32(7); }
+    void body(Writer& w) const override { w.boolean(true).i32(1).i32(10).i32(5).i32(1).i32(MAX_MARKET_PRICE).i32(48).i32(7); }
 };
 
 // The recycler's state: open (1), with no seconds to wait (Arcturus's ReloadRecyclerComposer).

@@ -98,6 +98,11 @@ struct User {
     void set_home_room(int32_t v) { set(home_room_, v, changed::SAVED); }
     int32_t credits() const { return credits_; }
     void set_credits(int32_t v) { set(credits_, v, changed::SAVED); }
+    // Credits given (or taken, when negative), held to what an int32 holds rather than wrapping round: the new balance.
+    int32_t add_credits(int64_t amount) {
+        set_credits(int32_t(std::clamp<int64_t>(int64_t(credits_) + amount, INT32_MIN, INT32_MAX)));
+        return credits_;
+    }
     int32_t pixels() const { return pixels_; }
     void set_pixels(int32_t v) { set(pixels_, v, changed::SAVED); }
     int32_t points() const { return points_; }

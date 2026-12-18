@@ -49,7 +49,7 @@ void market_offer_to_record(const MarketOffer& o, cJSON* rec) {
 
 void market_offer_from_record(const cJSON* rec, MarketOffer& o) {
     o.seller_id = int32(rec, "seller", NO_SELLER);
-    o.price = std::max<int32_t>(0, int32(rec, "price", 0));
+    o.price = std::clamp<int32_t>(int32(rec, "price", 0), 0, MAX_MARKET_PRICE);
     const int32_t state = int32(rec, "state", 3);
     o.state = state == 1 ? MarketState::Open : state == 2 ? MarketState::Sold : MarketState::Closed;  // MarketPlaceState.getType
     o.listed_s = time_s(rec, "listed", 0);
