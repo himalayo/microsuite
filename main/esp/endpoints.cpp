@@ -14,6 +14,7 @@
 #include "esp/server.hpp"
 #include "app.hpp"
 #include "core/address.hpp"
+#include "core/wipe.hpp"
 #include "hotel/hotel.hpp"
 
 namespace esp {
@@ -75,7 +76,7 @@ struct Pending {
 };
 
 esp_err_t http_handler(httpd_req_t* req) {
-    const std::string authorization = header(req, "Authorization");
+    std::string authorization = header(req, "Authorization");  // wiped after handle, as the body
     std::string body;
     if (req->content_len > 0 && req->content_len < api::MAX_BODY) {  // longer bodies are refused unread
         body.resize(req->content_len);
@@ -93,6 +94,7 @@ esp_err_t http_handler(httpd_req_t* req) {
         p->replied = true;
         if (!p->req) return;  // the async copy could not be made: the connection is already closed
         const esp_err_t err = send_response(p->req, r);
+        core::wipe(r.body);  // a new session's token
         if (p->in_handler) {
             p->result = r.close ? ESP_FAIL : err;  // ESP_FAIL closes the socket
             return;
@@ -101,6 +103,9 @@ esp_err_t http_handler(httpd_req_t* req) {
         httpd_req_async_handler_complete(p->req);
     });
     p->in_handler = false;
+    // Nothing of the request is used after handle (api/http.hpp): its body (a password) and token go now.
+    core::wipe(body);
+    core::wipe(authorization);
     if (p->replied) return p->result;
     // To be answered later, on this same task: replies run on the game thread, which is this one, so none can come before this.
     httpd_req_t* copy = nullptr;

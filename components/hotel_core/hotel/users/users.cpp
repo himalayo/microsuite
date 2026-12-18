@@ -4,6 +4,7 @@
 
 #include "core/accounts.hpp"
 #include "core/crypto.hpp"
+#include "core/wipe.hpp"
 #include "hotel/common/text.hpp"
 #include "hotel/users/users.hpp"
 
@@ -20,11 +21,24 @@ const User* UserStore::find_by_id(int32_t id) const {
 }
 
 bool UserStore::remove(UserRef ref) {
-    const bool removed = std::erase_if(slots_, [ref](const User& u) {
-                             return u.id == ref.id && !u.room && u.room_state.loading_room == 0 && !u.connection;
-                         }) > 0;
-    if (removed) by_id_.erase(ref.id);
-    return removed;
+    const auto it = std::ranges::find_if(slots_, [ref](const User& u) {
+        return u.id == ref.id && !u.room && u.room_state.loading_room == 0 && !u.connection;
+    });
+    if (it == slots_.end()) return false;
+    it->wipe();
+    by_id_.erase(ref.id);
+    slots_.erase(it);
+    return true;
+}
+
+void User::wipe() {
+    core::wipe(username_);
+    core::wipe(username_hash.data(), username_hash.size());
+    core::wipe(look_);
+    core::wipe(motto_);
+    core::wipe(name_checked);
+    inventory.items.wipe();
+    inventory.wardrobe.wipe();
 }
 
 bool UserStore::name_available(std::string_view name, const User* except) const {

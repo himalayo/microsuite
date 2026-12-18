@@ -232,6 +232,10 @@ struct User {
     Connection* connection = nullptr;
     inventory::UserInventory inventory;
 
+    // Who the user was wiped from memory (core/wipe.hpp): their name and its hash, look, motto, and what they wrote on their
+    // furniture and outfits. UserStore::remove, just before it lets go of them.
+    void wipe();
+
 private:
     friend class UserStore;
 

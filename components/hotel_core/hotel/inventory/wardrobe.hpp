@@ -47,6 +47,8 @@ public:
     // What was saved (hotel/persist). Marks nothing; what save_look would refuse is left out.
     void restore_clothing(int32_t clothing_id);
     void restore_look(WardrobeLook look);
+    // The outfits wiped (core/wipe.hpp), as their user is removed.
+    void wipe();
 
 private:
     WardrobeLook* find_look(int32_t slot);

@@ -1,4 +1,5 @@
 #include "hotel/inventory/wardrobe.hpp"
+#include "core/wipe.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -43,6 +44,10 @@ std::vector<const WardrobeLook*> WardrobeComponent::looks_by_slot() const {
 
 void WardrobeComponent::restore_clothing(int32_t clothing_id) {
     if (!owns(clothing_id)) clothing_.push_back(clothing_id);
+}
+
+void WardrobeComponent::wipe() {
+    for (WardrobeLook& l : looks_) core::wipe(l.look);
 }
 
 void WardrobeComponent::restore_look(WardrobeLook look) {

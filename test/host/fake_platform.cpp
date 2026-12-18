@@ -1,5 +1,6 @@
 #include "fake_platform.hpp"
 
+#include <malloc.h>
 #include <openssl/sha.h>
 
 #include <cstdarg>
@@ -105,6 +106,8 @@ bool ws_send_text(int conn, std::string_view text) {
 }
 
 MemoryStats memory_stats() { return {1000, 900, 800}; }
+
+size_t allocated_size(void* block) { return block ? malloc_usable_size(block) : 0; }
 
 void close_connection(int conn) { fake::closed.push_back(conn); }
 

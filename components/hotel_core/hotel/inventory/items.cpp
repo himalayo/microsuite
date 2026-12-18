@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <utility>
 
+#include "core/wipe.hpp"
 #include "hotel/users/users.hpp"
 
 namespace hotel::inventory {
@@ -36,6 +37,10 @@ bool ItemsComponent::remove(int32_t id) {
 void ItemsComponent::mark_from_gift(int32_t id) {
     const auto it = std::ranges::find(items_, unsigned_id(id), &Item::id);
     if (it != items_.end()) it->from_gift = true;
+}
+
+void ItemsComponent::wipe() {
+    for (Item& item : items_) core::wipe(item.extradata);
 }
 
 bool ItemsComponent::restore(Item item) {

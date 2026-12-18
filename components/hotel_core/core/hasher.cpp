@@ -10,6 +10,7 @@
 
 #include "core/accounts.hpp"
 #include "core/config.hpp"
+#include "core/wipe.hpp"
 #include "platform/platform.hpp"
 
 namespace core::hasher {
@@ -19,7 +20,7 @@ namespace {
 const char* TAG = "hasher";
 
 struct Job {
-    std::string password;
+    Secret password;
     Salt salt;
     Done done;
 };
@@ -44,8 +45,8 @@ void run() {
             job = std::move(g_queue.jobs.front());
             g_queue.jobs.pop_front();
         }
-        auto digest = std::make_shared<Digest>(pbkdf2_sha256(job.password, job.salt, PASSWORD_ITERATIONS));
-        std::fill(job.password.begin(), job.password.end(), '\0');
+        auto digest = std::make_shared<Digest>(pbkdf2_sha256(job.password.str(), job.salt, PASSWORD_ITERATIONS));
+        job.password = Secret{};  // wiped now, not when the next job is taken
         auto done = std::make_shared<Done>(std::move(job.done));
         // A dropped result would leave its HTTP request unanswered for good (on the ESP32, holding the socket), so wait for room.
         while (!platform::post([digest, done] {
@@ -70,7 +71,7 @@ bool hash(std::string password, const Salt& salt, Done done) {
     g_pending++;
     {
         std::lock_guard lock(g_queue.mutex);
-        g_queue.jobs.push_back({std::move(password), salt, std::move(done)});
+        g_queue.jobs.push_back({Secret{std::move(password)}, salt, std::move(done)});
     }
     g_queue.ready.notify_one();
     return true;

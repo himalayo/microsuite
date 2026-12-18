@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "core/clients.hpp"
+#include "core/wipe.hpp"
 #include "hotel/catalog/club_gifts.hpp"
 #include "hotel/catalog/routes.hpp"
 #include "hotel/crafting/crafting.hpp"
@@ -81,6 +82,7 @@ Hotel::Hotel(core::AccountStore& accounts, core::SessionStore& sessions)
       pets([this](int32_t id) { events.publish(*this, PetChanged{id}); }),
       bots([this](int32_t id) { events.publish(*this, BotChanged{id}); }),
       marketplace([this](int32_t id) { events.publish(*this, MarketOfferChanged{id}); }) {
+    core::wipe_json_on_free();  // passwords, tokens and users' records pass through cJSON (core/wipe.hpp)
     // The hotel's own listeners, in the order they are told: what a listener sends goes out in this order.
     listen_rooms(*this);              // rooms follow the users in them (hotel/rooms/listeners.hpp)
     listen_messenger(events);         // friends told of a user's changes; a removed user's friendships gone

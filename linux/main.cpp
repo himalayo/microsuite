@@ -40,6 +40,7 @@
 #include "api/json_ws.hpp"
 #include "app.hpp"
 #include "core/address.hpp"
+#include "core/wipe.hpp"
 #include "commands.hpp"
 #include "rcon/commands.hpp"
 #include "staff.hpp"
@@ -103,8 +104,12 @@ struct PendingRequest {
                                 if (self->aborted) return;
                                 r.close = r.close || close_after;
                                 res->cork([res, &r] { respond(res, r); });
+                                core::wipe(r.body);  // a new session's token
                             });
                         });
+            // Nothing of the request is used after handle (api/http.hpp): its body (a password) and token go now.
+            core::wipe(self->body);
+            core::wipe(self->authorization);
         });
     }
 };
@@ -127,6 +132,7 @@ void http_handler(uWS::HttpResponse<SSL>* res, uWS::HttpRequest* req) {
         p->handle(res, p, p->content_length >= api::MAX_BODY);
         return;
     }
+    p->body.reserve(p->content_length);  // read into one buffer, not copied about as it grows (core::wipe reaches only the last)
     res->onData([res, p](std::string_view chunk, bool last) {
         if (p->body.size() + chunk.size() <= p->content_length) p->body.append(chunk);
         if (last && !p->aborted) p->handle(res, p, false);

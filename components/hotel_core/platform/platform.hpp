@@ -65,6 +65,10 @@ struct MemoryStats {
 };
 MemoryStats memory_stats();
 
+// The size of a block malloc gave (at least what was asked for; 0 for nullptr), for wiping it before it is freed when only its
+// address is known (core/wipe.hpp): malloc_usable_size on Linux, heap_caps_get_allocated_size on the ESP32.
+size_t allocated_size(void* block);
+
 // ---- optional hardware ----
 
 void activity_pulse();  // a packet was sent: the ESP32 blinks its LED; a no-op elsewhere

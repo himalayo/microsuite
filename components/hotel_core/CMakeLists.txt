@@ -3,6 +3,7 @@
 set(HOTEL_CORE_SOURCES
     app.cpp api/http.cpp api/json_ws.cpp
     core/accounts.cpp core/address.cpp core/clients.cpp core/crypto.cpp core/hasher.cpp core/packets.cpp core/redis.cpp core/sessions.cpp
+    core/wipe.cpp
     hotel/hotel.cpp hotel/handshake.cpp hotel/login.cpp hotel/protocol/router.cpp hotel/protocol/revision.cpp hotel/protocol/revision_win63.cpp hotel/common/settings.cpp
     hotel/hotel_view/hotel_view.cpp
     hotel/catalog/catalog.cpp hotel/catalog/club_gifts.cpp hotel/catalog/info.cpp hotel/catalog/pages.cpp hotel/catalog/purchase.cpp hotel/catalog/recycler.cpp hotel/catalog/routes.cpp

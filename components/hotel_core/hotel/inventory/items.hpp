@@ -58,6 +58,8 @@ public:
     // A saved item (hotel/persist), with its id: later ids come after it. False, and nothing kept, when the inventory is full,
     // already has an item with that id, or the id is not from 1 to INT32_MAX - 1. Marks nothing.
     bool restore(Item item);
+    // Every item's text wiped (core/wipe.hpp), as its user is removed: what they wrote on their furniture.
+    void wipe();
     // An id in use elsewhere (an item placed in a room, hotel/persist): new items get later ones.
     static void reserve_id(int32_t id) {
         if (id >= next_id_ && id < INT32_MAX) next_id_ = id + 1;

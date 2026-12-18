@@ -126,6 +126,8 @@ bool ws_send_text(int conn, std::string_view text) {
     return httpd_ws_send_frame_async(esp::g_server, conn, &frame) == ESP_OK;
 }
 
+size_t allocated_size(void* block) { return block ? heap_caps_get_allocated_size(block) : 0; }
+
 MemoryStats memory_stats() {
     return {esp_get_free_heap_size(), esp_get_minimum_free_heap_size(), heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)};
 }

@@ -5,6 +5,7 @@
 // the game loop's iteration, so a batch of room updates to thousands of connections is a handful of jobs.
 #include <openssl/rand.h>
 #include <openssl/sha.h>
+#include <malloc.h>
 #include <sys/sysinfo.h>
 
 #include <algorithm>
@@ -244,6 +245,8 @@ void close_connection(int conn) {
     // Later, on the socket's own thread: closing calls the close handler, and so back into hotel_core.
     server::close_socket(conn, 1000);
 }
+
+size_t allocated_size(void* block) { return block ? malloc_usable_size(block) : 0; }
 
 MemoryStats memory_stats() {
     static std::atomic<size_t> lowest{SIZE_MAX};
