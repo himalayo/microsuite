@@ -124,7 +124,8 @@ bool on_moodlight_save_settings(Hotel& h, Connection& c, Reader& r) {
 }
 
 bool on_moodlight_turn_on(Hotel& h, Connection& c, Reader&) {
-    if (!c.user->room) return true;
+    // With rights, as saving it. (Arcturus asks only in a group's room, so in any other anyone in it could switch it.)
+    if (!c.user->room || !has_rights(*c.user->room, *c.user)) return true;
     Room& room = *c.user->room;
     const std::vector<MoodPreset> presets = mood_presets(room);
     for (RoomItem& item : room.items) {

@@ -194,7 +194,8 @@ bool on_room_background(Hotel& h, Connection& c, Reader& r) {
     if (!c.user->room) return true;
     User& u = *c.user;
     if (!has_rights(*u.room, u) && u.rank().place_furni != Access::Yes) return true;
-    ItemInRoom at = item_in_room(u, id);
+    // A toner only: written into any other item, it took that item's state (a gift's contents, a teleport's pair) with it.
+    ItemInRoom at = item_of(u, id, background_toner());
     if (!at.item) return true;
     at.item->extradata = split(at.item->extradata, ':')[0] + ":" + std::to_string(hue % 256) + ":" +
                          std::to_string(saturation % 256) + ":" + std::to_string(brightness % 256);
@@ -206,7 +207,7 @@ bool on_mannequin_save_look(Hotel& h, Connection& c, Reader& r) {
     const int32_t id = r.i32();
     if (!r.ok()) return false;
     User& u = *c.user;
-    ItemInRoom at = owners_item(u, id, nullptr);
+    ItemInRoom at = owners_item(u, id, &mannequin());  // a mannequin only, as the toner above
     if (!at.item) return true;
     // The look without the head: no part whose text has hr, hd, he, ea, ha or fa in it.
     std::string look;
@@ -228,7 +229,7 @@ bool on_mannequin_save_name(Hotel& h, Connection& c, Reader& r) {
     std::string name(r.str());
     if (!r.ok()) return false;
     User& u = *c.user;
-    ItemInRoom at = owners_item(u, id, nullptr);
+    ItemInRoom at = owners_item(u, id, &mannequin());  // a mannequin only, as the toner above
     if (!at.item) return true;
     if (name.size() < 3 || name.size() > 15) name = "My look";  // Arcturus's hotel.mannequin.name.default
     const auto data = split(at.item->extradata, ':');
@@ -276,6 +277,9 @@ bool on_advertising_save(Hotel& h, Connection& c, Reader& r) {
     if (!r.ok()) return false;
     std::string extradata;
     for (const auto& [k, v] : values) extradata += (extradata.empty() ? "" : ";") + k + "=" + v;
+    // Each save adds its keys to the ones there, so without a cap saves would grow the item, and the room's record with it, until
+    // it was past what a load reads (Arcturus has its database column's).
+    if (extradata.size() > inventory::ItemsComponent::MAX_EXTRADATA) return true;
     at.item->extradata = std::move(extradata);
     changed(h, at);
     return true;
