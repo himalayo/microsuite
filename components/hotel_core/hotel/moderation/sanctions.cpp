@@ -33,8 +33,9 @@ bool may_moderate(const User& u) { return u.rank().support_tool == Access::Yes; 
 
 void tell_moderators(Hotel& h, const Ticket& t, int64_t now_s) {
     const IssueInfoComposer info{t, now_s};
+    SharedPacket shared{info};
     for (Connection& c : h.clients)
-        if (c.authed && c.user && c.user->connection == &c && may_moderate(*c.user)) send(c, info);
+        if (c.authed && c.user && c.user->connection == &c && may_moderate(*c.user)) shared.send(c);
 }
 
 void ban(Hotel& h, User& target, const User& mod, std::string_view reason, int64_t seconds, int64_t now_s) {

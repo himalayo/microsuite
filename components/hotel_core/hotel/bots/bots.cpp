@@ -80,8 +80,9 @@ void send_bot(Hotel& h, Room& room, const Bot& b, const RoomUnit& unit) {
 // everyone.
 void talk(Room& room, const RoomUnit& unit, const Bot& b, std::string_view message) {
     const RoomChatComposer chat{packets::out::ROOM_USER_TALK, unit.id, message, 0, b.bubble};
+    SharedPacket line{chat};
     for (RoomUnit& other : room.users())
-        if (!other.user->settings.ignore_bots) send_to(*other.user, chat);
+        if (Connection* c = connection_of(*other.user); c && !other.user->settings.ignore_bots) line.send(*c);
     if (message == "o/" || message == "_o/") send_room(room, RoomUnitValueComposer{packets::out::ROOM_USER_ACTION, unit.id, ACTION_WAVE});
 }
 

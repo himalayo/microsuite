@@ -269,10 +269,9 @@ void forward(Hotel& h, const msg::Forward& r, api::Answer<msg::Done> answer) {
 void room_alert(Hotel& h, const msg::RoomAlert& r, api::Answer<msg::Done> answer) {
     Room* room = h.rooms.find(r.room_id);
     if (!room) return answer.status(api::Status::NOT_FOUND);
-    for (RoomUnit& unit : room->users()) {
-        if (r.style == msg::RoomAlert::Style::PLAIN) send_to(*unit.user, GenericAlertComposer{r.text});
-        else send_to(*unit.user, CodeMessageComposer{packets::out::ISSUE_CLOSE_NOTIFICATION, CodeMessageComposer::HANDLED, r.text});
-    }
+    const GenericAlertComposer plain{r.text};
+    const CodeMessageComposer handled{packets::out::ISSUE_CLOSE_NOTIFICATION, CodeMessageComposer::HANDLED, r.text};
+    send_room(*room, r.style == msg::RoomAlert::Style::PLAIN ? static_cast<const Composer&>(plain) : handled);
     answer({});
 }
 

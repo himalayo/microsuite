@@ -58,8 +58,9 @@ void say(Room& room, const RoomUnit& unit, const PetType& type, PetVocal kind) {
     if (vocals.empty()) return;
     const std::string& message = vocals[size_t(random_below(int32_t(vocals.size())))];
     const RoomChatComposer chat{packets::out::ROOM_USER_TALK, unit.id, message, 0, 0};
+    SharedPacket line{chat};
     for (RoomUnit& other : room.users())  // Room.petChat: not to those who ignore pets
-        if (!other.user->settings.ignore_pets) send_to(*other.user, chat);
+        if (Connection* c = connection_of(*other.user); c && !other.user->settings.ignore_pets) line.send(*c);
 }
 
 bool walking(const RoomUnit& u) { return u.x != u.goal_x || u.y != u.goal_y; }  // Arcturus's isWalking

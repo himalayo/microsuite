@@ -137,9 +137,11 @@ void send_perks(Hotel& h, const msg::SendPerks& r, api::Answer<msg::Done> answer
 
 // To every online user, as Arcturus's :ha (StaffAlertWithLinkComposer, Nitro's ModeratorMessage), or plain (GenericAlertComposer).
 void alert_all(Hotel& h, const msg::AlertAll& r, api::Answer<msg::Done> answer) {
+    const GenericAlertComposer plain{r.text};
+    const ModeratorMessageComposer linked{r.text, r.link};
+    SharedPacket shared{r.plain ? static_cast<const Composer&>(plain) : linked};
     for (User& u : h.users)
-        if (u.id > 0 && u.online() && r.plain) send_to(u, GenericAlertComposer{r.text});
-        else if (u.id > 0 && u.online()) send_to(u, ModeratorMessageComposer{r.text, r.link});
+        if (Connection* c = u.id > 0 ? connection_of(u) : nullptr) shared.send(*c);
     answer({});
 }
 

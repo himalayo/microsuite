@@ -32,8 +32,9 @@ bool has_rights(const Room& room, const User& u) {
 }
 
 void send_room(Room& room, const Composer& p) {
+    SharedPacket shared{p};
     for (RoomUnit& unit : room.users())
-        if (Connection* c = connection_of(*unit.user)) send(*c, p);
+        if (Connection* c = connection_of(*unit.user)) shared.send(*c);
 }
 
 namespace {

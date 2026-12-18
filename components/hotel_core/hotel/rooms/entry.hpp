@@ -56,7 +56,7 @@ constexpr int64_t INACTIVE_ROOMS_EVERY_S = 120;  // its CleanerThread.REMOVE_INA
 // Arcturus's enterRoom with overrideChecks, for one let in at the doorbell: only a ban keeps them out.
 void enter_room_past_checks(Hotel& h, User& user, Room& room);
 
-// To everyone in the room.
+// To everyone in the room, composed once (SharedPacket).
 void send_room(Room& room, const Composer& p);
 
 // Where the user on c is, with their unit; both null when not in a room (or not logged in).

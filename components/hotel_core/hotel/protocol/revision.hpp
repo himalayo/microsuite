@@ -18,6 +18,7 @@ enum class Revision : uint8_t {
     Nitro,  // Nitro v1
     Win63,  // WIN63-2026
 };
+constexpr size_t REVISIONS = 2;  // how many there are: a Revision is an index below it
 
 // ClientHello's production: WIN63-..., Habbo's; anything else, Nitro v1.
 Revision revision_of(std::string_view production);

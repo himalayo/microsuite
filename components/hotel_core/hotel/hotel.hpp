@@ -10,6 +10,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -36,6 +37,7 @@
 #include "hotel/items/definitions.hpp"
 #include "hotel/messenger/friend_graph.hpp"
 #include "hotel/protocol/connection.hpp"
+#include "hotel/protocol/revision.hpp"
 #include "hotel/protocol/router.hpp"
 #include "hotel/rooms/api.hpp"
 #include "hotel/rooms/rooms.hpp"
@@ -112,6 +114,27 @@ void housekeeping(Hotel& h, int64_t now_us);  // once a second: authentication t
 // platform can. Dropped silently when the connection has closed by then; on a send error the connection is closed. False when the
 // packet does not fit, there is no memory, or core::MAX_OUTBOX packets are already waiting for the connection.
 bool send(Connection& c, const Composer& packet);
+
+// One packet for many connections (a room's, a chat line's hearers): composed once for each revision they speak, the first time a
+// connection of it is sent it, and copied for the others, rather than composed again for each. As send, the composer must outlive
+// it, and is read only while it is sending.
+class SharedPacket {
+public:
+    explicit SharedPacket(const Composer& packet) : packet_(packet) {}
+    SharedPacket(const SharedPacket&) = delete;
+    SharedPacket& operator=(const SharedPacket&) = delete;
+
+    // send's, for this packet.
+    bool send(Connection& c);
+
+private:
+    struct Composed {
+        bool tried = false;  // composed already, or found not to compose
+        std::vector<uint8_t> bytes;  // empty when it did not
+    };
+    const Composer& packet_;
+    std::array<Composed, REVISIONS> by_revision_;
+};
 
 // Sends one packet to every logged-in connection.
 void broadcast(Hotel& h, const Composer& packet);

@@ -237,6 +237,53 @@ void win63_room_comes_unasked() {
     end({44});
 }
 
+// A composer that counts how often it is composed (measured or written).
+class CountedChat : public hotel::RoomChatComposer {
+public:
+    using RoomChatComposer::RoomChatComposer;
+    mutable int composed = 0;
+
+protected:
+    void body(hotel::Writer& w) const override {
+        composed++;
+        RoomChatComposer::body(w);
+    }
+};
+
+// One packet for many connections is composed once for each revision they speak (measured and written: twice), and each gets the
+// bytes send would have given it; a revision without the packet gets nothing.
+void a_shared_packet_composes_once_per_revision() {
+    begin();
+    CHECK(login(45, token_for("erin")) && login(46, token_for("frank")));
+    CHECK(hotel::on_open(g_hotel, 47));
+    CHECK(hotel::on_message(g_hotel, 47, hello(WIN63)));
+    CHECK(hotel::on_message(g_hotel, 47, login_as(Revision::Win63, token_for("gina"))));
+    fake::run_posted();
+    fake::sent.clear();
+    std::vector<hotel::Connection*> conns;
+    for (const char* name : {"erin", "frank", "gina"})
+        if (hotel::User* u = g_hotel.users.find_by_username(name); u && hotel::connection_of(*u)) conns.push_back(hotel::connection_of(*u));
+    CHECK(conns.size() == 3);
+    if (conns.size() != 3) return end({45, 46, 47});
+
+    const CountedChat chat{out::ROOM_USER_TALK, 7, "héllo", 1, 2};
+    hotel::SharedPacket shared{chat};
+    for (hotel::Connection* c : conns) CHECK(shared.send(*c));
+    fake::run_posted();
+    CHECK(chat.composed == 4);
+    const std::vector<uint8_t> nitro = composed(chat, Revision::Nitro), win63 = composed(chat, Revision::Win63);
+    for (const fake::Sent& s : fake::sent) CHECK(s.bytes == (s.conn == 47 ? win63 : nitro));
+    CHECK(fake::sent.size() == 3);
+
+    fake::sent.clear();
+    const hotel::RoomUnitValueComposer game{out::GAME_CENTER_GAME_LIST, 1, 2};  // none in 2026
+    hotel::SharedPacket no_win63{game};
+    for (hotel::Connection* c : conns) CHECK(no_win63.send(*c) == (c->revision == Revision::Nitro));
+    fake::run_posted();
+    CHECK(fake::sent.size() == 2);
+    end({45, 46, 47});
+}
+
 }  // namespace
 
 int main() {
@@ -249,5 +296,6 @@ int main() {
         {"chat_ends_with_the_revisions_int", chat_ends_with_the_revisions_int},
         {"win63_layouts_are_nitro_next_s", win63_layouts_are_nitro_next_s},
         {"win63_room_comes_unasked", win63_room_comes_unasked},
+        {"a_shared_packet_composes_once_per_revision", a_shared_packet_composes_once_per_revision},
     });
 }

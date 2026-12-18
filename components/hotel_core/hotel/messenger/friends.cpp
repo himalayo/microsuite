@@ -151,8 +151,10 @@ void friends_on_user_changed(Hotel& h, const UserChanged& e) {
 
 void friends_on_user_removing(Hotel& h, const UserRemoving& e) {
     const int32_t gone[] = {e.user.id};
+    const RemoveFriendsComposer removed{gone};
+    SharedPacket shared{removed};
     for (const FriendRef f : h.friends.friends_of(e.user.id))
-        if (Connection* c = connection_of(f.user())) send(*c, RemoveFriendsComposer{gone});
+        if (Connection* c = connection_of(f.user())) shared.send(*c);
     h.friends.remove_user(e.user.id);
 }
 

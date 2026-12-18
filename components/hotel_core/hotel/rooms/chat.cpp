@@ -78,16 +78,20 @@ void count_chat(User& u) {
     if (u.rank().chat_no_flood != Access::Yes) u.room_state.chat_counter++;
 }
 
-// Sends p to u, between the two RoomUserNameChanged of a ranked speaker when there are any.
-void send_chat(User& u, const Composer& p, const Composer* prefix, const Composer* clear_prefix) {
-    if (prefix) send_to(u, *prefix);
-    send_to(u, p);
-    if (clear_prefix) send_to(u, *clear_prefix);
+// Sends p to u, between the two RoomUserNameChanged of a ranked speaker when there are any. Shared: a line is composed once for
+// everyone who hears it.
+void send_chat(User& u, SharedPacket& p, SharedPacket* prefix, SharedPacket* clear_prefix) {
+    Connection* c = connection_of(u);
+    if (!c) return;
+    if (prefix) prefix->send(*c);
+    p.send(*c);
+    if (clear_prefix) clear_prefix->send(*c);
 }
 
 // A ranked user's name shows the rank's prefix while their message does (room.chat.prefix.format): the two name changes around it.
 struct Prefix {
     std::optional<RoomUserNameChangedComposer> before, after;
+    std::optional<SharedPacket> shared_before, shared_after;  // theirs, for everyone who hears the line
 
     explicit Prefix(const User& u, const RoomUnit& unit) {
         if (!u.rank().has_prefix()) return;
@@ -95,17 +99,20 @@ struct Prefix {
                        "[<font color=\"" + std::string(u.rank().prefix_color) + "\">" + std::string(u.rank().prefix) + "</font>] " +
                            std::string(u.username()));
         after.emplace(u.id, unit.id, std::string(u.username()));
+        shared_before.emplace(*before);
+        shared_after.emplace(*after);
     }
-    const Composer* first() const { return before ? &*before : nullptr; }
-    const Composer* last() const { return after ? &*after : nullptr; }
+    SharedPacket* first() { return shared_before ? &*shared_before : nullptr; }
+    SharedPacket* last() { return shared_after ? &*shared_after : nullptr; }
 };
 
 // The rest of Arcturus's Room.talk for a line heard: everyone it reaches hears it.
 void say(Room& room, RoomUnit& unit, const std::string& message, int32_t emotion, int32_t bubble, bool shout) {
     User& u = *unit.user;
-    const Prefix prefix{u, unit};
+    Prefix prefix{u, unit};
     const RoomChatComposer chat{shout ? packets::out::ROOM_USER_SHOUT : packets::out::ROOM_USER_TALK, unit.id, message, emotion,
                                 bubble};
+    SharedPacket line{chat};
     const bool no_limit = u.rank().chat_no_limit == Access::Yes;
     const int64_t reach = room.chat_distance;
     for (RoomUnit& other : room.users()) {
@@ -115,7 +122,7 @@ void say(Room& room, RoomUnit& unit, const std::string& message, int32_t emotion
         User& h = *other.user;
         if (!hears || h.ignores(u)) continue;
         // As Arcturus: no name prefix for old chat, in talk and shouts only.
-        send_chat(h, chat, h.settings.old_chat ? nullptr : prefix.first(), h.settings.old_chat ? nullptr : prefix.last());
+        send_chat(h, line, h.settings.old_chat ? nullptr : prefix.first(), h.settings.old_chat ? nullptr : prefix.last());
     }
 }
 
@@ -133,16 +140,17 @@ void whisper(Room& room, RoomUnit& unit, std::string message, int32_t emotion, i
     trim(message);
     if (would_flood(room, u)) return flood_mute(u);
     count_chat(u);
-    const Prefix prefix{u, unit};
+    Prefix prefix{u, unit};
     const RoomChatComposer whisper{packets::out::ROOM_USER_WHISPER, unit.id, message, emotion, bubble};
     const std::string staff_text = "To " + std::string(target.username()) + ": " + message;
     const RoomChatComposer staff{packets::out::ROOM_USER_WHISPER, unit.id, staff_text, emotion, bubble};
+    SharedPacket to_them{whisper}, to_staff{staff};
     for (RoomUnit& other : room.users()) {
         User& h = *other.user;
         if (&h == &target || &h == &u) {
-            if (!h.ignores(u)) send_chat(h, whisper, prefix.first(), prefix.last());
+            if (!h.ignores(u)) send_chat(h, to_them, prefix.first(), prefix.last());
         } else if (h.rank().see_whispers == Access::Yes) {
-            send_to(h, staff);
+            if (Connection* c = connection_of(h)) to_staff.send(*c);
         }
     }
 }

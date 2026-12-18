@@ -1,6 +1,7 @@
 #include "hotel/hotel.hpp"
 
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -181,12 +182,12 @@ void housekeeping(Hotel& h, int64_t now_us) {
     flush_user_changes(h);  // in case posting the flush failed
 }
 
-bool send(Connection& c, const Composer& packet) {
-    // Serialized now, while the real composer exists: copying a Composer would slice off its body(). Measured first, so the buffer
-    // is exactly the packet's size.
-    Writer m = Writer::measuring(c.revision);
-    if (!packet.compose(m)) return false;
-    const size_t size = m.size();
+namespace {
+
+// A packet of size bytes onto the connection's outbox, write(bytes) filling it in: send's limits, and its flush. False, nothing
+// queued, when write does.
+template <class Write>
+bool queue(Connection& c, size_t size, Write write) {
     if (size > MAX_OUT_PACKET) {
         LOGW(TAG, "packet of %u bytes is over the %u byte limit", unsigned(size), unsigned(MAX_OUT_PACKET));
         return false;
@@ -200,8 +201,7 @@ bool send(Connection& c, const Composer& packet) {
         LOGW(TAG, "no memory for a packet of %u bytes", unsigned(size));
         return false;
     }
-    Writer w{std::span<uint8_t>(out->bytes(), size), c.revision};
-    if (!packet.compose(w) || w.size() != size) {
+    if (!write(std::span<uint8_t>(out->bytes(), size))) {
         core::release_packet(out);
         return false;
     }
@@ -211,9 +211,40 @@ bool send(Connection& c, const Composer& packet) {
     return true;
 }
 
+}  // namespace
+
+bool send(Connection& c, const Composer& packet) {
+    // Serialized now, while the real composer exists: copying a Composer would slice off its body(). Measured first, so the buffer
+    // is exactly the packet's size.
+    Writer m = Writer::measuring(c.revision);
+    if (!packet.compose(m)) return false;
+    return queue(c, m.size(), [&](std::span<uint8_t> out) {
+        Writer w{out, c.revision};
+        return packet.compose(w) && w.size() == out.size();
+    });
+}
+
+bool SharedPacket::send(Connection& c) {
+    Composed& p = by_revision_[size_t(c.revision)];
+    if (!std::exchange(p.tried, true)) {
+        Writer m = Writer::measuring(c.revision);
+        if (packet_.compose(m) && m.size() > 0) {
+            p.bytes.resize(m.size());
+            Writer w{p.bytes, c.revision};
+            if (!packet_.compose(w) || w.size() != p.bytes.size()) p.bytes.clear();
+        }
+    }
+    if (p.bytes.empty()) return false;
+    return queue(c, p.bytes.size(), [&p](std::span<uint8_t> out) {
+        std::memcpy(out.data(), p.bytes.data(), out.size());
+        return true;
+    });
+}
+
 void broadcast(Hotel& h, const Composer& packet) {
+    SharedPacket shared{packet};
     for (Connection& c : h.clients)
-        if (c.fd >= 0 && c.user && !c.closing) send(c, packet);
+        if (c.fd >= 0 && c.user && !c.closing) shared.send(c);
 }
 
 Connection* connection_of(const User& u) { return u.connection && !u.connection->closing ? u.connection : nullptr; }
