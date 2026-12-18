@@ -138,6 +138,7 @@ bool use_on_horse(Hotel& h, Room& room, RoomItem& item, Pet& pet, RoomUnit& unit
         if (!product_number(name, n)) return false;
         horse.hair_style = n == 0 ? -1 : 100 + n;
     } else if (name.starts_with("horse_saddle")) {
+        if (horse.saddle) return false;  // Arcturus puts the new one on, and the one it had is gone
         horse.saddle = true;
         horse.saddle_definition = item.definition_id;
     } else {
@@ -207,6 +208,7 @@ bool on_remove_saddle(Hotel& h, Connection& c, Reader& r) {
         Room* room = u.room;
         const auto [pet, unit] = room ? pet_in_room(h, *room, pet_id) : PetInRoom{};
         if (!pet || !pet->horse() || !pet->horse()->saddle) return;
+        if (u.inventory.items.full()) return;  // it stays on, rather than coming off into nowhere
         pet->horse()->saddle = false;
         h.pets.store.changed(*pet);
         send_room(*room, HorseFigureComposer{unit->id, *pet});
