@@ -452,7 +452,7 @@ bool on_group_furni_info(Hotel& h, Connection& c, Reader& r) {
     if (!r.ok()) return false;
     const Room* room = c.user->room;
     const Group* g = h.groups.find(id);
-    if (!room || !g || std::ranges::find(room->items, item_id, &RoomItem::id) == room->items.end()) return true;
+    if (!room || !g || !room->items.contains(item_id)) return true;
     return send(c, GroupFurniInfoComposer{item_id, *g, g->member(c.user->id) != nullptr});
 }
 

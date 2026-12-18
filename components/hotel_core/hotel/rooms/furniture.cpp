@@ -185,6 +185,18 @@ void bubble(User& u, std::string_view error) { send_to(u, BubbleAlertComposer{PL
 
 namespace {
 
+// The item into the room's list; nullptr, logged, when one with its id is there already (ids are the hotel's, so never).
+RoomItem* added_to(Room& room, RoomItem item) {
+    const int32_t id = item.id;
+    RoomItem* added = room.items.push_back(std::move(item));
+    if (!added) LOGW(TAG, "item %ld is in room %ld already: not added again", long(id), long(room.id));
+    return added;
+}
+
+}  // namespace
+
+namespace {
+
 // Whether the user may place or move floor furniture in the room (Arcturus's canPlaceFurnitureAt, its rights part).
 bool may_arrange(const Room& room, const User& u) { return has_rights(room, u) || u.rank().move_rotate == Access::Yes; }
 
@@ -240,11 +252,12 @@ void place_floor(Hotel& h, User& u, Room& room, const inventory::Item& from, con
     }
     item.z = z;
     const int32_t id = item.id, shown_id = from.from_gift ? -from.id : from.id;  // getGiftAdjustedId
-    room.items.push_back(std::move(item));
+    RoomItem* placed = added_to(room, std::move(item));
+    if (!placed) return;
     h.rooms.changed(room);
-    h.rooms.events.publish(h, FurniturePlaced{room, u, room.items.back()});
+    h.rooms.events.publish(h, FurniturePlaced{room, u, *placed});
     update_tiles(room, tiles);
-    send_room(room, floor_added(room.items.back(), u.username()));
+    if (const RoomItem* shown = room.items.find(id)) send_room(room, floor_added(*shown, u.username()));
     h.rooms.events.publish(h, FurnitureShown{room});
     send_to(u, InventoryItemRemovedComposer{shown_id});
     u.inventory.items.remove(id);
@@ -257,10 +270,11 @@ void place_wall(Hotel& h, User& u, Room& room, const inventory::Item& from, cons
                   .wall_position = std::move(position), .extradata = from.extradata, .limited_number = from.limited_number,
                   .limited_stack = from.limited_stack};
     const int32_t id = item.id, shown_id = from.from_gift ? -from.id : from.id;  // getGiftAdjustedId
-    room.items.push_back(std::move(item));
+    RoomItem* placed = added_to(room, std::move(item));
+    if (!placed) return;
     h.rooms.changed(room);
-    send_room(room, WallItemComposer{packets::out::WALL_ITEM_ADD, room.items.back(), std::string(u.username())});
-    h.rooms.events.publish(h, FurniturePlaced{room, u, room.items.back()});
+    send_room(room, WallItemComposer{packets::out::WALL_ITEM_ADD, *placed, std::string(u.username())});
+    h.rooms.events.publish(h, FurniturePlaced{room, u, *placed});
     send_to(u, InventoryItemRemovedComposer{shown_id});
     u.inventory.items.remove(id);
 }
@@ -289,8 +303,8 @@ void place(Hotel& h, UserRef ref, int32_t item_id, const std::vector<std::string
 
 // Arcturus's pickUpItem: out of the room, into its owner's inventory (whose client, when online, is told).
 void pick_up(Hotel& h, Room& room, int32_t item_id, bool over_limit) {
-    const auto it = std::ranges::find(room.items, item_id, &RoomItem::id);
-    if (it == room.items.end()) return;
+    RoomItem* it = room.items.find(item_id);
+    if (!it) return;
     User* owner = h.users.find_by_id(it->owner_id);
     if (owner && owner->inventory.items.full() && !over_limit) {
         LOGW(TAG, "item %ld: user %ld's inventory is full, left in room %ld", long(it->id), long(owner->id), long(room.id));
@@ -298,7 +312,7 @@ void pick_up(Hotel& h, Room& room, int32_t item_id, bool over_limit) {
     }
     h.rooms.events.publish(h, FurniturePickingUp{room, *it});
     const RoomItem item = std::move(*it);
-    room.items.erase(it);
+    room.items.erase(item_id);
     h.rooms.changed(room);
     if (item.on_floor()) {
         send_room(room, FloorItemRemovedComposer{item});
@@ -355,10 +369,7 @@ ItemRect item_rect(const RoomItem& item, int32_t x, int32_t y, int32_t rotation)
     return {x, y, w, l};
 }
 
-RoomItem* find_item(Room& room, int32_t id) {
-    const auto it = std::ranges::find(room.items, id, &RoomItem::id);
-    return it == room.items.end() ? nullptr : &*it;
-}
+RoomItem* find_item(Room& room, int32_t id) { return room.items.find(id); }
 
 const RoomItem* top_item_at(const Room& room, int32_t x, int32_t y, const RoomItem* exclude) {
     const RoomItem* top = nullptr;
@@ -758,24 +769,25 @@ bool on_move_floor_item_to(Hotel& h, Connection& c, Reader& r) {
     return true;
 }
 
-RoomItem& put_on_wall(Hotel& h, Room& room, RoomItem item, std::string_view owner_name) {
-    room.items.push_back(std::move(item));
+RoomItem* put_on_wall(Hotel& h, Room& room, RoomItem item, std::string_view owner_name) {
+    RoomItem* added = added_to(room, std::move(item));
+    if (!added) return nullptr;
     h.rooms.changed(room);
-    send_room(room, WallItemComposer{packets::out::WALL_ITEM_ADD, room.items.back(), std::string(owner_name)});
-    return room.items.back();
+    send_room(room, WallItemComposer{packets::out::WALL_ITEM_ADD, *added, std::string(owner_name)});
+    return added;
 }
 
-RoomItem& put_on_floor(Hotel& h, Room& room, RoomItem item, std::string_view owner_name) {
-    room.items.push_back(std::move(item));
+RoomItem* put_on_floor(Hotel& h, Room& room, RoomItem item, std::string_view owner_name) {
+    RoomItem* added = added_to(room, std::move(item));
+    if (!added) return nullptr;
     h.rooms.changed(room);
-    send_room(room, floor_added(room.items.back(), owner_name));
-    return room.items.back();
+    send_room(room, floor_added(*added, owner_name));
+    return added;
 }
 
 RoomItem take_item(Hotel& h, Room& room, int32_t id) {
-    const auto it = std::ranges::find(room.items, id, &RoomItem::id);
-    RoomItem item = std::move(*it);
-    room.items.erase(it);
+    RoomItem item = std::move(*room.items.find(id));  // it is there: the caller found it
+    room.items.erase(id);
     h.rooms.changed(room);
     return item;
 }

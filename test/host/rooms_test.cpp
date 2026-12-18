@@ -73,6 +73,33 @@ void finding_rooms_by_id() {
     CHECK(as_const.find(a->id) == a && !as_const.find(b_id + 100));
 }
 
+// RoomItems keeps the order placed and finds each by id, through additions, a duplicate refused, and removals anywhere.
+void room_items_by_id() {
+    hotel::RoomItems items;
+    for (int32_t id : {5, 9, 2, 7, 11}) CHECK(items.push_back(hotel::RoomItem{.id = id}) != nullptr);
+    CHECK(items.push_back(hotel::RoomItem{.id = 9}) == nullptr && items.size() == 5);
+    const auto ids = [&items] {
+        std::vector<int32_t> out;
+        for (const hotel::RoomItem& i : items) out.push_back(i.id);
+        return out;
+    };
+    const auto all_found = [&items] {
+        for (const hotel::RoomItem& i : items)
+            if (items.find(i.id) != &i) return false;
+        return true;
+    };
+    CHECK(all_found());
+    CHECK(!items.find(3) && !items.contains(3) && items.contains(7));
+    CHECK(items.erase(9) && !items.erase(9));  // from the middle: those after move up
+    CHECK((ids() == std::vector<int32_t>{5, 2, 7, 11}) && all_found() && !items.find(9));
+    CHECK(items.erase(5) && items.erase(11));  // first and last
+    CHECK((ids() == std::vector<int32_t>{2, 7}) && all_found());
+    hotel::RoomItem* back = items.push_back(hotel::RoomItem{.id = 9});  // a removed id comes back, last
+    CHECK(back && back == &items.back() && (ids() == std::vector<int32_t>{2, 7, 9}) && all_found());
+    items.clear();
+    CHECK(items.empty() && !items.find(2));
+}
+
 void entering_rooms() {
     namespace in = hotel::packets::in;
     hotel::RoomStore& rooms = g_hotel.rooms;
@@ -1163,6 +1190,7 @@ int main() {
     return run_tests({
         {"room_models", room_models},
         {"finding_rooms_by_id", finding_rooms_by_id},
+        {"room_items_by_id", room_items_by_id},
         {"entering_rooms", entering_rooms},
         {"walking", walking},
         {"room_actions", room_actions},

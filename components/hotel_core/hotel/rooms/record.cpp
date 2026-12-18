@@ -168,8 +168,7 @@ void load_room(Hotel&, const RoomLoading& e) {
                     .x = int32(i, "x", 0), .y = int32(i, "y", 0), .z = real(i, "z", 0), .rotation = int32(i, "rotation", 0),
                     .wall_position = string(i, "wall", ""), .extradata = string(i, "extradata", "0"),
                     .limited_number = int32(i, "limited_number", 0), .limited_stack = int32(i, "limited_stack", 0)};
-        if (it.id <= 0 || it.id == INT32_MAX || it.definition_id <= 0 || r.items.size() >= core::MAX_ROOM_ITEMS ||
-            std::ranges::find(r.items, it.id, &RoomItem::id) != r.items.end())
+        if (it.id <= 0 || it.id == INT32_MAX || it.definition_id <= 0 || r.items.size() >= core::MAX_ROOM_ITEMS || r.items.contains(it.id))
             return;
         if (it.extradata.empty()) it.extradata = "0";
         if (it.extradata.size() > inventory::ItemsComponent::MAX_EXTRADATA) it.extradata.resize(inventory::ItemsComponent::MAX_EXTRADATA);

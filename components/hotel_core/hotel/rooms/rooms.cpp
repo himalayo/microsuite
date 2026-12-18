@@ -6,6 +6,21 @@
 
 namespace hotel {
 
+RoomItem* RoomItems::push_back(RoomItem item) {
+    if (!by_id_.emplace(item.id, uint32_t(items_.size())).second) return nullptr;
+    return &items_.emplace_back(std::move(item));
+}
+
+bool RoomItems::erase(int32_t id) {
+    const auto it = by_id_.find(id);
+    if (it == by_id_.end()) return false;
+    const uint32_t at = it->second;
+    by_id_.erase(it);
+    items_.erase(items_.begin() + at);
+    for (uint32_t i = at; i < items_.size(); i++) by_id_[items_[i].id] = i;
+    return true;
+}
+
 Room* RoomStore::create(int32_t owner_id, std::string_view owner_name, std::string_view name, std::string_view description, std::string_view model,
                         int32_t category, int32_t users_max, int32_t trade_mode) {
     if (rooms_.size() >= core::MAX_ROOMS) return nullptr;

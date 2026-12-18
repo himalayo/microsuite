@@ -108,6 +108,50 @@ struct RoomItem {
     bool on_wall() const { return definition && definition->type() == items::FurnitureType::Wall; }
 };
 
+// A room's placed furniture, in the order placed, and by id. A vector underneath: adding one may move the others, so a pointer or
+// reference to an item lasts until the next is added or one is removed. An item's id does not change while it is here.
+class RoomItems {
+public:
+    using iterator = std::vector<RoomItem>::iterator;
+    using const_iterator = std::vector<RoomItem>::const_iterator;
+
+    iterator begin() { return items_.begin(); }
+    iterator end() { return items_.end(); }
+    const_iterator begin() const { return items_.begin(); }
+    const_iterator end() const { return items_.end(); }
+    size_t size() const { return items_.size(); }
+    bool empty() const { return items_.empty(); }
+    RoomItem& operator[](size_t i) { return items_[i]; }
+    const RoomItem& operator[](size_t i) const { return items_[i]; }
+    RoomItem& back() { return items_.back(); }
+    const RoomItem& back() const { return items_.back(); }
+    void reserve(size_t n) {
+        items_.reserve(n);
+        by_id_.reserve(n);
+    }
+
+    // The item with the id, or nullptr.
+    RoomItem* find(int32_t id) {
+        const auto it = by_id_.find(id);
+        return it == by_id_.end() ? nullptr : &items_[it->second];
+    }
+    const RoomItem* find(int32_t id) const { return const_cast<RoomItems*>(this)->find(id); }
+    bool contains(int32_t id) const { return by_id_.contains(id); }
+
+    // Last: the item as added, or nullptr when one with its id is here already.
+    RoomItem* push_back(RoomItem item);
+    // The one with the id out, those after it moving up one; false when there is none.
+    bool erase(int32_t id);
+    void clear() {
+        items_.clear();
+        by_id_.clear();
+    }
+
+private:
+    std::vector<RoomItem> items_;
+    std::unordered_map<int32_t, uint32_t> by_id_;  // where each is in items_
+};
+
 struct Room {
     int32_t id = 0;
     int32_t owner_id = 0;
@@ -202,7 +246,7 @@ struct Room {
     // its owner goes offline with nobody in it. Not saved.
     bool loaded = false;
 
-    std::vector<RoomItem> items;  // placed furniture, in the order placed; at most core::MAX_ROOM_ITEMS
+    RoomItems items;  // placed furniture, in the order placed; at most core::MAX_ROOM_ITEMS
 
     // ---- while occupied ----
     std::vector<RoomUnit> units;  // in the order they entered

@@ -57,11 +57,13 @@ void place_postit(Hotel& h, UserRef ref, int32_t item_id, const std::string& pos
     const size_t stickies = size_t(std::ranges::count_if(room.items, [](const RoomItem& i) { return is(i, postit()); }));
     if (stickies >= MAX_STICKIES) return bubble(*u, furni_error::MAX_STICKIES);
     if (room.items.size() >= core::MAX_ROOM_ITEMS) return bubble(*u, furni_error::MAX_ITEMS);
-    put_on_wall(h, room,
-                RoomItem{.id = from->id, .owner_id = u->id, .definition_id = from->definition_id, .definition = def,
-                         .wall_position = position, .extradata = std::string(YELLOW), .limited_number = from->limited_number,
-                         .limited_stack = from->limited_stack},
-                u->username());
+    const RoomItem* placed =
+        put_on_wall(h, room,
+                    RoomItem{.id = from->id, .owner_id = u->id, .definition_id = from->definition_id, .definition = def,
+                             .wall_position = position, .extradata = std::string(YELLOW), .limited_number = from->limited_number,
+                             .limited_stack = from->limited_stack},
+                    u->username());
+    if (!placed) return;
     send_to(*u, InventoryItemRemovedComposer{item_id});
     u->inventory.items.remove(item_id);
     u->mark_saved();
