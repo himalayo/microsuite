@@ -20,6 +20,8 @@
 //                                            loads it before it listens, and waits while it cannot be read
 //   HOTEL_PERSIST                            0: save nothing, start empty every time (the benchmarks). Default 1
 //   HOTEL_PERSIST_PREFIX                     the saved keys' prefix, default "hotel:"
+//   HOTEL_REGISTRATIONS_PER_HOUR             accounts one client may register an hour (its /64 for IPv6); 0 for no limit, for
+//                                            a test server whose users all register from one address. Default 3
 //   HOTEL_THREADS                            network threads, 1 to 64; default one fewer than the CPUs, at most 4. The game itself
 //                                            runs on one more, the main thread (server.hpp)
 // RCON lines are also read from stdin, with replies on stdout. Logs go to stderr.
@@ -213,7 +215,7 @@ int main() {
     server::init_game_thread(threads);
 
     app::Config config;
-    config.api = {env("HOTEL_API_USERNAME"), env("HOTEL_API_PASSWORD")};
+    config.api = {env("HOTEL_API_USERNAME"), env("HOTEL_API_PASSWORD"), env_int("HOTEL_REGISTRATIONS_PER_HOUR", 3)};
     if (config.api.username.empty() || config.api.password.empty()) {
         std::fprintf(stderr, "set HOTEL_API_USERNAME and HOTEL_API_PASSWORD\n");
         return 2;

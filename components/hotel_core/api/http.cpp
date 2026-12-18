@@ -42,9 +42,8 @@ struct Lockout {
 };
 std::unordered_map<std::string, Lockout> g_lockouts;
 
-// Registrations per client (lockout_key), counted an hour from the first. Accounts are never removed, so one client registering as
-// fast as passwords hash would fill the account table for good, and nobody else could register.
-constexpr int REGISTRATIONS_PER_HOUR = 3;
+// Registrations per client (lockout_key), counted an hour from the first, up to Config::registrations_per_hour. Accounts are never
+// removed, so one client registering as fast as passwords hash would fill the account table for good, and nobody else could register.
 constexpr int64_t REGISTRATION_WINDOW_US = 3600 * US_PER_S;
 struct Registrations {
     int count = 0;
@@ -236,10 +235,11 @@ void login(const Request& req, Reply reply) {
     next_login();
 }
 
-// Whether the client may register another account now; 429 when it has registered REGISTRATIONS_PER_HOUR this hour.
+// Whether the client may register another account now; 429 when it has registered registrations_per_hour this hour.
 std::optional<Response> registered_enough(const std::string& client, int64_t now) {
     const auto it = g_registrations.find(client);
-    if (it == g_registrations.end() || now - it->second.since_us >= REGISTRATION_WINDOW_US || it->second.count < REGISTRATIONS_PER_HOUR)
+    if (g_config.registrations_per_hour <= 0 || it == g_registrations.end() || now - it->second.since_us >= REGISTRATION_WINDOW_US ||
+        it->second.count < g_config.registrations_per_hour)
         return std::nullopt;
     Response r = error(429, "too_many_registrations");
     r.headers.emplace_back("Retry-After", std::to_string((it->second.since_us + REGISTRATION_WINDOW_US - now) / US_PER_S + 1));
@@ -247,6 +247,7 @@ std::optional<Response> registered_enough(const std::string& client, int64_t now
 }
 
 void count_registration(const std::string& client, int64_t now) {
+    if (g_config.registrations_per_hour <= 0) return;
     std::erase_if(g_registrations, [now](const auto& e) { return now - e.second.since_us >= REGISTRATION_WINDOW_US; });
     auto it = g_registrations.find(client);
     if (it == g_registrations.end()) {

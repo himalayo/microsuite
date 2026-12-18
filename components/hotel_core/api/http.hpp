@@ -29,6 +29,9 @@ constexpr size_t MAX_BODY = 256;  // a body this long or longer gets 413 and the
 struct Config {
     std::string username;  // an account that exists from the start (core::AccountStore::add_configured)
     std::string password;
+    // Accounts one client may register an hour (its /64 for IPv6); 0 for no limit, for a test server whose users all register from
+    // one address (bench/run.sh).
+    int registrations_per_hour = 3;
 };
 
 struct Request {

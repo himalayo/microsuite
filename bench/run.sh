@@ -21,6 +21,7 @@ counts=("$@")
 (cd "$ROOT/bench" && go build -o "$BIN" .)
 export HOTEL_PERSIST=0  # every run starts from an empty hotel, and its bench users are not saved
 export BENCH_PASSWORD=bench-password  # the benchN accounts' password: they exist only on this test server, until it stops
+export HOTEL_REGISTRATIONS_PER_HOUR=0  # every bench user registers from 127.0.0.1
 WARMUP=(-idle 2s -chat 8s -walk 8s)
 # shellcheck disable=SC2206
 EXTRA=(${BENCH_FLAGS:-})
