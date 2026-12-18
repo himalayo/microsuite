@@ -19,9 +19,9 @@ void schedule_user_changes(Hotel& h) {
 
 void flush_user_changes(Hotel& h) {
     h.user_changes_posted = false;
-    for (User& u : h.users)
-        if (const uint32_t what = u.take_changes())
-            h.events.publish(h, UserChanged{u, what});
+    for (const int32_t id : h.users.take_changed())  // a change while they are told is taken on the next flush
+        if (User* u = h.users.find_by_id(id))
+            if (const uint32_t what = u->take_changes()) h.events.publish(h, UserChanged{*u, what});
 }
 
 }  // namespace hotel

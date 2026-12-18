@@ -345,6 +345,11 @@ public:
     // logged in on a connection, or when there is no such user. hotel::remove_user unlinks them first.
     bool remove(UserRef ref);
 
+    // The ids of the users changed since this was last called, in the order of their first change: each at least once (again when
+    // their changes were taken meanwhile, and they changed again), and maybe one removed since. hotel/users/user_events.hpp takes their
+    // changes from these, rather than looking at every user for some.
+    std::vector<int32_t> take_changed() { return std::exchange(changed_, {}); }
+
     size_t size() const { return slots_.size(); }
     auto begin() { return slots_.begin(); }
     auto end() { return slots_.end(); }
@@ -369,6 +374,7 @@ private:
 
     uint32_t count_ = 1;
     std::function<void()> on_change_;
+    std::vector<int32_t> changed_;  // see take_changed
     Naming naming_;
     // A list adds and removes users without moving the others, so every other User& stays valid, and User needs no move.
     std::list<User> slots_;
@@ -378,7 +384,9 @@ private:
 };
 
 inline void User::first_change() {
-    if (store_ && store_->on_change_) store_->on_change_();
+    if (!store_) return;
+    store_->changed_.push_back(id);
+    if (store_->on_change_) store_->on_change_();
 }
 
 }  // namespace hotel
