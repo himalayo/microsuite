@@ -106,6 +106,7 @@ Hotel::Hotel(core::AccountStore& accounts, core::SessionStore& sessions)
     // What each module saves of a user or a room (hotel/common/record.hpp), in the order it is written.
     listen_user_record(events);
     inventory::listen_record(events);
+    listen_trading_record(*this);     // after the inventory's: what is offered is saved among the items it writes
     listen_navigator_record(events);
     listen_rooms_record(*this);
     listen_user_moderation_records(*this);

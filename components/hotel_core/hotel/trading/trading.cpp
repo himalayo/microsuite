@@ -6,10 +6,13 @@
 #include <string_view>
 #include <vector>
 
+#include "cJSON.h"
+
 #include "core/clock.hpp"
 #include "hotel/events.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/inventory/composers.hpp"
+#include "hotel/inventory/record.hpp"
 #include "hotel/protocol/codec.hpp"
 #include "hotel/protocol/composer.hpp"
 #include "hotel/protocol/packets.hpp"
@@ -147,10 +150,6 @@ void show_status(Room& room, RoomUnit& unit) {
     status_sent(unit);
 }
 
-bool is_trading(const RoomUnit& unit) {
-    return std::ranges::any_of(unit.statuses, [](const auto& s) { return s.first == TRADING; });
-}
-
 // Arcturus's removeStatusses: the status off each, the room shown it.
 void remove_statuses(Hotel& h, const Trade& t) {
     for (const TradeSide& s : t.sides) {
@@ -161,13 +160,17 @@ void remove_statuses(Hotel& h, const Trade& t) {
     }
 }
 
+// What either side offers changed: both accept it again, and confirm it again. Arcturus clears only the accepting, so a confirm
+// made before the change still counted after it: one side could confirm, the other take back what it offered, put in something
+// else, accept and confirm, and the trade went through on the first side's word about what was no longer there.
 void clear_accepted(Trade& t) {
-    for (TradeSide& s : t.sides) s.accepted = false;
+    for (TradeSide& s : t.sides) s.accepted = s.confirmed = false;
 }
 
+// The side's items to its user, past their inventory's limit if need be: they were theirs, and counted in it when offered.
 void items_back(Hotel& h, TradeSide& s) {
     if (User* u = h.users.find_by_id(s.user_id))
-        for (TradedItem& t : s.items) u->inventory.items.restore(std::move(t.item));
+        for (TradedItem& t : s.items) u->inventory.items.receive(std::move(t.item), true);
     s.items.clear();
 }
 
@@ -185,19 +188,27 @@ void stop(Hotel& h, Trade& t, int32_t by) {
     forget(h, t);
 }
 
-// Arcturus's tradeItems: each side's items to the other, credit furniture as credits.
+// Arcturus's tradeItems: each side's items to the other, credit furniture as credits. False, and nothing moved, when an item
+// offered is back in its owner's inventory (Arcturus's check), or the other's inventory has no room for what they would get:
+// Arcturus gives it anyway, and the inventory, full, would lose it.
 bool swap_items(Hotel& h, Trade& t) {
-    for (const TradeSide& s : t.sides) {
-        User* u = h.users.find_by_id(s.user_id);
-        for (const TradedItem& item : s.items)
-            if (u && u->inventory.items.find(item.item.id)) {
-                send_both(h, t, TradeClosedComposer{unit_of(h, s.user_id) ? unit_of(h, s.user_id)->id : 0, Closed::ItemsNotFound});
-                return false;
-            }
-    }
     User* users[2] = {h.users.find_by_id(t.sides[0].user_id), h.users.find_by_id(t.sides[1].user_id)};
+    const auto refuse = [&](int32_t user_id) {
+        const RoomUnit* unit = unit_of(h, user_id);
+        send_both(h, t, TradeClosedComposer{unit ? unit->id : 0, Closed::ItemsNotFound});
+        return false;
+    };
+    for (size_t i = 0; i < 2; i++) {
+        if (!users[i]) return refuse(t.sides[i].user_id);
+        for (const TradedItem& item : t.sides[i].items)
+            if (users[i]->inventory.items.find(item.item.id)) return refuse(t.sides[i].user_id);
+    }
+    for (size_t to = 0; to < 2; to++) {
+        const auto incoming = std::ranges::count_if(t.sides[1 - to].items, [](const TradedItem& i) { return credits_of(*i.definition) <= 0; });
+        if (users[to]->inventory.items.size() + size_t(incoming) > core::MAX_INVENTORY_ITEMS) return refuse(t.sides[to].user_id);
+    }
     std::vector<int32_t> received[2];
-    int32_t credits[2] = {0, 0};
+    int64_t credits[2] = {0, 0};
     for (size_t from = 0; from < 2; from++) {
         const size_t to = 1 - from;
         for (TradedItem& item : t.sides[from].items) {
@@ -206,25 +217,27 @@ bool swap_items(Hotel& h, Trade& t) {
                 continue;
             }
             received[to].push_back(item.item.id);
-            if (users[to]) users[to]->inventory.items.restore(std::move(item.item));
+            // Room was made for it above; should it still not fit, it stays its owner's rather than being lost.
+            if (!users[to]->inventory.items.receive(item.item)) users[from]->inventory.items.receive(std::move(item.item), true);
         }
         t.sides[from].items.clear();
     }
     for (size_t i = 0; i < 2; i++)
-        if (users[i] && credits[i] != 0) {
-            users[i]->set_credits(users[i]->credits() + credits[i]);
+        if (credits[i] != 0) {
+            users[i]->add_credits(credits[i]);
             send_to(*users[i], UserCreditsComposer{*users[i]});
         }
-    for (size_t i = 0; i < 2; i++)
-        if (users[i]) send_to(*users[i], AddHabboItemComposer{AddHabboItemComposer::CATEGORY_FURNI, received[i]});
-    for (size_t i = 0; i < 2; i++)
-        if (users[i]) send_to(*users[i], InventoryRefreshComposer{});
+    for (size_t i = 0; i < 2; i++) send_to(*users[i], AddHabboItemComposer{AddHabboItemComposer::CATEGORY_FURNI, received[i]});
+    for (size_t i = 0; i < 2; i++) send_to(*users[i], InventoryRefreshComposer{});
     return true;
 }
 
-// Arcturus's accept: both told; once both have, both are asked to confirm.
+// Arcturus's accept: both told; once both have, both are asked to confirm. Taking it back takes back both confirmations: they were
+// for what both had accepted.
 void accept(Hotel& h, Trade& t, TradeSide& s, bool value) {
     s.accepted = value;
+    if (!value)
+        for (TradeSide& side : t.sides) side.confirmed = false;
     send_both(h, t, TradeAcceptedComposer{s});
     if (std::ranges::all_of(t.sides, &TradeSide::accepted)) send_both(h, t, Composer{packets::out::TRADE_CONFIRMATION});
 }
@@ -263,6 +276,21 @@ void offer(Hotel& h, User& u, std::vector<int32_t> item_ids, bool many) {
 
 void start_cooldown(Hotel&, const UserLoggedIn& e) { e.user.last_trade_s = now_s(); }
 
+// What the user offers in an open trade is out of their inventory, but still theirs: saved among their items (the inventory's record,
+// written before this), so that a hotel stopped before the trade ends has them back in the inventory when they are loaded. The
+// record is what the user owns, whatever their trades: read and written again, it is the same.
+void save_offered(Hotel& h, const UserSaving& e) {
+    Trade* t = trade_of(h, e.user.id);
+    if (!t) return;
+    cJSON* items = cJSON_GetObjectItemCaseSensitive(e.record, "items");
+    if (!cJSON_IsArray(items)) items = cJSON_AddArrayToObject(e.record, "items");
+    for (const TradedItem& i : side_of(*t, e.user.id).items) {
+        cJSON* x = cJSON_CreateObject();
+        inventory::write_item(x, i.item);
+        cJSON_AddItemToArray(items, x);
+    }
+}
+
 void left_room(Hotel& h, const VisitorLeft& e) {
     if (Trade* t = trade_of(h, e.visitor.id)) stop(h, *t, e.visitor.id);
 }
@@ -286,9 +314,11 @@ bool on_trade_open(Hotel& h, Connection& c, Reader& r) {
     if (!other || !other->is_user()) return true;
     User& target = *other->user;
     if (target.ignores(u)) return true;
-    if (is_trading(*me)) return send(c, TradeOpenFailedComposer{OpenFailed::YouAlreadyTrading, ""}), true;
+    // By the trades open, not by the units' trading status, as Arcturus: whatever takes the status off a unit would let it open a
+    // second trade, with its items in the first.
+    if (trade_of(h, u.id)) return send(c, TradeOpenFailedComposer{OpenFailed::YouAlreadyTrading, ""}), true;
     if (!u.can_trade) return send(c, TradeOpenFailedComposer{OpenFailed::YouTradingOff, ""}), true;
-    if (is_trading(*other)) return send(c, TradeOpenFailedComposer{OpenFailed::TargetAlreadyTrading, target.username()}), true;
+    if (trade_of(h, target.id)) return send(c, TradeOpenFailedComposer{OpenFailed::TargetAlreadyTrading, target.username()}), true;
     if (!target.can_trade) return send(c, TradeOpenFailedComposer{OpenFailed::TargetTradingNotAllowed, target.username()}), true;
     Trade& t = h.trades.emplace_back();
     t.room_id = room->id;
@@ -329,7 +359,7 @@ bool on_trade_take_back(Hotel& h, Connection& c, Reader& r) {
     TradeSide& s = side_of(*t, c.user->id);
     const auto it = std::ranges::find(s.items, id, [](const TradedItem& x) { return x.item.id; });
     if (s.accepted || it == s.items.end()) return true;
-    c.user->inventory.items.restore(std::move(it->item));
+    c.user->inventory.items.receive(std::move(it->item), true);
     s.items.erase(it);
     clear_accepted(*t);
     send_both(h, *t, TradeItemsComposer{*t});
@@ -351,12 +381,13 @@ bool on_trade_confirm(Hotel& h, Connection& c, Reader&) {
     Trade* t = trade_of(h, c.user->id);
     if (!t) return true;
     TradeSide& s = side_of(*t, c.user->id);
-    if (!s.accepted) return true;
+    // Only what both have accepted is confirmed (Arcturus asks only that this side has).
+    if (!std::ranges::all_of(t->sides, &TradeSide::accepted)) return true;
     s.confirmed = true;
     send_both(h, *t, TradeAcceptedComposer{s});
     if (!std::ranges::all_of(t->sides, &TradeSide::confirmed)) return true;
+    remove_statuses(h, *t);  // either way it ends (Arcturus leaves the status on both when it fails)
     if (swap_items(h, *t)) {
-        remove_statuses(h, *t);
         send_both(h, *t, Composer{packets::out::TRADE_WINDOW_CLOSE});
         send_both(h, *t, Composer{packets::out::TRADE_DONE});
     }
@@ -373,6 +404,10 @@ bool on_trade_stop(Hotel& h, Connection& c, Reader&) {
 void listen_trading(Hotel& h) {
     h.events.listen<UserLoggedIn>(start_cooldown);
     h.rooms.events.listen<VisitorLeft>(left_room);
+}
+
+void listen_trading_record(Hotel& h) {
+    h.events.listen<UserSaving>(save_offered);
 }
 
 void route_trading(Router& router) {

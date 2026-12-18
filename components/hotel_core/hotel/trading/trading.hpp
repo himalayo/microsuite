@@ -3,7 +3,9 @@
 // inventory and takes them back, both accept and then confirm, and the items change hands; credit furniture (CF_ and CFC_) is
 // cashed in on the way. Leaving the room, cancelling or closing ends a trade, the items going back.
 //
-// What is offered is out of its owner's inventory while the trade is open, as Arcturus keeps it: a hotel stopped then loses it.
+// What is offered is out of its owner's inventory while the trade is open, as Arcturus keeps it, but saved with them: a hotel
+// stopped then gives it back when they are loaded. Unlike Arcturus, a change to what is offered takes back both sides' accepting
+// and confirming, and nothing changes hands into an inventory with no room for it.
 #pragma once
 
 #include <array>
@@ -56,6 +58,9 @@ bool on_trade_stop(Hotel& h, Connection& c, Reader& r);
 
 // A trade ends with its room for who leaves; the trade cooldown starts at login.
 void listen_trading(Hotel& h);
+// What a user offers in an open trade, saved among their items, so it is in their inventory when they are loaded: after the
+// inventory's record.
+void listen_trading_record(Hotel& h);
 void route_trading(Router& router);
 
 }  // namespace hotel
