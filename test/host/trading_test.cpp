@@ -392,6 +392,30 @@ void a_deleted_room_gives_everything_back() {
     tear_down(s);
 }
 
+// The sticky pole's save names an item: only a sticky is written. Any other item of theirs kept its state, so a gift's contents, or
+// a teleport's pair, could be written into it, and it was handed to the room's owner.
+void a_sticky_pole_writes_only_stickies() {
+    Scene s = set_up("sal", "tom", "uma");
+    if (!s.ok()) return tear_down(s);
+    s.room->rights.push_back(s.scammer->id);
+    const int32_t chair = s.scammer->inventory.items.add(CHAIR)->id;
+    std::vector<uint8_t> place;
+    put_str(place, std::to_string(chair) + " 0 2 0");
+    send_from(SCAMMER, in::PLACE_ITEM, place);
+    CHECK(s.room->items.size() == 1);
+    if (s.room->items.empty()) return tear_down(s);
+    const std::string before = s.room->items[0].extradata;
+    std::vector<uint8_t> save = i32_body(chair);
+    put_str(save, ":w=1,1 l=0,0");
+    put_str(save, "9CCEFF");
+    put_str(save, R"({"items":[{"id":999,"definition":31}]})");
+    send_from(SCAMMER, in::POSTIT_STICKY_POLE_SAVE, save);
+    CHECK(s.room->items[0].extradata == before && s.room->items[0].owner_id == s.scammer->id);
+    tear_down(s);
+}
+
+}  // namespace
+
 int main() {
     g_hotel.events.listen<hotel::UserChanged>([](hotel::Hotel&, const hotel::UserChanged& e) {
         if (e.what & hotel::changed::SAVED) g_saved.push_back(e.user.id);
@@ -407,5 +431,6 @@ int main() {
         {"leaving_and_stopping", leaving_and_stopping},
         {"credit_furniture", credit_furniture},
         {"a_deleted_room_gives_everything_back", a_deleted_room_gives_everything_back},
+        {"a_sticky_pole_writes_only_stickies", a_sticky_pole_writes_only_stickies},
     });
 }

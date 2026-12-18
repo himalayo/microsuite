@@ -8,6 +8,7 @@
 #include "hotel/hotel.hpp"
 #include "hotel/inventory/items.hpp"
 #include "hotel/common/record.hpp"
+#include "hotel/rooms/furniture.hpp"
 #include "hotel/rooms/rooms.hpp"
 #include "hotel/users/users.hpp"
 
@@ -16,8 +17,6 @@ namespace hotel {
 namespace {
 
 using namespace record;
-
-constexpr size_t MAX_WALL_POSITION = 64;
 
 void save_visits(Hotel&, const UserSaving& e) {
     add_objects(e.record, "room_visits", e.user.room_visits, [](cJSON* x, const User::RoomVisit& v) {

@@ -11,6 +11,7 @@
 // fetches those it lacks before anyone enters, and unload_room_items lets them go when the room empties, as its model does.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <span>
@@ -29,6 +30,8 @@
 namespace hotel {
 
 class UserStore;
+
+constexpr size_t MAX_WALL_POSITION = 64;  // longer is refused: a wall position is ":w=x,y l=x,y r"
 
 constexpr double MAXIMUM_FURNI_HEIGHT = 40.0;  // Arcturus's Room.MAXIMUM_FURNI_HEIGHT
 constexpr double MAXIMUM_STEP_HEIGHT = 1.1;    // Arcturus's RoomLayout.MAXIMUM_STEP_HEIGHT

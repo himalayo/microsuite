@@ -26,7 +26,6 @@ namespace {
 const char* TAG = "furniture";
 
 constexpr std::string_view PLACEMENT_ERROR = "furni_placement_error";  // Arcturus's BubbleAlertKeys.FURNITURE_PLACEMENT_ERROR
-constexpr size_t MAX_WALL_POSITION = 64;  // longer is refused: a wall position is ":w=x,y l=x,y r"
 
 using namespace furni_error;
 using items::StackRole;

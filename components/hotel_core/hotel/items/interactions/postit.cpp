@@ -22,6 +22,7 @@ constexpr size_t MAX_STICKIES = 200;       // Arcturus's hotel.room.stickies.max
 constexpr size_t POSTIT_CHAR_LIMIT = 366;  // Arcturus's postit.charlimit
 constexpr std::string_view YELLOW = "FFFF33";
 constexpr std::string_view NOT_YELLOW[] = {"9CCEFF", "9CFF9C", "FF9CFF"};  // PostItColor's first three: blue, green, pink
+constexpr std::string_view COLOURS[] = {"9CCEFF", "FF9CFF", "9CFF9C", "FFFF33"};
 
 class PostIt : public Flagged {
 public:
@@ -94,7 +95,7 @@ bool on_postit_place(Hotel& h, Connection& c, Reader& r) {
     const int32_t id = r.i32();
     std::string position(r.str());
     if (!r.ok()) return false;
-    if (!c.user->room) return true;
+    if (!c.user->room || position.size() > MAX_WALL_POSITION) return true;  // as any wall item's
     User& u = *c.user;
     if (!has_rights(*u.room, u) && !has_sticky_pole(*u.room)) return true;
     const inventory::Item* item = u.inventory.items.find(id);
@@ -125,7 +126,6 @@ bool on_postit_save_data(Hotel& h, Connection& c, Reader& r) {
     if (!r.ok()) return false;
     std::erase(text, '\t');
     if (text.size() > POSTIT_CHAR_LIMIT) return true;  // Arcturus reports a scripter
-    static constexpr std::string_view COLOURS[] = {"9CCEFF", "FF9CFF", "9CFF9C", "FFFF33"};
     if (std::ranges::find(COLOURS, colour) == std::end(COLOURS)) return true;
     User& u = *c.user;
     ItemInRoom at = item_of(u, id, postit());
@@ -166,9 +166,15 @@ bool on_postit_sticky_pole_save(Hotel& h, Connection& c, Reader& r) {
     if (id == -1234) return true;  // Arcturus's multi-command, for cmd_multi; never here
     std::string text(r.str());
     if (!r.ok()) return false;
+    std::erase(text, '\t');
+    if (text.size() > POSTIT_CHAR_LIMIT) return true;
+    if (std::ranges::none_of(COLOURS, [&colour](std::string_view c) { return text::iequals(c, colour); })) return true;
     User& u = *c.user;
-    ItemInRoom at = item_in_room(u, id);
-    if (!at.item || at.item->owner_id != u.id) return true;  // any item of theirs, as Arcturus takes it
+    // Only a sticky of theirs, in a room with a sticky pole, checked as the sticky's own save does. Arcturus takes any item of theirs
+    // in the room: its state, any text, and the item handed to the room's owner. A gift's state is what is inside it, so writing one
+    // there and opening it made any furniture out of nothing; a teleport's or a trophy's could be forged as well.
+    ItemInRoom at = item_of(u, id, postit());
+    if (!at.item || at.item->owner_id != u.id || !has_sticky_pole(*at.room)) return true;
     if (text::iequals(colour, YELLOW)) colour = NOT_YELLOW[size_t(random_below(3))];
     at.item->owner_id = at.room->owner_id;
     at.item->extradata = colour + " " + sticky_pole_prefix(u.username()) + text;
