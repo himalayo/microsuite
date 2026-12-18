@@ -1,5 +1,9 @@
 // host_test: link hotel_core
 // The user's club, credits, achievements, client settings, profile, relationships, new-user tour and name changes.
+#include <algorithm>
+#include <string>
+#include <vector>
+
 #include "core/accounts.hpp"
 #include "helpers.hpp"
 
@@ -51,6 +55,35 @@ ListEntry read_entry(BodyReader& r) {
     e.level_count = r.i32();
     e.display = r.i32();
     return e;
+}
+
+// UserStore's name index: an exact name finds its user, a name in any case is taken, a prefix finds every user it starts, and a
+// rename or a removal moves or drops the user in it.
+void names_by_index() {
+    hotel::UserStore store;
+    hotel::User* ann = store.add("Ann");
+    hotel::User* anna = store.add("anna");
+    hotel::User* bob = store.add("Bob");
+    CHECK(ann && anna && bob);
+    if (!ann || !anna || !bob) return;
+    CHECK(store.find_by_username("Ann") == ann && store.find_by_username("anna") == anna && !store.find_by_username("ann"));
+    CHECK(!store.name_available("ANN") && !store.name_available("Anna") && store.name_available("Annie"));
+    CHECK(store.name_available("ANN", ann));  // their own, in another case
+    CHECK(store.restore(10, "ANN") != nullptr);  // a saved user is restored whatever the case of others'
+    CHECK(!store.name_available("ann", ann));    // now taken by them too
+    const auto names = [&store](std::string_view prefix) {
+        std::vector<std::string> out;
+        for (const hotel::User* u : store.with_name_prefix(prefix)) out.emplace_back(u->username());
+        std::ranges::sort(out);
+        return out;
+    };
+    CHECK((names("an") == std::vector<std::string>{"ANN", "Ann", "anna"}) && (names("b") == std::vector<std::string>{"Bob"}));
+    CHECK(names("c").empty() && names("annaa").empty() && names("").size() == 4);
+    CHECK(store.rename(*bob, "Carl") == hotel::UserStore::Renamed::ok);
+    CHECK(!store.find_by_username("Bob") && store.find_by_username("Carl") == bob && store.name_available("bob"));
+    CHECK(names("b").empty() && (names("c") == std::vector<std::string>{"Carl"}));
+    CHECK(store.remove(anna->ref()));
+    CHECK(!store.find_by_username("anna") && store.name_available("Anna") && (names("an") == std::vector<std::string>{"ANN", "Ann"}));
 }
 
 void club_period_arithmetic() {
@@ -554,6 +587,7 @@ void changing_one_s_name() {
 
 int main() {
     return run_tests({
+        {"names_by_index", names_by_index},
         {"club_period_arithmetic", club_period_arithmetic},
         {"club_shows_in_userclub_and_permissions", club_shows_in_userclub_and_permissions},
         {"achievements_from_redis", achievements_from_redis},

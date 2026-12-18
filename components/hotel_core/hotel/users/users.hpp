@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <functional>
 #include <list>
+#include <map>
 #include <unordered_map>
 #include <string>
 #include <string_view>
@@ -167,7 +168,6 @@ struct User {
         currencies_.push_back({type, amount});
     }
 
-    core::Digest username_hash{};
     struct RoomVisit {
         int32_t room_id = 0;
         int64_t at_s = 0;
@@ -309,7 +309,10 @@ public:
     const User* find(UserRef ref) const { return ref.id > 0 ? find_by_id(ref.id) : nullptr; }
     User* find_by_id(int32_t id);
     const User* find_by_id(int32_t id) const;
-    User* find_by_username(std::string_view username);
+    User* find_by_username(std::string_view username);  // exactly so, case and all
+    // The users whose names start with prefix, in any case, in no particular order: from the name index, not a walk through every
+    // user. prefix must be lower case.
+    std::vector<User*> with_name_prefix(std::string_view prefix);
 
     // The existing user, or a new one with the next id (ids are never reused), marked changed::CREATED.
     User* add(std::string_view username) {
@@ -365,8 +368,8 @@ private:
         usr->id = int32_t(id);
         by_id_[usr->id] = usr;
         count_ = std::max(count_, id + 1);
-        usr->username_hash = core::sha256(username);
         usr->username_ = std::string(username.data(), username.size());
+        index_name(*usr);
         usr->club_message_last_modified_s = core::now_us() / core::US_PER_S;  // as Arcturus starts it, when the user is loaded
         usr->created_s = usr->last_online_s = core::now_us() / core::US_PER_S;  // a saved user's are restored after
         return usr;
@@ -381,6 +384,11 @@ private:
     // Each user by id: find_by_id is asked for on every hop of a chat line or a walk (their sequences carry ids, not references),
     // and a walk down the list costs a cache miss a user.
     std::unordered_map<int32_t, User*> by_id_;
+    // Each user by their name in lower case (text::lowered), sorted: names are taken in any case, and searched for by prefix. Kept by
+    // place, rename and remove, the only ones to change a name.
+    void index_name(User& u);
+    void unindex_name(const User& u);
+    std::multimap<std::string, User*, std::less<>> by_name_;
 };
 
 inline void User::first_change() {

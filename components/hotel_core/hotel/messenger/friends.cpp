@@ -114,9 +114,8 @@ bool on_search_user(Hotel& h, Connection& c, Reader& r) {
     for (const FriendRef f : h.friends.friends_of(me.id))
         if (icontains(f.user().username(), term)) friends.push_back(&f.user());
     std::vector<const User*> matches;  // LIKE 'term%', by name, at most 50, as Arcturus's searchUsers
-    for (const User& u : h.users)
-        if (u.id > 0 && text::istarts_with(u.username(), term))
-            matches.push_back(&u);
+    for (const User* u : h.users.with_name_prefix(term))  // term is lower case
+        if (u->id > 0) matches.push_back(u);
     std::ranges::sort(matches, [](const User* a, const User* b) { return a->username() < b->username(); });
     if (matches.size() > SEARCH_MAX_RESULTS) matches.resize(SEARCH_MAX_RESULTS);
     for (const User* u : matches)

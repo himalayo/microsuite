@@ -25,6 +25,7 @@ bool UserStore::remove(UserRef ref) {
         return u.id == ref.id && !u.room && u.room_state.loading_room == 0 && !u.connection;
     });
     if (it == slots_.end()) return false;
+    unindex_name(*it);
     it->wipe();
     by_id_.erase(ref.id);
     slots_.erase(it);
@@ -33,7 +34,6 @@ bool UserStore::remove(UserRef ref) {
 
 void User::wipe() {
     core::wipe(username_);
-    core::wipe(username_hash.data(), username_hash.size());
     core::wipe(look_);
     core::wipe(motto_);
     core::wipe(name_checked);
@@ -41,10 +41,19 @@ void User::wipe() {
     inventory.wardrobe.wipe();
 }
 
+void UserStore::index_name(User& u) { by_name_.emplace(text::lowered(u.username_), &u); }
+
+void UserStore::unindex_name(const User& u) {
+    const auto [first, last] = by_name_.equal_range(text::lowered(u.username_));
+    for (auto it = first; it != last; ++it)
+        if (it->second == &u) return void(by_name_.erase(it));
+}
+
 bool UserStore::name_available(std::string_view name, const User* except) const {
     if (!core::valid_username(name)) return false;
-    for (const User& u : slots_)
-        if (&u != except && text::iequals(u.username_, name)) return false;
+    const auto [first, last] = by_name_.equal_range(text::lowered(std::string(name)));
+    for (auto it = first; it != last; ++it)
+        if (it->second != except) return false;
     return !(naming_.reserved && naming_.reserved(name));
 }
 
@@ -53,19 +62,25 @@ UserStore::Renamed UserStore::rename(User& user, std::string_view name) {
     if (!core::valid_username(name)) return Renamed::invalid;
     // Their own name in another case is theirs already: reserved, as their own account holds it.
     if (!text::iequals(user.username_, name) && !name_available(name, &user)) return Renamed::taken;
+    unindex_name(user);
     std::string old = std::exchange(user.username_, std::string(name));
-    user.username_hash = core::sha256(name);
+    index_name(user);
     user.mark(changed::USERNAME);
     if (naming_.renamed) naming_.renamed(user, old);
     return Renamed::ok;
 }
 
 User* UserStore::find_by_username(std::string_view username) {
-    core::Digest user_hash = core::sha256(username);
-    for (User& user : slots_) {
-        if (core::digest_equal(user_hash, user.username_hash)) return &user;
-    }
+    const auto [first, last] = by_name_.equal_range(text::lowered(std::string(username)));
+    for (auto it = first; it != last; ++it)
+        if (it->second->username_ == username) return it->second;
     return nullptr;
+}
+
+std::vector<User*> UserStore::with_name_prefix(std::string_view prefix) {
+    std::vector<User*> out;
+    for (auto it = by_name_.lower_bound(prefix); it != by_name_.end() && it->first.starts_with(prefix); ++it) out.push_back(it->second);
+    return out;
 }
 
 }  // namespace hotel
