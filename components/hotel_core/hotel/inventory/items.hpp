@@ -55,9 +55,12 @@ public:
     size_t size() const { return items_.size(); }
     bool full() const { return items_.size() >= core::MAX_INVENTORY_ITEMS; }
 
-    // A saved item (hotel/persist), with its id: later ids come after it. False, and nothing kept, when the inventory is full,
-    // already has an item with that id, or the id is not from 1 to INT32_MAX - 1. Marks nothing.
-    bool restore(Item item);
+    // A saved item (hotel/persist), with its id: later ids come after it. False, and nothing kept, when the inventory is full (unless
+    // over_limit), already has an item with that id, or the id is not from 1 to INT32_MAX - 1. Marks nothing.
+    bool restore(Item item, bool over_limit = false);
+    // An item that changes hands whole, with its id (a trade), as restore, but the user is marked to be saved: what they now have
+    // is in their next record. over_limit for one of their own coming back (an offer taken back), which the limit counted already.
+    bool receive(Item item, bool over_limit = false);
     // Every item's text wiped (core/wipe.hpp), as its user is removed: what they wrote on their furniture.
     void wipe();
     // An id in use elsewhere (an item placed in a room, hotel/persist): new items get later ones.

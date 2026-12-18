@@ -9,9 +9,26 @@
 
 namespace hotel::inventory {
 
-namespace {
-
 using namespace record;
+
+void write_item(cJSON* x, const Item& i) {
+    add(x, "id", i.id);
+    add(x, "definition", i.definition_id);
+    add(x, "extradata", i.extradata);
+    if (i.limited()) {
+        add(x, "limited_number", i.limited_number);
+        add(x, "limited_stack", i.limited_stack);
+    }
+}
+
+Item read_item(const cJSON* x) {
+    Item it{int32(x, "id", 0), int32(x, "definition", 0), string(x, "extradata"), int32(x, "limited_number", 0),
+            int32(x, "limited_stack", 0)};
+    if (it.id <= 0 || it.id == INT32_MAX || it.definition_id <= 0) it.id = 0;
+    return it;
+}
+
+namespace {
 
 void save(Hotel&, const UserSaving& e) {
     const UserInventory& inv = e.user.inventory;
@@ -21,15 +38,7 @@ void save(Hotel&, const UserSaving& e) {
         add(x, "code", b.code);
         add(x, "slot", b.slot);
     });
-    add_objects(o, "items", inv.items.items(), [](cJSON* x, const Item& i) {
-        add(x, "id", i.id);
-        add(x, "definition", i.definition_id);
-        add(x, "extradata", i.extradata);
-        if (i.limited()) {
-            add(x, "limited_number", i.limited_number);
-            add(x, "limited_stack", i.limited_stack);
-        }
-    });
+    add_objects(o, "items", inv.items.items(), write_item);
     add_objects(o, "club", inv.club.periods(), [](cJSON* x, const ClubPeriod& p) {
         add_time(x, "start", p.start_s);
         add(x, "duration", p.duration_s);
@@ -60,10 +69,10 @@ void load(Hotel&, const UserLoading& e) {
         if (id > 0 && id < INT32_MAX && !code.empty() && !inv.badges.find(code)) inv.badges.restore({id, code, int32(b, "slot", 0)});
     });
     each_object(o, "items", [&inv](const cJSON* i) {
-        Item it{int32(i, "id", 0), int32(i, "definition", 0), string(i, "extradata"), int32(i, "limited_number", 0),
-                int32(i, "limited_stack", 0)};
-        // As badges: not the last id there is. One the inventory has already, or past its limit, is dropped.
-        if (it.id > 0 && it.id < INT32_MAX && it.definition_id > 0) inv.items.restore(std::move(it));
+        // As badges: not the last id there is. One the inventory has already is dropped. Past its limit is kept: the limit is on what
+        // a user gets, not on what they hold, and what came back past it (a deleted room's furniture, a trade's refused items) would
+        // otherwise be lost at the next start. A record's size is bounded where it is read (core::RESP_MAX_BULK).
+        if (Item it = read_item(i); it.id != 0) inv.items.restore(std::move(it), true);
     });
     each_object(o, "club", [&inv](const cJSON* p) {
         const int64_t duration = number(p, "duration", 0, 0);

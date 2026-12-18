@@ -43,8 +43,14 @@ void ItemsComponent::wipe() {
     for (Item& item : items_) core::wipe(item.extradata);
 }
 
-bool ItemsComponent::restore(Item item) {
-    if (full() || item.id < 1 || item.id == INT32_MAX || find(item.id)) return false;
+bool ItemsComponent::receive(Item item, bool over_limit) {
+    if (!restore(std::move(item), over_limit)) return false;
+    owner_.mark_saved();
+    return true;
+}
+
+bool ItemsComponent::restore(Item item, bool over_limit) {
+    if ((full() && !over_limit) || item.id < 1 || item.id == INT32_MAX || find(item.id)) return false;
     if (item.extradata.empty()) item.extradata = "0";
     if (item.extradata.size() > MAX_EXTRADATA) item.extradata.resize(MAX_EXTRADATA);
     next_id_ = std::max(next_id_, item.id + 1);

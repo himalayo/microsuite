@@ -414,13 +414,13 @@ void records_round_trip() {
     CHECK(!hotel::persist::user_from_json(g_hotel, "not json", u) && !hotel::persist::user_from_json(g_hotel, "[1]", u));
     CHECK(hotel::persist::user_from_json(g_hotel, R"({"credits": 42, "rank": 999, "gender": "X", "achievements": [[1, 2], "junk"]})", u));
     CHECK(u.credits() == 42 && u.rank().id == hotel::DEFAULT_RANK.id && u.gender() == "M" && u.achievement_progress(1) == 2);
-    // Items with no id, no definition or an id taken are dropped; an empty state is "0"; the inventory stops at its limit.
+    // Items with no id, no definition or an id taken are dropped; an empty state is "0"; past the inventory's limit, all are kept.
     hotel::User v;
     std::string many = R"({"items": [{"id": 0, "definition": 3}, {"id": 5}, {"id": 6, "definition": 3, "extradata": ""},
                                      {"id": 6, "definition": 4}, "junk", {"id": 2147483647, "definition": 3})";
     for (int i = 0; i < int(core::MAX_INVENTORY_ITEMS) + 5; i++) many += R"(, {"id": )" + std::to_string(100 + i) + R"(, "definition": 9})";
     CHECK(hotel::persist::user_from_json(g_hotel, many + "]}", v));
-    CHECK(v.inventory.items.size() == core::MAX_INVENTORY_ITEMS && v.inventory.items.items()[0].id == 6 &&
+    CHECK(v.inventory.items.size() == core::MAX_INVENTORY_ITEMS + 6 && v.inventory.items.items()[0].id == 6 &&
           v.inventory.items.items()[0].definition_id == 3 && v.inventory.items.items()[0].extradata == "0");
     hotel::Room r;
     r.name = "quote \" and \\ backslash";
