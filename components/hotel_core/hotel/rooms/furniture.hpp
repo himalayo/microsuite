@@ -64,6 +64,9 @@ inline bool item_walkable(const RoomItem& item) { return item.interaction().walk
 
 // Whether (x, y) is inside the room's map (a tile or not).
 bool on_map(const Room& room, int32_t x, int32_t y);
+// For the tests: whether the room's tile index (RoomItems::TileIndex) has, for every tile on the map, the floor items a walk through
+// them all finds there, in the same order.
+bool tile_index_holds(const Room& room);
 // The tiles of r that are on the map, as Arcturus's getTilesAt gives them.
 Tiles map_tiles_of(const Room& room, const ItemRect& r);
 

@@ -7,6 +7,7 @@
 // offer on the marketplace. Alice and Carol are friends, and Carol has asked Bob.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -20,6 +21,7 @@
 #include "core/resp.hpp"
 #include "hotel/hotel.hpp"
 #include "hotel/persist/persist.hpp"
+#include "hotel/rooms/furniture.hpp"
 #include "platform/platform.hpp"
 
 namespace fuzz::world {
@@ -175,6 +177,31 @@ inline void room_settles(hotel::Hotel& records, const hotel::Room& r) {
     const std::string once = hotel::persist::room_to_json(records, r);
     hotel::Room again;
     if (!hotel::persist::room_from_json(records, once, again) || hotel::persist::room_to_json(records, again) != once) __builtin_trap();
+}
+
+// The hotel's indexes hold what a walk through everything finds: each room's items by id and over each tile, its user count and the
+// users loading it, the rooms by owner, the pets by owner and room, and the users by name. Anything else stops the run.
+inline void indexes_hold(hotel::Hotel& h) {
+    for (hotel::Room& r : h.rooms.all()) {
+        if (!hotel::tile_index_holds(r)) __builtin_trap();
+        for (const hotel::RoomItem& item : r.items)
+            if (r.items.find(item.id) != &item) __builtin_trap();
+        int32_t users = 0;
+        for (const hotel::RoomUnit& u : r.units) users += u.is_user();
+        if (users != r.user_count()) __builtin_trap();
+        std::vector<int32_t> loading;
+        for (const hotel::User& u : h.users)
+            if (u.room_state.loading_room == r.id) loading.push_back(u.id);
+        std::vector<int32_t> listed = r.loading;
+        std::ranges::sort(loading);
+        std::ranges::sort(listed);
+        if (loading != listed) __builtin_trap();
+        const std::vector<hotel::Room*> owned = h.rooms.rooms_of(r.owner_id);
+        if (std::ranges::find(owned, &r) == owned.end()) __builtin_trap();
+    }
+    if (!h.pets.store.indexes_hold()) __builtin_trap();
+    for (hotel::User& u : h.users)
+        if (h.users.find_by_username(u.username()) != &u) __builtin_trap();
 }
 
 // A Saver's query for a hotel loaded from the world: the load answered from SAVED, every write taken. Answers are posted, as the

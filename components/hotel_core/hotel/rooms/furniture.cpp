@@ -164,6 +164,66 @@ bool on_map(const Room& room, int32_t x, int32_t y) {
     return x >= 0 && y >= 0 && x < m.width() && y < m.height();
 }
 
+namespace {
+
+// The room's tile index, found again when stale or for another map: each floor item's tiles on the map, in the list's order.
+const RoomItems::TileIndex& tile_index(const Room& room) {
+    RoomItems::TileIndex& t = room.items.tile_index();
+    const RoomModel& m = *room.model_data;
+    if (!t.stale && t.model == &m) return t;
+    t.model = &m;
+    t.width = m.width();
+    t.height = m.height();
+    t.start.assign(size_t(t.width) * size_t(t.height) + 1, 0);
+    // Each item's tiles on the map, as a rectangle: counted, then filled in, item by item, so each tile's are in the list's order.
+    const auto each_tile = [&t](const RoomItem& item, auto f) {
+        const ItemRect r = item_rect(item);
+        for (int32_t y = std::max<int32_t>(r.y, 0); y < std::min<int32_t>(r.y + r.length, t.height); y++)
+            for (int32_t x = std::max<int32_t>(r.x, 0); x < std::min<int32_t>(r.x + r.width, t.width); x++) f(size_t(y) * size_t(t.width) + size_t(x));
+    };
+    for (const RoomItem& item : room.items)
+        if (item.on_floor()) each_tile(item, [&t](size_t tile) { t.start[tile + 1]++; });
+    for (size_t i = 1; i < t.start.size(); i++) t.start[i] += t.start[i - 1];
+    t.at.assign(t.start.back(), 0);
+    std::vector<uint32_t> next(t.start.begin(), t.start.end() - 1);
+    for (uint32_t i = 0; i < room.items.size(); i++)
+        if (room.items[i].on_floor()) each_tile(room.items[i], [&](size_t tile) { t.at[next[tile]++] = i; });
+    t.stale = false;
+    return t;
+}
+
+// f(item) for each floor item over the tile, in the list's order, until f says to stop (true): whether it did. On the map, only those
+// the tile index has; off it (or with no map), every floor item is looked at.
+template <class F>
+bool each_on_tile(const Room& room, int32_t x, int32_t y, F f) {
+    if (on_map(room, x, y)) {
+        const RoomItems::TileIndex& t = tile_index(room);
+        const size_t tile = size_t(y) * size_t(t.width) + size_t(x);
+        for (uint32_t i = t.start[tile]; i < t.start[tile + 1]; i++)
+            if (f(room.items[t.at[i]])) return true;
+        return false;
+    }
+    for (const RoomItem& item : room.items)
+        if (item.on_floor() && item_rect(item).covers(x, y) && f(item)) return true;
+    return false;
+}
+
+}  // namespace
+
+bool tile_index_holds(const Room& room) {
+    if (!room.model_data) return true;
+    const RoomModel& m = *room.model_data;
+    for (int32_t y = 0; y < m.height(); y++)
+        for (int32_t x = 0; x < m.width(); x++) {
+            std::vector<const RoomItem*> indexed, walked;
+            each_on_tile(room, x, y, [&indexed](const RoomItem& item) { return indexed.push_back(&item), false; });
+            for (const RoomItem& item : room.items)
+                if (item.on_floor() && item_rect(item).covers(x, y)) walked.push_back(&item);
+            if (indexed != walked) return false;
+        }
+    return true;
+}
+
 // The tiles that are on the map, as Arcturus's getTilesAt gives them.
 Tiles map_tiles_of(const Room& room, const ItemRect& r) {
     Tiles out;
@@ -211,10 +271,9 @@ const RoomItem* top_item_over(const Room& room, const Tiles& tiles, const RoomIt
 }
 
 const RoomItem* stack_helper_at(const Room& room, int32_t x, int32_t y, const RoomItem* exclude) {
-    for (const RoomItem& item : room.items)
-        if (&item != exclude && item.on_floor() && helps_stack(item) && item_rect(item).covers(x, y))
-            return &item;
-    return nullptr;
+    const RoomItem* helper = nullptr;
+    each_on_tile(room, x, y, [&](const RoomItem& item) { return &item != exclude && helps_stack(item) && (helper = &item); });
+    return helper;
 }
 
 // Arcturus's furnitureFitsAt(tile, item, rotation, true): the error, or empty.
@@ -373,11 +432,10 @@ RoomItem* find_item(Room& room, int32_t id) { return room.items.find(id); }
 
 const RoomItem* top_item_at(const Room& room, int32_t x, int32_t y, const RoomItem* exclude) {
     const RoomItem* top = nullptr;
-    for (const RoomItem& item : room.items) {
-        if (&item == exclude || !item.on_floor() || !item_rect(item).covers(x, y)) continue;
-        if (top && top->z + item_height(*top) > item.z + item_height(item)) continue;
-        top = &item;
-    }
+    each_on_tile(room, x, y, [&](const RoomItem& item) {
+        if (&item != exclude && !(top && top->z + item_height(*top) > item.z + item_height(item))) top = &item;
+        return false;
+    });
     return top;
 }
 
@@ -397,16 +455,17 @@ TileState tile_state(const Room& room, int32_t x, int32_t y, const RoomItem* exc
     if (!room.model_data || !tile_valid(room, x, y)) return TileState::Invalid;
     TileState result = TileState::Open;
     const RoomItem* tallest = nullptr;
-    for (const RoomItem& item : room.items) {
-        if (&item == exclude || !item.on_floor() || !item_rect(item).covers(x, y)) continue;
+    const bool lay = each_on_tile(room, x, y, [&](const RoomItem& item) {
+        if (&item == exclude) return false;
         const items::ItemDefinition& d = *item.definition;
-        if (d.allow_lay()) return TileState::Lay;
-        if (tallest && tallest->z + item_height(*tallest) > item.z + item_height(item)) continue;
+        if (d.allow_lay()) return true;
+        if (tallest && tallest->z + item_height(*tallest) > item.z + item_height(item)) return false;
         result = item_walkable(item) ? TileState::Open : TileState::Blocked;
         if (d.allow_sit()) result = TileState::Sit;
         tallest = &item;
-    }
-    return result;
+        return false;
+    });
+    return lay ? TileState::Lay : result;
 }
 
 double tile_stack_height(const Room& room, int32_t x, int32_t y) {
@@ -415,18 +474,17 @@ double tile_stack_height(const Room& room, int32_t x, int32_t y) {
 }
 
 const RoomItem* magic_tile_at(const Room& room, int32_t x, int32_t y) {
-    for (const RoomItem& item : room.items)
-        if (item.on_floor() && item.interaction().stack_role() == StackRole::WalkMagic && item_rect(item).covers(x, y)) return &item;
-    return nullptr;
+    const RoomItem* magic = nullptr;
+    each_on_tile(room, x, y, [&](const RoomItem& item) { return item.interaction().stack_role() == StackRole::WalkMagic && (magic = &item); });
+    return magic;
 }
 
 const RoomItem* tallest_chair_at(const Room& room, int32_t x, int32_t y) {
     const RoomItem* tallest = nullptr;
-    for (const RoomItem& item : room.items) {
-        if (!item.on_floor() || !item.definition->allow_sit() || !item_rect(item).covers(x, y)) continue;
-        if (tallest && tallest->z + item_height(*tallest) > item.z + item_height(item)) continue;
-        tallest = &item;
-    }
+    each_on_tile(room, x, y, [&](const RoomItem& item) {
+        if (item.definition->allow_sit() && !(tallest && tallest->z + item_height(*tallest) > item.z + item_height(item))) tallest = &item;
+        return false;
+    });
     return tallest;
 }
 
@@ -506,6 +564,7 @@ bool load_room_items(Hotel& h, Room& room, std::function<void(Hotel&)> done) {
         if (!item.definition) item.definition = h.item_definitions.find(item.definition_id);
         if (!item.definition && std::ranges::find(ids, item.definition_id) == ids.end()) ids.push_back(item.definition_id);
     }
+    room.items.moved();  // with definitions, they have tiles
     if (ids.empty()) {
         done(h);
         return true;
@@ -520,6 +579,7 @@ bool load_room_items(Hotel& h, Room& room, std::function<void(Hotel&)> done) {
                 if (at != ids.end()) item.definition = definitions[size_t(at - ids.begin())];
                 else item.definition = h.item_definitions.find(item.definition_id);
             }
+        if (Room* r = h.rooms.find(room_id)) r->items.moved();
         done(h);
     });
 }
@@ -530,6 +590,7 @@ void unload_room_items(Hotel& h, Room& room) {
         item.ticks = 0;
         item.definition.reset();
     }
+    room.items.moved();
 }
 
 namespace {
@@ -661,6 +722,7 @@ bool on_move_floor_item(Hotel& h, Connection& c, Reader& r) {
     item.x = x;
     item.y = y;
     item.rotation = rotation;
+    room.items.moved();
     item.z = magic ? double(room.model_data->tile_height(x, y)) : std::min(z, MAXIMUM_FURNI_HEIGHT);
     if (magic) item.extradata = java::double_string(item.z * 100);
     h.rooms.changed(room);
@@ -747,10 +809,12 @@ bool on_move_floor_item_to(Hotel& h, Connection& c, Reader& r) {
     if (!on_map(room, x, y)) return true;
     // Arcturus's moveFurniTo with a height: it turns the item first, whether or not the move goes through.
     item.rotation = rotation;
+    room.items.moved();
     if (z <= MAXIMUM_FURNI_HEIGHT && z >= height_at(*room.model_data, x, y)) {
         const Tiles old_tiles = map_tiles_of(room, item_rect(item));
         item.x = x;
         item.y = y;
+        room.items.moved();
         item.z = z;
         if (item.interaction().stack_role() == StackRole::Helper) {
             item.z = height_at(*room.model_data, x, y);

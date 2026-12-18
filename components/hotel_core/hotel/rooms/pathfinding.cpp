@@ -36,6 +36,11 @@ std::vector<uint16_t> g_cost;
 std::vector<uint8_t> g_done;
 std::vector<Open> g_open;
 std::vector<uint16_t> g_reached;
+// The tiles other units stand on, a bit each, marked as a search starts (OthersMarked) and put back as it ends: the search asks of
+// every tile it looks at, and the room's units are walked once, not once a tile.
+std::vector<uint8_t> g_others;
+std::vector<uint16_t> g_others_marked;
+int32_t g_others_width = 0;  // the room's searched, 0 between searches
 
 uint8_t came_from(uint32_t i) { return (g_came_from[i / 2] >> (i % 2 * 4)) & 0xF; }
 void set_came_from(uint32_t i, uint8_t v) {
@@ -81,6 +86,33 @@ bool can_step(const Room& room, int32_t x, int32_t y, int32_t nx, int32_t ny, in
 
 namespace {
 
+// Marks the tiles of the units other than self in g_others for a search, and puts them back as it ends.
+struct OthersMarked {
+    OthersMarked(const Room& room, const RoomUnit& self) {
+        const RoomModel& m = *room.model_data;
+        g_others_width = m.width();
+        for (const RoomUnit& u : room.units) {
+            if (&u == &self || u.x < 0 || u.y < 0 || u.x >= m.width() || u.y >= m.height()) continue;
+            const uint16_t i = uint16_t(u.y * m.width() + u.x);
+            g_others[i / 8] = uint8_t(g_others[i / 8] | 1 << (i % 8));
+            g_others_marked.push_back(i);
+        }
+    }
+    ~OthersMarked() {
+        for (const uint16_t i : g_others_marked) g_others[i / 8] = 0;
+        g_others_marked.clear();
+        g_others_width = 0;
+    }
+};
+
+// has_other_unit, from g_others while a search has it marked and the tile is on the map.
+bool other_unit_on(const Room& room, const RoomUnit& self, int32_t x, int32_t y) {
+    const RoomModel& m = *room.model_data;
+    if (g_others_width == 0 || x < 0 || y < 0 || x >= m.width() || y >= m.height()) return has_other_unit(room, self, x, y);
+    const uint32_t i = uint32_t(y * m.width() + x);
+    return g_others[i / 8] >> (i % 8) & 1;
+}
+
 // Puts back the tiles a search reached, as it ends.
 struct PutBack {
     ~PutBack() {
@@ -99,7 +131,7 @@ struct PutBack {
 bool blocked_by_unit(const Room& room, const RoomUnit& unit, int32_t x, int32_t y, int32_t gx, int32_t gy, bool walk_through) {
     const RoomModel& m = *room.model_data;
     const int32_t dx = x - m.door_x(), dy = y - m.door_y();
-    if (dx * dx + dy * dy <= 4 || !has_other_unit(room, unit, x, y)) return false;  // within 2 of the door: never blocked
+    if (dx * dx + dy * dy <= 4 || !other_unit_on(room, unit, x, y)) return false;  // within 2 of the door: never blocked
     return !walk_through || (x == gx && y == gy);
 }
 
@@ -134,6 +166,8 @@ std::vector<uint16_t> search(const Room& room, const RoomUnit& unit, int32_t gx,
         g_cost.resize(tiles, NO_COST);
         g_done.resize((tiles + 7) / 8, 0);
     }
+    if (g_others.size() < (tiles + 7) / 8) g_others.resize((tiles + 7) / 8, 0);
+    const OthersMarked others(room, unit);
     if (!goal_has_way_in(room, unit, gx, gy, walk_through)) return {};
     const PutBack put_back;
     const auto index = [w](int32_t x, int32_t y) { return uint16_t(y * w + x); };

@@ -1,11 +1,12 @@
 // host_test: link hotel_core, own redis
 // Host tests for the furniture definitions (hotel/items/definitions.hpp): reading furni:<id> as Arcturus reads an items_base row,
-// and the DefinitionStore's cache and fetches. Redis is fake_redis.hpp's: each query waits until the test answers it. Run with
+// and the DefinitionStore's cache and fetches; and the room's tile index (RoomItems::TileIndex) against a walk through every item. Redis is fake_redis.hpp's: each query waits until the test answers it. Run with
 // scripts/host_test.sh.
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
 #include <map>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -14,6 +15,8 @@
 #include "fake_platform.hpp"
 #include "fake_redis.hpp"
 #include "hotel/items/definitions.hpp"
+#include "hotel/rooms/furniture.hpp"
+#include "hotel/rooms/rooms.hpp"
 #include "platform/platform.hpp"
 
 using core::resp::Reply;
@@ -208,6 +211,110 @@ void test_fetch() {
 
 }  // namespace
 
+// The tile queries as they were before the tile index: a walk through every item in the room.
+const hotel::RoomItem* walked_top(const hotel::Room& room, int32_t x, int32_t y) {
+    const hotel::RoomItem* top = nullptr;
+    for (const hotel::RoomItem& item : room.items) {
+        if (!item.on_floor() || !hotel::item_rect(item).covers(x, y)) continue;
+        if (top && top->z + hotel::item_height(*top) > item.z + hotel::item_height(item)) continue;
+        top = &item;
+    }
+    return top;
+}
+
+hotel::TileState walked_state(const hotel::Room& room, int32_t x, int32_t y) {
+    hotel::TileState result = hotel::TileState::Open;
+    const hotel::RoomItem* tallest = nullptr;
+    for (const hotel::RoomItem& item : room.items) {
+        if (!item.on_floor() || !hotel::item_rect(item).covers(x, y)) continue;
+        if (item.definition->allow_lay()) return hotel::TileState::Lay;
+        if (tallest && tallest->z + hotel::item_height(*tallest) > item.z + hotel::item_height(item)) continue;
+        result = hotel::item_walkable(item) ? hotel::TileState::Open : hotel::TileState::Blocked;
+        if (item.definition->allow_sit()) result = hotel::TileState::Sit;
+        tallest = &item;
+    }
+    return result;
+}
+
+const hotel::RoomItem* walked_chair(const hotel::Room& room, int32_t x, int32_t y) {
+    const hotel::RoomItem* tallest = nullptr;
+    for (const hotel::RoomItem& item : room.items) {
+        if (!item.on_floor() || !item.definition->allow_sit() || !hotel::item_rect(item).covers(x, y)) continue;
+        if (tallest && tallest->z + hotel::item_height(*tallest) > item.z + hotel::item_height(item)) continue;
+        tallest = &item;
+    }
+    return tallest;
+}
+
+// Furniture of every size, placed, moved, turned, picked up, unloaded and loaded again, partly off the map and on two maps: after
+// each change the tile index holds, and the queries answer as the walk does, ties included.
+void test_tile_index() {
+    std::vector<Definition> defs;
+    int32_t def_id = 100;
+    for (const char* w : {"1", "2", "3"})
+        for (const char* l : {"1", "2"})
+            for (const char* sit : {"0", "1"})
+                for (const char* lay : {"0", "1"})
+                    for (const char* walk : {"0", "1"}) {
+                        Row r = with(with(with(with(with(fake_redis::chair_norja(), "width", w), "length", l), "allow_sit", sit), "allow_lay", lay),
+                                     "allow_walk", walk);
+                        if (Definition d = parse(with(r, "stack_height", std::to_string(def_id % 3)), def_id++)) defs.push_back(d);
+                    }
+    defs.push_back(parse(post_it(), def_id++));  // a wall item: never on a tile
+    CHECK(defs.size() == 49);
+    auto big = hotel::RoomModel::parse("big", "0|0|2|0|000000x0\r\n00000000\r\n0x000000\r\n00000000\r\n00000000\r\n000000x0");
+    auto small = hotel::RoomModel::parse("small", "0|0|2|0|0000\r\n0000\r\n00x0");
+    CHECK(big && small);
+    if (!big || !small || defs.size() != 49) return;
+    hotel::Room room;
+    room.model_data = big;
+    std::mt19937 rng(7);
+    const auto below = [&rng](int32_t n) { return int32_t(rng() % uint32_t(n)); };
+    int32_t next_id = 1;
+    bool unloaded = false;
+    int mismatches = 0;
+    for (int step = 0; step < 600; step++) {
+        switch (below(10)) {
+            case 0: case 1: case 2: {
+                hotel::RoomItem item{.id = next_id++, .definition_id = 0, .definition = unloaded ? nullptr : defs[size_t(below(49))],
+                                     .x = below(12) - 2, .y = below(10) - 2, .z = double(below(4)) / 2, .rotation = below(8)};
+                item.definition_id = item.definition ? item.definition->id() : 0;
+                room.items.push_back(std::move(item));
+                break;
+            }
+            case 3: case 4: case 5:
+                if (!room.items.empty()) {
+                    hotel::RoomItem& item = room.items[size_t(below(int32_t(room.items.size())))];
+                    item.x = below(12) - 2, item.y = below(10) - 2, item.rotation = below(8);
+                    room.items.moved();
+                }
+                break;
+            case 6:
+                if (!room.items.empty()) room.items.erase(room.items[size_t(below(int32_t(room.items.size())))].id);
+                break;
+            case 7:  // unloaded and loaded again: no definitions, then each its own
+                unloaded = !unloaded;
+                for (hotel::RoomItem& item : room.items)
+                    item.definition = unloaded ? nullptr : defs[size_t(item.id % 49)];
+                room.items.moved();
+                break;
+            case 8: room.model_data = room.model_data == big ? small : big; break;
+            default: room.model_data = big; break;  // given back, and the same again: the index found for it stands
+        }
+        CHECK(hotel::tile_index_holds(room));
+        for (int32_t y = -1; y < 8; y++)
+            for (int32_t x = -1; x < 10; x++) {
+                if (hotel::top_item_at(room, x, y) != walked_top(room, x, y)) mismatches++;
+                if (hotel::tallest_chair_at(room, x, y) != walked_chair(room, x, y)) mismatches++;
+                if (!hotel::on_map(room, x, y)) continue;
+                const hotel::TileState state = hotel::tile_state(room, x, y);  // Invalid off the tiles, before any item is looked at
+                if (state != hotel::TileState::Invalid && state != walked_state(room, x, y)) mismatches++;
+            }
+    }
+    CHECK(mismatches == 0);
+    CHECK(room.items.size() > 20);  // the room filled up along the way
+}
+
 int main() {
     struct Test {
         const char* name;
@@ -220,6 +327,7 @@ int main() {
         {"malformed_definitions_are_refused", test_malformed},
         {"cache_holds_what_is_held", test_cache},
         {"fetch_from_redis", test_fetch},
+        {"tile_index_against_a_walk", test_tile_index},
     };
     for (const Test& t : tests) {
         const int before = g_failures;

@@ -242,6 +242,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     // What the input made of the world saves and reads back as it is.
     for (const hotel::User& u : h->users) fuzz::world::user_settles(*h, u);
     for (const hotel::Room& r : h->rooms.all()) fuzz::world::room_settles(*h, r);
+    fuzz::world::indexes_hold(*h);
 
     for (Client& c : clients) {
         if (c.open) hotel::on_closed(*h, c.conn);

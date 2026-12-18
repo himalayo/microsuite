@@ -154,8 +154,20 @@ private:
 
 // A room's placed furniture, in the order placed, and by id. A vector underneath: adding one may move the others, so a pointer or
 // reference to an item lasts until the next is added or one is removed. An item's id does not change while it is here.
+//
+// It also keeps, for hotel/rooms/furniture.hpp's tile queries, the floor items over each tile of the room's map (TileIndex): found
+// again, all at once, on the first query after the list or an item's tiles change. Whatever changes an item's x, y, rotation or
+// definition must call moved().
 class RoomItems {
 public:
+    struct TileIndex {
+        const RoomModel* model = nullptr;  // the map it was found for
+        int32_t width = 0, height = 0;
+        std::vector<uint32_t> start;  // the tile y * width + x has at[start[tile]] to at[start[tile + 1]]
+        std::vector<uint32_t> at;     // positions in the list, in its order
+        bool stale = true;
+    };
+
     using iterator = std::vector<RoomItem>::iterator;
     using const_iterator = std::vector<RoomItem>::const_iterator;
 
@@ -182,6 +194,10 @@ public:
     const RoomItem* find(int32_t id) const { return const_cast<RoomItems*>(this)->find(id); }
     bool contains(int32_t id) const { return by_id_.contains(id); }
 
+    // An item's x, y, rotation or definition changed: its tiles are found again before the next tile query.
+    void moved() { tiles_.stale = true; }
+    TileIndex& tile_index() const { return tiles_; }  // for hotel/rooms/furniture.cpp
+
     // Last: the item as added, or nullptr when one with its id is here already.
     RoomItem* push_back(RoomItem item);
     // The one with the id out, those after it moving up one; false when there is none.
@@ -189,11 +205,13 @@ public:
     void clear() {
         items_.clear();
         by_id_.clear();
+        tiles_.stale = true;
     }
 
 private:
     std::vector<RoomItem> items_;
     std::unordered_map<int32_t, uint32_t> by_id_;  // where each is in items_
+    mutable TileIndex tiles_;
 };
 
 struct Room {

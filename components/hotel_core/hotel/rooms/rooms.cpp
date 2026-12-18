@@ -8,6 +8,7 @@ namespace hotel {
 
 RoomItem* RoomItems::push_back(RoomItem item) {
     if (!by_id_.emplace(item.id, uint32_t(items_.size())).second) return nullptr;
+    tiles_.stale = true;
     return &items_.emplace_back(std::move(item));
 }
 
@@ -16,6 +17,7 @@ bool RoomItems::erase(int32_t id) {
     if (it == by_id_.end()) return false;
     const uint32_t at = it->second;
     by_id_.erase(it);
+    tiles_.stale = true;
     items_.erase(items_.begin() + at);
     for (uint32_t i = at; i < items_.size(); i++) by_id_[items_[i].id] = i;
     return true;
