@@ -9,6 +9,7 @@
 // users, rooms or friendships takes the Hotel (or the one store it needs), so what depends on what shows in its signature.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -128,9 +129,14 @@ void alert(User& u, std::string message);
 void disconnect(Connection& c);
 
 // Runs Redis commands for a user. done runs on the game thread with the user looked up again by id, so it never sees one who has
-// been removed meanwhile: then it does not run at all. False, without calling done, when the Redis queue is full.
+// been removed meanwhile: then it does not run at all. False, without calling done, when the Redis queue is full, or the user has
+// MAX_QUERIES_PER_USER waiting.
 using UserReply = std::function<void(Hotel& h, User& user, core::redis::Result& result)>;
 bool query_for(Hotel& h, const User& user, std::vector<core::redis::Command> commands, UserReply done);
+// The most queries query_for has waiting for one user. The Redis queue is the whole hotel's (core::REDIS_MAX_QUEUED): one client's
+// packets, each asking Redis something, would otherwise fill it, and every other user's queries would be refused as if Redis were
+// down. Past it query_for refuses, as when the queue is full.
+constexpr uint32_t MAX_QUERIES_PER_USER = uint32_t(std::min<size_t>(16, std::max<size_t>(8, core::REDIS_MAX_QUEUED / 2)));
 
 // Takes the user out of the hotel: publishes UserRemoving, whose listeners let go of them (the hotel's: out of their room, the
 // others told; friendships and friend requests gone, online friends told; logged out, their connections closed), then forgets

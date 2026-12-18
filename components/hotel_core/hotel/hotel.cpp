@@ -226,9 +226,17 @@ void alert(User& u, std::string message) { send_to(u, GenericAlertComposer{std::
 void disconnect(Connection& c) { core::client_close(c); }
 
 bool query_for(Hotel& h, const User& user, std::vector<core::redis::Command> commands, UserReply done) {
-    return core::redis::query(std::move(commands), [&h, ref = user.ref(), done = std::move(done)](core::redis::Result& r) {
-        if (User* u = h.users.find(ref)) done(h, *u, r);
+    User* u = h.users.find(user.ref());
+    if (!u || u->queries_waiting >= MAX_QUERIES_PER_USER) return false;
+    u->queries_waiting++;
+    const bool queued = core::redis::query(std::move(commands), [&h, ref = user.ref(), done = std::move(done)](core::redis::Result& r) {
+        User* u = h.users.find(ref);
+        if (!u) return;
+        u->queries_waiting--;
+        done(h, *u, r);
     });
+    if (!queued) u->queries_waiting--;
+    return queued;
 }
 
 bool remove_user(Hotel& h, UserRef ref) {
