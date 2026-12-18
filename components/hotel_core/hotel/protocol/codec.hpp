@@ -63,6 +63,8 @@ public:
         return w;
     }
     bool ok() const { return ok_; }
+    // Not ok because a write did not fit the buffer: in a bigger one it would have been.
+    bool full() const { return full_; }
     Revision revision() const { return revision_; }
 
     Writer& begin(uint16_t header) {
@@ -135,7 +137,8 @@ public:
 
 private:
     bool need(size_t n) {
-        ok_ = ok_ && (measuring_ || n <= buf_.size() - pos_);
+        if (ok_ && !measuring_ && n > buf_.size() - pos_) full_ = true;
+        ok_ = ok_ && !full_;
         return ok_;
     }
     void put32_at(size_t at, uint32_t v) {
@@ -149,6 +152,7 @@ private:
     std::span<uint8_t> buf_;
     size_t pos_ = 0, start_ = 0;
     bool ok_ = true;
+    bool full_ = false;
     bool measuring_ = false;
     Revision revision_;
 };

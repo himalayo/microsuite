@@ -184,6 +184,18 @@ void housekeeping(Hotel& h, int64_t now_us) {
 
 namespace {
 
+bool outbox_full(const Connection& c) {
+    if (c.outbox.size() < core::MAX_OUTBOX) return false;
+    LOGW(TAG, "%u packets already waiting for connection %d: one dropped", unsigned(c.outbox.size()), c.fd);
+    return true;
+}
+
+void enqueue(Connection& c, core::Packet* out) {
+    c.outbox.push(out);
+    // One flush per connection however many packets it gets meanwhile. When the post fails, housekeeping flushes it.
+    if (!c.flush_posted) c.flush_posted = platform::post([conn = &c, serial = c.serial] { flush(*conn, serial); });
+}
+
 // A packet of size bytes onto the connection's outbox, write(bytes) filling it in: send's limits, and its flush. False, nothing
 // queued, when write does.
 template <class Write>
@@ -192,10 +204,7 @@ bool queue(Connection& c, size_t size, Write write) {
         LOGW(TAG, "packet of %u bytes is over the %u byte limit", unsigned(size), unsigned(MAX_OUT_PACKET));
         return false;
     }
-    if (c.outbox.size() >= core::MAX_OUTBOX) {
-        LOGW(TAG, "%u packets already waiting for connection %d: one dropped", unsigned(c.outbox.size()), c.fd);
-        return false;
-    }
+    if (outbox_full(c)) return false;
     core::Packet* out = core::allocate_packet(size);
     if (!out) {
         LOGW(TAG, "no memory for a packet of %u bytes", unsigned(size));
@@ -205,17 +214,25 @@ bool queue(Connection& c, size_t size, Write write) {
         core::release_packet(out);
         return false;
     }
-    c.outbox.push(out);
-    // One flush per connection however many packets it gets meanwhile. When the post fails, housekeeping flushes it.
-    if (!c.flush_posted) c.flush_posted = platform::post([conn = &c, serial = c.serial] { flush(*conn, serial); });
+    enqueue(c, out);
     return true;
 }
 
 }  // namespace
 
 bool send(Connection& c, const Composer& packet) {
-    // Serialized now, while the real composer exists: copying a Composer would slice off its body(). Measured first, so the buffer
-    // is exactly the packet's size.
+    // Serialized now, while the real composer exists: copying a Composer would slice off its body(). Written straight into the packet
+    // arena's free space, its size found as it goes: composed once. Only one longer than that space (a catalog page, an inventory
+    // fragment) is measured first, and written again into a packet of exactly its size.
+    if (outbox_full(c)) return false;
+    if (const std::span<uint8_t> space = core::packet_space(); !space.empty()) {
+        Writer w{space.first(std::min(space.size(), MAX_OUT_PACKET)), c.revision};
+        if (packet.compose(w)) {
+            enqueue(c, core::commit_packet(w.size()));
+            return true;
+        }
+        if (!w.full()) return false;  // it does not compose (the revision has no such packet), however big the buffer
+    }
     Writer m = Writer::measuring(c.revision);
     if (!packet.compose(m)) return false;
     return queue(c, m.size(), [&](std::span<uint8_t> out) {

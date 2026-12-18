@@ -32,6 +32,14 @@ struct Packet {
 Packet* allocate_packet(size_t size);
 void release_packet(Packet* p);  // any thread
 
+// For a packet whose size is known only once it is written: the open chunk's free bytes, where the next packet's would go, at least
+// PACKET_SPACE_MIN of them (a fresh chunk is begun when fewer are left). Write the packet there, then commit_packet(size) cuts it from
+// the first size bytes; or write nothing, or more than there is room for, and commit nothing: the space stays free. Nothing else may
+// be cut between the two. Game thread. Empty when out of memory.
+constexpr size_t PACKET_SPACE_MIN = 256;
+std::span<uint8_t> packet_space();
+Packet* commit_packet(size_t size);  // size at most packet_space()'s
+
 // Packets in order, owned: they are released when the list is destroyed or cleared, on whatever thread that is. A connection's
 // outbox, and what a platform is handed to send. Move-only.
 class PacketList {

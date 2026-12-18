@@ -3,8 +3,10 @@
 // ways, one that names anything else (or sends none) Nitro v1's; what 2026 has no number for is neither read nor sent; a session
 // never changes revision; and the generated tables are each other's inverse.
 #include <algorithm>
+#include <string>
 #include <string_view>
 
+#include "core/config.hpp"
 #include "helpers.hpp"
 #include "hotel/rooms/composers.hpp"
 #include "hotel/rooms/models.hpp"
@@ -284,6 +286,39 @@ void a_shared_packet_composes_once_per_revision() {
     end({45, 46, 47});
 }
 
+// send writes a packet straight into the arena, composed once; one longer than the arena's free space is composed again, measured
+// and then written, and arrives the same. One the revision does not have is not composed at all.
+void send_composes_once_unless_too_big() {
+    begin();
+    CHECK(login(48, token_for("hank")));
+    fake::run_posted();
+    fake::sent.clear();
+    hotel::User* hank = g_hotel.users.find_by_username("hank");
+    hotel::Connection* c = hank ? hotel::connection_of(*hank) : nullptr;
+    CHECK(c);
+    if (!c) return end({48});
+
+    const CountedChat small{out::ROOM_USER_TALK, 7, "hi", 1, 2};
+    CHECK(hotel::send(*c, small));
+    CHECK(small.composed == 1);
+    const std::string long_text(2 * core::PACKET_CHUNK, 'x');  // longer than any chunk's free space
+    const CountedChat big{out::ROOM_USER_TALK, 7, long_text, 1, 2};
+    CHECK(hotel::send(*c, big));
+    CHECK(big.composed == 3);  // into the free space, which it overflowed; then measured, and written
+    const CountedChat game{out::GAME_CENTER_GAME_LIST, 7, "hi", 1, 2};
+    c->revision = Revision::Win63;  // which has no such packet
+    CHECK(!hotel::send(*c, game));
+    CHECK(game.composed == 0);
+    c->revision = Revision::Nitro;
+    fake::run_posted();
+    CHECK(fake::sent.size() == 2);
+    if (fake::sent.size() == 2) {
+        CHECK(fake::sent[0].bytes == composed(small, Revision::Nitro));
+        CHECK(fake::sent[1].bytes == composed(big, Revision::Nitro));
+    }
+    end({48});
+}
+
 }  // namespace
 
 int main() {
@@ -297,5 +332,6 @@ int main() {
         {"win63_layouts_are_nitro_next_s", win63_layouts_are_nitro_next_s},
         {"win63_room_comes_unasked", win63_room_comes_unasked},
         {"a_shared_packet_composes_once_per_revision", a_shared_packet_composes_once_per_revision},
+        {"send_composes_once_unless_too_big", send_composes_once_unless_too_big},
     });
 }

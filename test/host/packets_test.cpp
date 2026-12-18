@@ -1,8 +1,11 @@
 // core::PacketList and the packet arena, with the board's sizes (4096 byte chunks, 2 kept): packets keep their bytes, chunks are
-// reused and the pool stays capped, a big packet gets a chunk of its own, lists move, and another thread can release them.
+// reused and the pool stays capped, a big packet gets a chunk of its own, lists move, and another thread can release them; and
+// packets written in place (packet_space, commit_packet) are cut like the others.
 #include <cstdio>
 #include <cstdlib>
+#include <algorithm>
 #include <cstring>
+#include <span>
 #include <thread>
 #include <utility>
 
@@ -109,6 +112,70 @@ void released_on_another_thread() {
     CHECK(core::packet_arena_stats().chunks_live == 1 + core::PACKET_CHUNKS_KEPT);
 }
 
+// n packets of size bytes, each filled with its index, written into packet_space and then committed; after each, junk written past
+// it and not committed (a compose that did not fit) must not show.
+core::PacketList make_in_place(int n, size_t size) {
+    core::PacketList list;
+    for (int i = 0; i < n; i++) {
+        std::span<uint8_t> space = core::packet_space();
+        if (space.size() < size) {  // what send does: allocate it the old way
+            core::Packet* p = core::allocate_packet(size);
+            if (!p) std::abort();
+            std::memset(p->bytes(), i & 0xff, size);
+            list.push(p);
+            continue;
+        }
+        std::memset(space.data(), i & 0xff, size);
+        core::Packet* p = core::commit_packet(size);
+        list.push(p);
+        std::span<uint8_t> rest = core::packet_space();
+        std::memset(rest.data(), 0xEE, std::min(rest.size(), size_t(64)));  // written, never committed
+    }
+    return list;
+}
+
+void written_in_place() {
+    std::span<uint8_t> space = core::packet_space();
+    CHECK(space.size() >= core::PACKET_SPACE_MIN);
+    CHECK(core::packet_space().data() == space.data());  // nothing committed: the same space again
+    core::PacketList a = make_in_place(3, 10);
+    core::PacketList b = make(2, 7);  // cut the old way, from the same chunk
+    core::PacketList c = make_in_place(2, 13);
+    CHECK(a.size() == 3 && b.size() == 2 && c.size() == 2);
+    CHECK(intact(a, 10) && intact(b, 7) && intact(c, 13));
+    CHECK(a.begin()->chunk == c.begin()->chunk);
+    for (const core::Packet& p : a) CHECK(p.span().data() == reinterpret_cast<const uint8_t*>(&p + 1));
+}
+
+void space_left_is_never_too_little() {
+    // Fill the open chunk until less than PACKET_SPACE_MIN would be left: packet_space begins a fresh chunk instead.
+    core::PacketList list;
+    const core::PacketChunk* first = nullptr;
+    for (int i = 0; i < 1000; i++) {
+        std::span<uint8_t> space = core::packet_space();
+        CHECK(space.size() >= core::PACKET_SPACE_MIN);
+        core::Packet* p = core::commit_packet(100);
+        if (!first) first = p->chunk;
+        list.push(p);
+        if (p->chunk != first) break;
+    }
+    CHECK(list.size() > 1 && list.size() < 1000);
+}
+
+void in_place_released_on_another_thread() {
+    for (int round = 0; round < 20; round++) {
+        core::PacketList list = make_in_place(300, 50);
+        std::thread t([l = std::move(list)]() mutable {
+            if (!intact(l, 50)) std::abort();
+            l.clear();
+        });
+        core::PacketList meanwhile = make_in_place(50, 50);
+        CHECK(intact(meanwhile, 50));
+        t.join();
+    }
+    CHECK(core::packet_arena_stats().chunks_live == 1 + core::PACKET_CHUNKS_KEPT);
+}
+
 }  // namespace
 
 int main() {
@@ -119,7 +186,10 @@ int main() {
                  {"chunks_reused_and_pool_capped", chunks_reused_and_pool_capped},
                  {"big_packet_has_its_own_chunk", big_packet_has_its_own_chunk},
                  {"moving_lists", moving_lists},
-                 {"released_on_another_thread", released_on_another_thread}};
+                 {"released_on_another_thread", released_on_another_thread},
+                 {"written_in_place", written_in_place},
+                 {"space_left_is_never_too_little", space_left_is_never_too_little},
+                 {"in_place_released_on_another_thread", in_place_released_on_another_thread}};
     for (const auto& t : tests) {
         const int before = g_failures;
         t.fn();

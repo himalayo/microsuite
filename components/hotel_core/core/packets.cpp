@@ -24,7 +24,7 @@ namespace {
 
 constexpr uint32_t OPEN = 1u << 30;  // far more than a chunk's packets
 constexpr uint32_t CAPACITY = uint32_t(PACKET_CHUNK - sizeof(PacketChunk));
-static_assert(PACKET_CHUNK > sizeof(PacketChunk) + sizeof(Packet), "HOTEL_PACKET_CHUNK too small");
+static_assert(PACKET_CHUNK > sizeof(PacketChunk) + sizeof(Packet) + PACKET_SPACE_MIN, "HOTEL_PACKET_CHUNK too small");
 
 constexpr size_t round_up(size_t n) { return (n + alignof(Packet) - 1) / alignof(Packet) * alignof(Packet); }
 
@@ -96,6 +96,31 @@ Packet* place(PacketChunk* c, size_t offset, size_t size) {
 
 }  // namespace
 
+namespace {
+
+// A chunk with room for need bytes more to cut from (a packet's, its header with it): the open one, or a fresh one. False when out of
+// memory.
+bool room_for(size_t need) {
+    if (g_open && g_used + need <= CAPACITY) return true;
+    seal();
+    PacketChunk* c = pooled_or_new();
+    if (!c) return false;
+    c->refs.store(OPEN, std::memory_order_relaxed);
+    g_open = c;
+    g_used = 0;
+    g_cut = 0;
+    return true;
+}
+
+Packet* cut(size_t size) {
+    Packet* p = place(g_open, g_used, size);
+    g_used += uint32_t(round_up(sizeof(Packet) + size));
+    g_cut++;
+    return p;
+}
+
+}  // namespace
+
 Packet* allocate_packet(size_t size) {
     const size_t need = round_up(sizeof(Packet) + size);
     if (need > CAPACITY) {  // one of its own
@@ -104,20 +129,17 @@ Packet* allocate_packet(size_t size) {
         c->refs.store(1, std::memory_order_relaxed);
         return place(c, 0, size);
     }
-    if (!g_open || g_used + need > CAPACITY) {
-        seal();
-        PacketChunk* c = pooled_or_new();
-        if (!c) return nullptr;
-        c->refs.store(OPEN, std::memory_order_relaxed);
-        g_open = c;
-        g_used = 0;
-        g_cut = 0;
-    }
-    Packet* p = place(g_open, g_used, size);
-    g_used += uint32_t(need);
-    g_cut++;
-    return p;
+    return room_for(need) ? cut(size) : nullptr;
 }
+
+std::span<uint8_t> packet_space() {
+    if (!room_for(sizeof(Packet) + PACKET_SPACE_MIN)) return {};
+    // Whole multiples of the alignment all: a packet that fits here, rounded up, still ends within the chunk.
+    static_assert(CAPACITY % alignof(Packet) == 0 && sizeof(Packet) % alignof(Packet) == 0);
+    return {g_open->data() + g_used + sizeof(Packet), CAPACITY - g_used - sizeof(Packet)};
+}
+
+Packet* commit_packet(size_t size) { return cut(size); }
 
 void release_packet(Packet* p) { release(p->chunk, 1); }
 
