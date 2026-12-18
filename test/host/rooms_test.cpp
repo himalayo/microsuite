@@ -42,6 +42,37 @@ void room_models() {
     CHECK(!hotel::cached_room_model("t"));
 }
 
+// RoomStore finds rooms by id as they are created, restored and removed, and keeps them oldest first.
+void finding_rooms_by_id() {
+    std::vector<int32_t> changed;
+    hotel::RoomStore rooms{[&changed](int32_t id) { changed.push_back(id); }};
+    hotel::Room* a = rooms.create(1, "a", "A", "", "m", 0, 10, 0);
+    hotel::Room* b = rooms.create(1, "a", "B", "", "m", 0, 10, 0);
+    hotel::Room* c = rooms.create(2, "b", "C", "", "m", 0, 10, 0);
+    CHECK(a && b && c);
+    if (!a || !b || !c) return;
+    CHECK(rooms.find(a->id) == a && rooms.find(b->id) == b && rooms.find(c->id) == c);
+    CHECK(!rooms.find(0) && !rooms.find(-1) && !rooms.find(c->id + 1));
+    const int32_t b_id = b->id;
+    CHECK(rooms.remove(b_id));
+    CHECK(!rooms.find(b_id) && !rooms.remove(b_id));
+    CHECK(rooms.find(a->id) == a && rooms.find(c->id) == c);
+    std::vector<int32_t> order;
+    for (const hotel::Room& r : rooms.all()) order.push_back(r.id);
+    CHECK((order == std::vector<int32_t>{a->id, c->id}));
+    // Restored with its saved id: found, its id never handed out again; a taken id or one not positive is refused.
+    hotel::Room* saved = rooms.restore(40);
+    CHECK(saved && rooms.find(40) == saved);
+    CHECK(!rooms.restore(40) && !rooms.restore(a->id) && !rooms.restore(0) && !rooms.restore(-3));
+    hotel::Room* back = rooms.restore(b_id);  // a removed room's id is free to restore
+    CHECK(back && rooms.find(b_id) == back);
+    hotel::Room* d = rooms.create(2, "b", "D", "", "m", 0, 10, 0);
+    CHECK(d && d->id == 41 && rooms.find(41) == d);
+    CHECK((changed == std::vector<int32_t>{a->id, b_id, c->id, b_id, 41}));
+    const hotel::RoomStore& as_const = rooms;
+    CHECK(as_const.find(a->id) == a && !as_const.find(b_id + 100));
+}
+
 void entering_rooms() {
     namespace in = hotel::packets::in;
     hotel::RoomStore& rooms = g_hotel.rooms;
@@ -1131,6 +1162,7 @@ void word_filter() {
 int main() {
     return run_tests({
         {"room_models", room_models},
+        {"finding_rooms_by_id", finding_rooms_by_id},
         {"entering_rooms", entering_rooms},
         {"walking", walking},
         {"room_actions", room_actions},

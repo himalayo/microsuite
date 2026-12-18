@@ -15,6 +15,7 @@
 #include <ranges>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "core/config.hpp"
@@ -302,6 +303,7 @@ public:
 private:
     std::function<void(int32_t)> on_change_;
     std::vector<std::unique_ptr<Room>> rooms_;
+    std::unordered_map<int32_t, Room*> by_id_;  // every room in rooms_, by id: find is asked on most packets in a room
     int32_t next_id_ = 1;
 };
 
