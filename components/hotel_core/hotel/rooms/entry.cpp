@@ -44,9 +44,7 @@ const char* TAG = "rooms";
 // Drops the room's model when nobody is in it or entering it, to keep memory free; Arcturus keeps a room loaded until its owner goes
 // offline (see unload_room), so unit ids go on.
 void release_model_if_unused(Hotel& h, Room& room) {
-    if (room.has_users()) return;
-    for (const User& u : h.users)
-        if (u.id > 0 && u.room_state.loading_room == room.id) return;
+    if (room.has_users() || !room.loading.empty()) return;
     room.model_data.reset();
     unload_room_items(h, room);
 }
@@ -75,9 +73,22 @@ void leave_removed_room(Hotel& h, User& u, Again how) {
     h.rooms.events.publish(h, VisitorLeft{*room, u});
 }
 
-void stop_loading(Hotel& h, User& u) {
+// Loading the room from now on (RoomState::loading_room), and among its Room::loading; it must be loading none.
+void start_loading(User& u, Room& room) {
+    u.room_state.loading_room = room.id;
+    room.loading.push_back(u.id);
+}
+
+// No longer loading the room: the room, still there, or nullptr.
+Room* end_loading(Hotel& h, User& u) {
     const int32_t id = std::exchange(u.room_state.loading_room, 0);
-    if (Room* room = id ? h.rooms.find(id) : nullptr) release_model_if_unused(h, *room);
+    Room* room = id ? h.rooms.find(id) : nullptr;
+    if (room) std::erase(room->loading, u.id);
+    return room;
+}
+
+void stop_loading(Hotel& h, User& u) {
+    if (Room* room = end_loading(h, u)) release_model_if_unused(h, *room);
 }
 
 // Arcturus's enterRoom check: banned, and not one who may enter any room.
@@ -155,7 +166,8 @@ void open_room(Hotel& h, User& u, Room& room) {
     send_to(u, HideDoorbellComposer{room.id});
     if (room.user_count() >= room.users_max && u.rank().full_rooms != Access::Yes && !is_room_owner(room, u))
         return send_to(u, RoomEnterErrorComposer{RoomEnterErrorComposer::FULL});
-    u.room_state.loading_room = room.id;
+    end_loading(h, u);  // a room they were loading before: no longer
+    start_loading(u, room);
     if (!room.model_data) room.model_data = cached_room_model(room.model);
     if (room.model_data) return open_with_items(h, u, room);
 
@@ -191,7 +203,7 @@ void open_room(Hotel& h, User& u, Room& room) {
 // Arcturus's enterRoom(habbo, room): the second step.
 void enter_room(Hotel& h, User& u, Room& room) {
     const RoomModel& m = *room.model_data;
-    u.room_state.loading_room = 0;
+    end_loading(h, u);
     const int32_t level = send_rights(h, u, room);
     RoomUnit unit;
     unit.id = room.next_unit_id++;
@@ -332,8 +344,8 @@ void eject_all(Hotel& h, Room& room) {
         }
         leave_room(h, u, true);
     }
-    for (User& u : h.users)
-        if (u.id > 0 && u.room_state.loading_room == room.id) to_hotel_view(h, u);
+    for (const int32_t id : std::vector<int32_t>(room.loading))  // a copy: each leaves it
+        if (User* u = h.users.find_by_id(id)) to_hotel_view(h, *u);
 }
 
 bool on_get_guest_room(Hotel& h, Connection& c, Reader& r) {

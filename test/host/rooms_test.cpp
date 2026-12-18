@@ -194,6 +194,7 @@ void entering_rooms() {
         CHECK(r.i32() == 0 && r.boolean() && r.at_end());  // may vote: not the owner
     }
     CHECK(frank->room_state.loading_room == id && !frank->room && room->model_data == model);
+    CHECK(room->loading == std::vector<int32_t>{frank->id});
     send_from(71, in::ROOM_ENTER, enter_body(id, ""));  // while loading: ignored
     CHECK(fake::sent.empty());
 
@@ -229,6 +230,7 @@ void entering_rooms() {
         CHECK(r.str() == "/flatctrl 0/" && r.at_end());
     }
     CHECK(frank->room == room && frank->room_state.loading_room == 0 && frank->in_room() && room->user_count() == 1);
+    CHECK(room->loading.empty());
     send_from(71, in::ROOM_ENTRY_DATA, {});  // entered already: nothing more
     CHECK(fake::sent.empty());
 
@@ -345,8 +347,9 @@ void entering_rooms() {
     if (const fake::Sent* s = sent_with(71, out::GENERIC_ERROR)) CHECK(BodyReader{s->bytes}.i32() == -100002);
     send_from(71, in::ROOM_ENTER, enter_body(id, "sECRET"));
     CHECK(headers_sent_to(71).size() == 7 && frank->room_state.loading_room == id);
+    CHECK(room->loading == std::vector<int32_t>{frank->id});
     send_from(71, in::HOTEL_VIEW, {});  // gives up while loading
-    CHECK(frank->room_state.loading_room == 0 && !frank->room);
+    CHECK(frank->room_state.loading_room == 0 && !frank->room && room->loading.empty());
     room->state = hotel::RoomState::Invisible;
     send_from(71, in::ROOM_ENTER, enter_body(id, ""));
     CHECK(headers_sent_to(71) == std::vector<uint16_t>{out::HOTEL_VIEW});

@@ -294,6 +294,7 @@ struct Room {
 
     // ---- while occupied ----
     RoomUnits units;  // in the order they entered
+    std::vector<int32_t> loading;  // the users loading it (RoomState::loading_room), by id, until they enter or give up
     int32_t next_unit_id = 0;
     std::shared_ptr<const RoomModel> model_data;  // the model, while it is in use: see release_model_if_unused
 
