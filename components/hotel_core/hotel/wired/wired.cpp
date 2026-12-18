@@ -250,14 +250,25 @@ std::string replace_all(std::string s, std::string_view what, std::string_view w
     return s;
 }
 
-std::string with_names(Hotel& h, std::string_view message, const User& u) {
-    size_t online = 0, rooms = 0;
-    for (const User& x : h.users) online += x.online();
-    for (const Room& r : h.rooms.all()) rooms += r.active;
-    std::string s = replace_all(std::string(message), "%user%", u.username());
-    s = replace_all(std::move(s), "%online_count%", std::to_string(online));
-    return replace_all(std::move(s), "%room_count%", std::to_string(rooms));
+// The message with %online_count% and %room_count% filled in. Each count walks every user or room in the hotel, so they are counted
+// only when the message has them, and once for everyone it goes to: counted per user it went to, a stack whispering to a full room
+// on every chat line walked the hotel's users once for each of them.
+std::string with_counts(Hotel& h, std::string_view message) {
+    std::string s(message);
+    if (s.find("%online_count%") != std::string::npos) {
+        size_t online = 0;
+        for (const User& x : h.users) online += x.online();
+        s = replace_all(std::move(s), "%online_count%", std::to_string(online));
+    }
+    if (s.find("%room_count%") != std::string::npos) {
+        size_t rooms = 0;
+        for (const Room& r : h.rooms.all()) rooms += r.active;
+        s = replace_all(std::move(s), "%room_count%", std::to_string(rooms));
+    }
+    return s;
 }
+
+std::string with_user(std::string_view message, const User& u) { return replace_all(std::string(message), "%user%", u.username()); }
 
 void set_off(Hotel& h, Room& room, std::string_view type, RoomUnit* unit, std::string_view said, int depth);
 
@@ -270,14 +281,15 @@ void go_off(Hotel& h, Room& room, RoomItem& effect, RoomUnit* unit, int depth) {
     bool done = false;
     if (type == "wf_act_show_message" && !box.text.empty()) {
         if (unit && unit->user) {
-            const std::string msg = with_names(h, box.text, *unit->user);
+            const std::string msg = with_user(with_counts(h, box.text), *unit->user);
             whisper(*unit->user, *unit, msg);
             if (is_idle(*unit)) un_idle(room, *unit);
             done = true;
             // What it whispers is said, as far as the room's triggers hear it (WiredEffectWhisper).
             set_off(h, room, "wf_trg_says_something", unit, msg, depth + 1);
         } else if (!unit) {
-            for (RoomUnit& other : room.users()) whisper(*other.user, other, with_names(h, box.text, *other.user));
+            const std::string counted = with_counts(h, box.text);
+            for (RoomUnit& other : room.users()) whisper(*other.user, other, with_user(counted, *other.user));
             done = true;
         }
     }
