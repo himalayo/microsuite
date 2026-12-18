@@ -36,6 +36,7 @@ Room* RoomStore::create(int32_t owner_id, std::string_view owner_name, std::stri
     r.users_max = users_max;
     r.trade_mode = trade_mode;
     r.active = true;  // Arcturus loads the room it made
+    if (!owners_stale_) by_owner_[owner_id].push_back(&r);
     changed(r);
     return &r;
 }
@@ -46,6 +47,7 @@ Room* RoomStore::restore(int32_t id) {
     r.id = id;
     by_id_.emplace(id, &r);
     next_id_ = std::max(next_id_, id + 1);
+    owners_stale_ = true;
     return &r;
 }
 
@@ -57,14 +59,34 @@ Room* RoomStore::find(int32_t id) {
 const Room* RoomStore::find(int32_t id) const { return const_cast<RoomStore*>(this)->find(id); }
 
 bool RoomStore::remove(int32_t id) {
-    if (by_id_.erase(id) == 0) return false;
+    const auto found = by_id_.find(id);
+    if (found == by_id_.end()) return false;
+    if (!owners_stale_) {
+        const auto it = by_owner_.find(found->second->owner_id);
+        if (it != by_owner_.end() && std::erase(it->second, found->second) && it->second.empty()) by_owner_.erase(it);
+    }
+    by_id_.erase(found);
     std::erase_if(rooms_, [id](const std::unique_ptr<Room>& r) { return r->id == id; });  // rare: rooms_ keeps the oldest first
     if (on_change_) on_change_(id);
     return true;
 }
 
+void RoomStore::reindex_owners_if_stale() const {
+    if (!std::exchange(owners_stale_, false)) return;
+    by_owner_.clear();
+    for (const std::unique_ptr<Room>& r : rooms_) by_owner_[r->owner_id].push_back(r.get());
+}
+
 size_t RoomStore::owned_by(int32_t user_id) const {
-    return size_t(std::ranges::count(all(), user_id, &Room::owner_id));
+    reindex_owners_if_stale();
+    const auto it = by_owner_.find(user_id);
+    return it == by_owner_.end() ? 0 : it->second.size();
+}
+
+std::vector<Room*> RoomStore::rooms_of(int32_t user_id) {
+    reindex_owners_if_stale();
+    const auto it = by_owner_.find(user_id);
+    return it == by_owner_.end() ? std::vector<Room*>{} : it->second;
 }
 
 int32_t max_rooms(const User& user, int64_t now_s) {

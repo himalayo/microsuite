@@ -69,6 +69,14 @@ void finding_rooms_by_id() {
     hotel::Room* d = rooms.create(2, "b", "D", "", "m", 0, 10, 0);
     CHECK(d && d->id == 41 && rooms.find(41) == d);
     CHECK((changed == std::vector<int32_t>{a->id, b_id, c->id, b_id, 41}));
+    // By owner, in the list's order: owner 1 has A and the restored B (its owner filled in after), owner 2 has C and D.
+    back->owner_id = 1;
+    CHECK((rooms.rooms_of(1) == std::vector<hotel::Room*>{a, back}) && rooms.owned_by(1) == 2);
+    CHECK((rooms.rooms_of(2) == std::vector<hotel::Room*>{c, d}) && rooms.owned_by(2) == 2);
+    CHECK(rooms.rooms_of(0) == std::vector<hotel::Room*>{saved});  // restored, never filled in
+    CHECK(rooms.remove(c->id) && (rooms.rooms_of(2) == std::vector<hotel::Room*>{d}) && rooms.owned_by(3) == 0);
+    hotel::Room* e = rooms.create(3, "c", "E", "", "m", 0, 10, 0);
+    CHECK(e && rooms.rooms_of(3) == std::vector<hotel::Room*>{e});
     const hotel::RoomStore& as_const = rooms;
     CHECK(as_const.find(a->id) == a && !as_const.find(b_id + 100));
 }

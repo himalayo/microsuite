@@ -289,9 +289,9 @@ void rooms_on_user_removing(Hotel& h, const UserRemoving& e) {
 
 void rooms_on_user_renamed(Hotel& h, const UserRenamed& e) {
     User& u = e.user;
-    for (Room& r : h.rooms.all()) {
-        bool changed = false;
-        if (r.owner_id == u.id) r.owner_name = u.username(), changed = true;
+    for (Room* r : h.rooms.rooms_of(u.id)) r->owner_name = u.username();
+    for (Room& r : h.rooms.all()) {  // renames are rare: the bans are looked for in every room
+        bool changed = r.owner_id == u.id;
         for (Room::Ban& b : r.bans)
             if (b.user_id == u.id) b.username = u.username(), changed = true;
         if (changed) h.rooms.changed(r);
@@ -305,15 +305,14 @@ void rooms_on_user_renamed(Hotel& h, const UserRenamed& e) {
 }
 
 void load_rooms_of(Hotel& h, const User& u) {
-    for (Room& r : h.rooms.all())
-        if (r.owner_id == u.id) r.active = true;
+    for (Room* r : h.rooms.rooms_of(u.id)) r->active = true;
 }
 
 void unload_rooms_of(Hotel& h, const User& u) {
-    for (Room& r : h.rooms.all())
-        if (r.owner_id == u.id && r.user_count() == 0) {
-            unload_room(h, r);
-            r.active = false;
+    for (Room* r : h.rooms.rooms_of(u.id))
+        if (r->user_count() == 0) {
+            unload_room(h, *r);
+            r->active = false;
         }
 }
 

@@ -362,6 +362,9 @@ public:
     }
     bool remove(int32_t id);  // false when there is no such room
     size_t owned_by(int32_t user_id) const;
+    // The user's rooms, in the order all() has them: from an index, not a walk through every room. A room's owner_id is set only
+    // as it is made (create, or restore and filled in).
+    std::vector<Room*> rooms_of(int32_t user_id);
     void changed(const Room& room) {
         if (on_change_) on_change_(room.id);
     }
@@ -393,6 +396,10 @@ private:
     std::function<void(int32_t)> on_change_;
     std::vector<std::unique_ptr<Room>> rooms_;
     std::unordered_map<int32_t, Room*> by_id_;  // every room in rooms_, by id: find is asked on most packets in a room
+    // Each owner's rooms, in rooms_'s order; built again, all of them, when asked after a restore (its owner is filled in after).
+    void reindex_owners_if_stale() const;
+    mutable std::unordered_map<int32_t, std::vector<Room*>> by_owner_;
+    mutable bool owners_stale_ = false;
     int32_t next_id_ = 1;
 };
 

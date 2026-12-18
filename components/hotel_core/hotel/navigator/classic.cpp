@@ -89,8 +89,8 @@ private:
 // getRoomsForHabbo(habbo): the active rooms the user owns, newest first.
 Rooms owned_by(Hotel& h, int32_t owner_id) {
     Rooms out;
-    for (const Room& r : h.rooms.all())
-        if (r.active && r.owner_id == owner_id) out.push_back(&r);
+    for (const Room* r : h.rooms.rooms_of(owner_id))
+        if (r->active) out.push_back(r);
     std::ranges::sort(out, [](const Room* a, const Room* b) { return a->id > b->id; });
     return out;
 }
