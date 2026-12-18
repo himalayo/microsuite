@@ -1,14 +1,18 @@
 // host_test: link hotel_core and api
 // Client addresses (core/address.hpp): reading them, ranges, and X-Forwarded-For believed only from trusted proxies; and the REST
-// API's login lockout (api/http.hpp), which is per client address: a failure holds up that client, not everyone.
+// API's login lockout (api/http.hpp), which is per client address: a failure holds up that client, not everyone; and its limit on
+// registrations, per client too.
 #include "core/address.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "api/http.hpp"
+#include "core/accounts.hpp"
 #include "core/hasher.hpp"
 #include "helpers.hpp"
 
@@ -163,6 +167,52 @@ void unknown_clients_share_one_count() {
     CHECK(log_in("203.0.113.50", PASSWORD).status == 200);
 }
 
+// A host is given a /64: its other addresses are the same client, its neighbour's /64 another.
+void ipv6_is_counted_by_its_64() {
+    fake::now_us += 16LL * 60 * 1'000'000;
+    CHECK(log_in("2001:db8:1:2::1", "wrong password").status == 401);
+    CHECK(log_in("2001:db8:1:2::ffff", PASSWORD).status == 429);
+    CHECK(log_in("2001:db8:1:2:abcd:1234:5678:9", PASSWORD).status == 429);
+    CHECK(log_in("2001:db8:1:3::1", PASSWORD).status == 200);
+    CHECK(log_in("203.0.113.60", PASSWORD).status == 200);
+}
+
+// One login waiting per client: a second from it, while the first is being hashed, is told to try again; anyone else's waits its
+// turn.
+void one_waiting_login_each() {
+    fake::now_us += 16LL * 60 * 1'000'000;
+    const std::string body = std::string(R"({"username":")") + USER + R"(","password":"wrong password","ttl_s":5})";
+    std::vector<int> got;
+    const auto send = [&](std::string_view client) {
+        api::handle({"POST", "/api/login", "", body.size(), body, client}, [&](api::Response r) { got.push_back(r.status); });
+    };
+    send("198.51.100.77");
+    send("198.51.100.77");
+    send("198.51.100.78");
+    CHECK(wait_for([&] { return got.size() == 3; }));
+    CHECK(got == (std::vector<int>{503, 401, 401}));  // the second at once; then the first, then the other client's
+}
+
+// Three registrations an hour per client (its /64 for IPv6): the fourth is refused before its name is taken; others are not held up.
+void registrations_per_client() {
+    const auto reg = [](std::string_view name, std::string_view client) {
+        const std::string body = std::string(R"({"username":")") + std::string(name) + R"(","password":"long enough"})";
+        int status = 0;
+        api::handle({"POST", "/api/register", "", body.size(), body, client}, [&](api::Response r) { status = r.status; });
+        wait_for([&] { return status != 0; });
+        return status;
+    };
+    CHECK(reg("Reg-One", "2001:db8:7::1") == 201);
+    CHECK(reg("Reg-Two", "2001:db8:7::2") == 201);
+    CHECK(reg("Reg-Two", "2001:db8:7::2") == 409);  // refused names do not count
+    CHECK(reg("Reg-Three", "2001:db8:7::3") == 201);
+    CHECK(reg("Reg-Four", "2001:db8:7:0:ffff::4") == 429);
+    CHECK(!core::g_accounts.find("Reg-Four"));
+    CHECK(reg("Reg-Five", "2001:db8:8::1") == 201);  // another /64
+    fake::now_us += 3601LL * 1'000'000;
+    CHECK(reg("Reg-Four", "2001:db8:7::4") == 201);  // an hour on
+}
+
 }  // namespace
 
 int main() {
@@ -174,5 +224,8 @@ int main() {
         {"failures_in_a_row_lock_longer_and_are_forgotten", failures_in_a_row_lock_longer_and_are_forgotten},
         {"more_clients_than_are_counted", more_clients_than_are_counted},
         {"unknown_clients_share_one_count", unknown_clients_share_one_count},
+        {"ipv6_is_counted_by_its_64", ipv6_is_counted_by_its_64},
+        {"one_waiting_login_each", one_waiting_login_each},
+        {"registrations_per_client", registrations_per_client},
     });
 }

@@ -12,11 +12,13 @@
 #include "api/page.hpp"
 #include "cJSON.h"
 #include "core/accounts.hpp"
+#include "core/address.hpp"
 #include "core/clock.hpp"
 #include "core/hasher.hpp"
 #include "core/config.hpp"
 #include "core/crypto.hpp"
 #include "core/sessions.hpp"
+#include "core/wipe.hpp"
 #include "platform/platform.hpp"
 
 namespace api {
@@ -39,6 +41,16 @@ struct Lockout {
     int64_t last_us = 0;   // the last failure
 };
 std::unordered_map<std::string, Lockout> g_lockouts;
+
+// Registrations per client (lockout_key), counted an hour from the first. Accounts are never removed, so one client registering as
+// fast as passwords hash would fill the account table for good, and nobody else could register.
+constexpr int REGISTRATIONS_PER_HOUR = 3;
+constexpr int64_t REGISTRATION_WINDOW_US = 3600 * US_PER_S;
+struct Registrations {
+    int count = 0;
+    int64_t since_us = 0;  // the first of the hour
+};
+std::unordered_map<std::string, Registrations> g_registrations;
 
 // Takes ownership of body.
 Response json(int status, cJSON* body) {
@@ -114,9 +126,19 @@ Response new_session(int status, const core::Account& account, int ttl_s, std::s
     LOGI(TAG, "session %lu created for %s, %d s, from %s", static_cast<unsigned long>(s->id), s->user, ttl_s, from.c_str());
     cJSON* b = cJSON_CreateObject();
     cJSON_AddStringToObject(b, "token", token);
+    core::wipe(token, sizeof token);  // in the response only, which the platform wipes once it is written
     cJSON_AddStringToObject(b, "token_type", "Bearer");
     cJSON_AddNumberToObject(b, "expires_in", ttl_s);
     return json(status, b);
+}
+
+// Who a lockout counts: the client's address, an IPv6 one by its /64. A host is usually given a whole /64, and counted by
+// address it would have 2^64 fresh starts, enough to keep every login in the queue its own and everyone else's busy.
+std::string lockout_key(std::string_view client) {
+    std::optional<core::Address> a = core::parse_address(client);
+    if (!a || a->v4) return std::string(client);
+    std::fill(a->bytes.begin() + 8, a->bytes.end(), uint8_t(0));
+    return core::to_string(*a) + "/64";
 }
 
 std::optional<Response> locked_out(const std::string& client, int64_t now) {
@@ -161,13 +183,16 @@ Response busy() {
 // was checked on the spot: guesses hashed side by side would all be answered before the first failure was known. There is only
 // one hashing thread, so this costs no speed.
 struct QueuedLogin {
-    std::string username, password;
+    std::string username;
+    core::Secret password;
     int ttl_s;
-    std::string client;
+    std::string client;   // lockout_key's
+    std::string address;  // as the request came, for the log
     Reply reply;
 };
 std::deque<QueuedLogin> g_logins;
 bool g_login_hashing = false;
+std::string g_hashing_client;  // whose login is being hashed, while g_login_hashing
 
 void next_login() {
     while (!g_login_hashing && !g_logins.empty()) {
@@ -179,38 +204,66 @@ void next_login() {
         }
         const int ttl_s = l.ttl_s;
         Reply reply = l.reply;
-        auto done = [reply, ttl_s, client = l.client](const core::Account* account) {
+        auto done = [reply, ttl_s, client = l.client, address = l.address](const core::Account* account) {
             g_login_hashing = false;
+            g_hashing_client.clear();
             if (!account) {
                 count_failure(client, core::now_us());
                 reply(error(401, "invalid_credentials"));
             } else {
                 g_lockouts.erase(client);
-                reply(new_session(200, *account, ttl_s, client));  // as the account is spelt, whatever the case typed
+                reply(new_session(200, *account, ttl_s, address));  // as the account is spelt, whatever the case typed
             }
             next_login();
         };
-        g_login_hashing = core::g_accounts.check_async(l.username, l.password, std::move(done));
-        std::fill(l.password.begin(), l.password.end(), '\0');
+        g_hashing_client = l.client;
+        g_login_hashing = core::g_accounts.check_async(l.username, l.password.str(), std::move(done));
         if (!g_login_hashing) l.reply(busy());  // the hashing thread is full of registrations
     }
 }
 
 // Answered once the password is hashed, on the hashing thread (core/hasher.hpp).
 void login(const Request& req, Reply reply) {
-    std::string client(req.client);
+    std::string client = lockout_key(req.client);
     if (auto r = locked_out(client, core::now_us())) return reply(std::move(*r));
     Credentials c;
     if (auto r = read_credentials(req, c)) return reply(std::move(*r));
-    if (g_logins.size() >= core::MAX_PENDING_HASHES) return reply(busy());
-    g_logins.push_back({c.username, c.password, c.ttl_s, std::move(client), std::move(reply)});
+    // One login waiting per client: the queue is everyone's, and one client's guesses would otherwise fill it.
+    if (g_logins.size() >= core::MAX_PENDING_HASHES || (g_login_hashing && g_hashing_client == client) ||
+        std::ranges::any_of(g_logins, [&client](const QueuedLogin& l) { return l.client == client; }))
+        return reply(busy());
+    g_logins.push_back({c.username, core::Secret{c.password}, c.ttl_s, std::move(client), std::string(req.client), std::move(reply)});
     next_login();
+}
+
+// Whether the client may register another account now; 429 when it has registered REGISTRATIONS_PER_HOUR this hour.
+std::optional<Response> registered_enough(const std::string& client, int64_t now) {
+    const auto it = g_registrations.find(client);
+    if (it == g_registrations.end() || now - it->second.since_us >= REGISTRATION_WINDOW_US || it->second.count < REGISTRATIONS_PER_HOUR)
+        return std::nullopt;
+    Response r = error(429, "too_many_registrations");
+    r.headers.emplace_back("Retry-After", std::to_string((it->second.since_us + REGISTRATION_WINDOW_US - now) / US_PER_S + 1));
+    return r;
+}
+
+void count_registration(const std::string& client, int64_t now) {
+    std::erase_if(g_registrations, [now](const auto& e) { return now - e.second.since_us >= REGISTRATION_WINDOW_US; });
+    auto it = g_registrations.find(client);
+    if (it == g_registrations.end()) {
+        if (g_registrations.size() >= core::MAX_LOCKOUTS)  // the one counted longest ago goes
+            g_registrations.erase(std::ranges::min_element(g_registrations, {}, [](const auto& e) { return e.second.since_us; }));
+        it = g_registrations.emplace(client, Registrations{.count = 0, .since_us = now}).first;
+    }
+    it->second.count++;
 }
 
 // Answered once the password is hashed, like a login. The name is taken from the start, so a second registration of it is refused.
 void register_account(const Request& req, Reply reply) {
     Credentials c;
     if (auto r = read_credentials(req, c)) return reply(std::move(*r));
+    const std::string client = lockout_key(req.client);
+    const int64_t now = core::now_us();
+    if (auto r = registered_enough(client, now)) return reply(std::move(*r));
     const int ttl_s = c.ttl_s;
     using Added = core::AccountStore::Added;
     auto done = [reply, ttl_s, client = std::string(req.client)](const core::Account& account) {
@@ -219,7 +272,7 @@ void register_account(const Request& req, Reply reply) {
         reply(new_session(201, account, ttl_s, client));
     };
     switch (core::g_accounts.add_async(c.username, c.password, std::move(done))) {
-        case Added::ok: return;
+        case Added::ok: return count_registration(client, now);  // counted when the name is taken, before its password is hashed
         case Added::invalid_username: return reply(error(400, "invalid_username"));
         case Added::invalid_password: return reply(error(400, "invalid_password"));
         case Added::taken: return reply(error(409, "username_taken"));
