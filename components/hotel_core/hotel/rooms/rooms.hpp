@@ -14,6 +14,7 @@
 #include <utility>
 #include <ranges>
 #include <string>
+#include <span>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
@@ -106,6 +107,49 @@ struct RoomItem {
     const items::Interaction& interaction() const { return definition->interaction_traits(); }
     bool on_floor() const { return definition && definition->type() != items::FurnitureType::Wall; }
     bool on_wall() const { return definition && definition->type() == items::FurnitureType::Wall; }
+};
+
+// The units in a room, in the order they entered, counting its users as they come and go (the navigator sorts by the count, and the
+// room tick skips rooms without users). A vector underneath, as RoomItems. A unit's user is set before it is added, and not changed.
+class RoomUnits {
+public:
+    using iterator = std::vector<RoomUnit>::iterator;
+    using const_iterator = std::vector<RoomUnit>::const_iterator;
+
+    iterator begin() { return units_.begin(); }
+    iterator end() { return units_.end(); }
+    const_iterator begin() const { return units_.begin(); }
+    const_iterator end() const { return units_.end(); }
+    size_t size() const { return units_.size(); }
+    bool empty() const { return units_.empty(); }
+    RoomUnit& operator[](size_t i) { return units_[i]; }
+    const RoomUnit& operator[](size_t i) const { return units_[i]; }
+    RoomUnit& back() { return units_.back(); }
+    const RoomUnit& back() const { return units_.back(); }
+    RoomUnit* data() { return units_.data(); }
+    const RoomUnit* data() const { return units_.data(); }
+    void reserve(size_t n) { units_.reserve(n); }
+    operator std::span<const RoomUnit>() const { return units_; }
+
+    void push_back(RoomUnit unit) {
+        users_ += unit.is_user();
+        units_.push_back(std::move(unit));
+    }
+    // Those pred is true of out, the rest keeping their order; how many went.
+    template <class Pred>
+    size_t erase_if(Pred pred) {
+        users_ -= int32_t(std::ranges::count_if(units_, [&pred](const RoomUnit& u) { return u.is_user() && pred(u); }));
+        return std::erase_if(units_, pred);
+    }
+    void clear() {
+        units_.clear();
+        users_ = 0;
+    }
+    int32_t user_count() const { return users_; }
+
+private:
+    std::vector<RoomUnit> units_;
+    int32_t users_ = 0;
 };
 
 // A room's placed furniture, in the order placed, and by id. A vector underneath: adding one may move the others, so a pointer or
@@ -249,15 +293,15 @@ struct Room {
     RoomItems items;  // placed furniture, in the order placed; at most core::MAX_ROOM_ITEMS
 
     // ---- while occupied ----
-    std::vector<RoomUnit> units;  // in the order they entered
+    RoomUnits units;  // in the order they entered
     int32_t next_unit_id = 0;
     std::shared_ptr<const RoomModel> model_data;  // the model, while it is in use: see release_model_if_unused
 
     // The units of users, without pets: who is in the room.
     auto users() { return units | std::views::filter(&RoomUnit::is_user); }
     auto users() const { return units | std::views::filter(&RoomUnit::is_user); }
-    int32_t user_count() const { return int32_t(std::ranges::count_if(units, &RoomUnit::is_user)); }
-    bool has_users() const { return std::ranges::any_of(units, &RoomUnit::is_user); }
+    int32_t user_count() const { return units.user_count(); }
+    bool has_users() const { return units.user_count() > 0; }
     RoomUnit* unit_by_id(int32_t id) {
         for (RoomUnit& unit : units)
             if (unit.id == id) return &unit;

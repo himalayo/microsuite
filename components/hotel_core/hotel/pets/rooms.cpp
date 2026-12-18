@@ -161,7 +161,7 @@ void return_pet(Hotel& h, Room& room, Pet& pet) {
         pet.y = unit->y;
         pet.z = unit->z;
         pet.rotation = unit->body_rotation;
-        std::erase_if(room.units, [&pet](const RoomUnit& u) { return !u.is_user() && u.pet_id == pet.id; });
+        room.units.erase_if([&pet](const RoomUnit& u) { return !u.is_user() && u.pet_id == pet.id; });
     }
     pet.room_id = 0;
     pet.life = {};

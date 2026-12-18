@@ -199,7 +199,7 @@ bool on_compost_plant(Hotel& h, Connection& c, Reader& r) {
                                   .extradata = "0", .limited_number = 0, .limited_stack = 0, .ticks = 0},
                          u.username());
         send_room(*room, RoomUserRemoveComposer{unit->id});
-        std::erase_if(room->units, [pet_id](const RoomUnit& x) { return !x.is_user() && x.pet_id == pet_id; });
+        room->units.erase_if([pet_id](const RoomUnit& x) { return !x.is_user() && x.pet_id == pet_id; });
         h.pets.store.remove(pet_id);
     });
     return true;

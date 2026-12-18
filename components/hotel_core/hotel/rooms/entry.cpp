@@ -56,7 +56,7 @@ void unload_room(Hotel& h, Room& room) {
     if (!std::exchange(room.loaded, false)) return;
     room.mutes.clear();
     h.rooms.events.publish(h, RoomDisposed{room});  // its pets' units go (hotel/pets/)
-    std::erase_if(room.units, [](const RoomUnit& u) { return !u.is_user(); });
+    room.units.erase_if([](const RoomUnit& u) { return !u.is_user(); });
     room.pet_owners_shown.clear();
 }
 
@@ -256,7 +256,7 @@ void leave_room(Hotel& h, User& u, bool hotel_view, bool hosted) {
         if (const RoomUnit* unit = room->unit_of(u)) {
             const int32_t id = unit->id;
             u.room_state.last_unit_z = unit->z;
-            std::erase_if(room->units, [&u](const RoomUnit& x) { return x.user == &u; });
+            room->units.erase_if([&u](const RoomUnit& x) { return x.user == &u; });
             send_room(*room, RoomUserRemoveComposer{id});
         }
         u.set_in_room(false);
@@ -327,7 +327,7 @@ void eject_all(Hotel& h, Room& room) {
         // one, and this would go round for good on the game thread.
         if (u.room != &room) {
             LOGE("rooms", "user %ld has a unit in room %ld, but is not in it: the unit taken out", long(u.id), long(room.id));
-            std::erase_if(room.units, [&u](const RoomUnit& x) { return x.user == &u; });
+            room.units.erase_if([&u](const RoomUnit& x) { return x.user == &u; });
             continue;
         }
         leave_room(h, u, true);

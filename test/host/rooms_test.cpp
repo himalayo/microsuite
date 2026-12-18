@@ -100,6 +100,29 @@ void room_items_by_id() {
     CHECK(items.empty() && !items.find(2));
 }
 
+// RoomUnits counts its users as units come and go, pets' and bots' not among them.
+void room_units_count_users() {
+    hotel::User a, b;
+    hotel::RoomUnits units;
+    hotel::RoomUnit pet;
+    pet.pet_id = 4;
+    hotel::RoomUnit ua;
+    ua.user = &a;
+    hotel::RoomUnit ub;
+    ub.user = &b;
+    units.push_back(pet);
+    CHECK(units.user_count() == 0 && units.size() == 1);
+    units.push_back(ua);
+    units.push_back(ub);
+    CHECK(units.user_count() == 2 && units.size() == 3);
+    CHECK(units.erase_if([](const hotel::RoomUnit& u) { return !u.is_user(); }) == 1);
+    CHECK(units.user_count() == 2 && units[0].user == &a && units[1].user == &b);
+    CHECK(units.erase_if([&a](const hotel::RoomUnit& u) { return u.user == &a; }) == 1);
+    CHECK(units.user_count() == 1 && units.size() == 1 && units[0].user == &b);
+    CHECK(units.erase_if([](const hotel::RoomUnit&) { return false; }) == 0 && units.user_count() == 1);
+    CHECK(units.erase_if([](const hotel::RoomUnit&) { return true; }) == 1 && units.user_count() == 0 && units.empty());
+}
+
 void entering_rooms() {
     namespace in = hotel::packets::in;
     hotel::RoomStore& rooms = g_hotel.rooms;
@@ -446,7 +469,8 @@ void walking() {
             hotel::RoomUnit u, other;
             u.x = 2;
             other.x = 3;
-            r.units = {u, other};
+            r.units.push_back(u);
+            r.units.push_back(other);
             CHECK(hotel::find_path(r, r.units[0], 5, 0) == (std::vector<uint16_t>{5, 4, 3}));
             CHECK(hotel::find_path(r, r.units[0], 3, 0).empty());  // but not onto them
         }
@@ -458,7 +482,7 @@ void walking() {
             hotel::Room r;
             r.model_data = field;
             hotel::RoomUnit u;
-            r.units = {u};
+            r.units.push_back(u);
             CHECK(hotel::find_path(r, r.units[0], 3, 1) == (std::vector<uint16_t>{at(3, 1), at(2, 1), at(1, 1)}));
             r.units[0].x = 3;
             r.units[0].y = 1;
@@ -1191,6 +1215,7 @@ int main() {
         {"room_models", room_models},
         {"finding_rooms_by_id", finding_rooms_by_id},
         {"room_items_by_id", room_items_by_id},
+        {"room_units_count_users", room_units_count_users},
         {"entering_rooms", entering_rooms},
         {"walking", walking},
         {"room_actions", room_actions},

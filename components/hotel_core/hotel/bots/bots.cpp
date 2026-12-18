@@ -363,7 +363,7 @@ bool on_pickup_bot(Hotel& h, Connection& c, Reader& r) {
         return true;
     }
     const int32_t unit_id = unit->id;
-    std::erase_if(room->units, [b](const RoomUnit& x) { return x.bot_id == b->id; });
+    room->units.erase_if([b](const RoomUnit& x) { return x.bot_id == b->id; });
     send_room(*room, RoomUserRemoveComposer{unit_id});
     b->room_id = 0;
     b->owner_id = u.id;
