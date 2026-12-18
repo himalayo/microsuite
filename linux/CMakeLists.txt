@@ -56,7 +56,9 @@ add_compile_definitions(HOTEL_MAX_SESSIONS=4096 HOTEL_MAX_SOCKETS=4096 HOTEL_MAX
                         HOTEL_REDIS_MAX_QUEUED=4096 HOTEL_MAX_OUTBOX=1024 HOTEL_MAX_INVENTORY_ITEMS=10000 HOTEL_MAX_ROOM_ITEMS=2500 HOTEL_MAX_OUT_PACKET=1048576
                         HOTEL_PACKET_CHUNK=65536 HOTEL_PACKET_CHUNKS_KEPT=64 HOTEL_CHATLOG_LINES=150 HOTEL_MAX_TICKETS=10000
                         HOTEL_MAX_FORUM_THREADS=100000 HOTEL_MAX_FORUM_POSTS=1000000 HOTEL_MAX_FORUM_TEXT=1073741824 HOTEL_MAX_PETS=1000000
-                        HOTEL_RESP_MAX_BULK=1048576 HOTEL_RESP_MAX_ITEMS=4194304)  # the saved hotel, read whole at start
+                        # The saved hotel, read whole at start. A bulk is one record: a user with a full inventory, every item with
+                        # the most extradata, escaped, is about 10000 * 6 KiB; a record past it is not saved (hotel/persist).
+                        HOTEL_RESP_MAX_BULK=67108864 HOTEL_RESP_MAX_ITEMS=4194304)
 add_subdirectory(../components/nanopb nanopb)
 add_subdirectory(../components/hotel_core hotel_core)
 add_subdirectory(../components/hotel_commands hotel_commands)

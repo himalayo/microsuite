@@ -87,7 +87,9 @@ struct FakeRedis {
             Reply a{.type = Reply::Type::Array};
             for (const auto& [f, v] : hashes[c[1]]) {
                 a.items.push_back(bulk(f));
-                a.items.push_back(bulk(v));
+                // As the reader gives a value longer than it reads (core/resp.hpp).
+                a.items.push_back(v.size() > core::RESP_MAX_BULK ? Reply{.type = Reply::Type::Error, .str = std::string(core::resp::TOO_LONG)}
+                                                                 : bulk(v));
             }
             return a;
         }
@@ -409,6 +411,32 @@ void not_loaded_without_redis() {
     CHECK(!loaded && !s.saving());
 }
 
+// A record past what a load reads is not saved: the one before it stays. One that is in Redis anyway (saved by an older hotel, or
+// by hand) is skipped when the hotel loads, and the rest is loaded: it does not keep the whole hotel from starting.
+void too_long_records() {
+    begin();
+    g_db = FakeRedis{};
+    {
+        auto a = std::make_unique<Saved>(g_db);
+        CHECK(a->loaded);
+        hotel::User* alice = a->h.users.add("Alice");
+        hotel::Room* den = a->h.rooms.create(alice->id, "Alice", "Den", "a room", "model_a", 2, 10, 1);
+        hotel::Room* hall = a->h.rooms.create(alice->id, "Alice", "Hall", "a room", "model_a", 2, 10, 1);
+        fake::run_posted();
+        const std::string den_key = std::to_string(den->id), saved = g_db.hashes["hotel:rooms"][den_key];
+        CHECK(!saved.empty() && g_db.hashes["hotel:rooms"].contains(std::to_string(hall->id)));
+        den->description = std::string(core::RESP_MAX_BULK, 'x');
+        a->h.rooms.changed(*den);
+        fake::run_posted();
+        CHECK(g_db.hashes["hotel:rooms"][den_key] == saved);  // not saved: the record before it stays
+
+        g_db.hashes["hotel:rooms"][den_key] = R"({"name": ")" + std::string(core::RESP_MAX_BULK, 'y') + R"("})";
+    }
+    Saved b(g_db);
+    CHECK(b.loaded && b.h.users.find_by_username("Alice"));
+    CHECK(std::ranges::distance(b.h.rooms.all()) == 1 && (*b.h.rooms.all().begin()).name == "Hall");
+}
+
 void records_round_trip() {
     hotel::User u;
     CHECK(!hotel::persist::user_from_json(g_hotel, "not json", u) && !hotel::persist::user_from_json(g_hotel, "[1]", u));
@@ -523,6 +551,7 @@ int main() {
                       {"one_transaction_at_a_time", one_transaction_at_a_time},
                       {"failed_transaction_tried_again", failed_transaction_tried_again},
                       {"not_loaded_without_redis", not_loaded_without_redis},
+                      {"too_long_records", too_long_records},
                       {"records_round_trip", records_round_trip},
                       {"renamed_account_moves", renamed_account_moves},
                       {"unix_offset_steady", unix_offset_steady}, {"times_saved_as_unix", times_saved_as_unix}});

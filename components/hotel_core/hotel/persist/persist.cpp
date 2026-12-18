@@ -101,11 +101,15 @@ bool parse_pair(std::string_view s, T& x, T& y) {
 
 std::string pair_key(int64_t x, int64_t y) { return std::to_string(x) + ":" + std::to_string(y); }
 
-// A flat array of strings, as HGETALL and ZRANGE WITHSCORES reply in RESP2: (field, value) after each other.
+// A value longer than a reply may hold, which the reader gave as an error in its place (core::resp::TOO_LONG).
+bool too_long(const Reply& r) { return r.type == Reply::Type::Error && r.str == core::resp::TOO_LONG; }
+
+// A flat array of strings, as HGETALL and ZRANGE WITHSCORES reply in RESP2: (field, value) after each other. A value may be too long
+// to have been read (too_long): each_pair skips it.
 bool flat_pairs(const Reply& r) {
     if (r.type != Reply::Type::Array || r.items.size() % 2 != 0) return false;
-    for (const Reply& i : r.items)
-        if (i.type != Reply::Type::Bulk) return false;
+    for (size_t i = 0; i < r.items.size(); i++)
+        if (r.items[i].type != Reply::Type::Bulk && !(i % 2 == 1 && too_long(r.items[i]))) return false;
     return true;
 }
 
@@ -378,17 +382,25 @@ constexpr Counter COUNTERS[] = {
      [](Hotel&, int32_t n) { inventory::BadgesComponent::reserve_id(n - 1); }},
 };
 
-// fn(field, value) for each pair of a flat reply (flat_pairs).
+// fn(field, value) for each pair of a flat reply (flat_pairs). One whose value was too long to read is logged and skipped (counted
+// in skipped), and stays as it is in Redis: one record grown too long costs only itself, and the hotel still starts.
 template <class Fn>
-void each_pair(const std::vector<Reply>& items, Fn fn) {
-    for (size_t i = 0; i + 1 < items.size(); i += 2) fn(std::string_view{items[i].str}, std::string_view{items[i + 1].str});
+void each_pair(const char* what, const std::vector<Reply>& items, size_t& skipped, Fn fn) {
+    for (size_t i = 0; i + 1 < items.size(); i += 2) {
+        if (items[i + 1].type != Reply::Type::Bulk) {
+            LOGE(TAG, "%s %s: longer than the %u bytes a load reads: skipped", what, items[i].str.c_str(), unsigned(core::RESP_MAX_BULK));
+            skipped++;
+            continue;
+        }
+        fn(std::string_view{items[i].str}, std::string_view{items[i + 1].str});
+    }
 }
 
 // The kind's saved records loaded into the hotel; how many.
 template <class T>
 size_t load_kept(Hotel& h, const std::vector<Reply>& items, size_t& skipped) {
     size_t loaded = 0;
-    each_pair(items, [&](std::string_view field, std::string_view json) {
+    each_pair(Saved<T>::KEY, items, skipped, [&](std::string_view field, std::string_view json) {
         int32_t id = 0;
         const Parsed p(json);
         T* x = parse_int(field, id) && p.object() ? Saved<T>::restore(h, id, p.root) : nullptr;
@@ -464,7 +476,7 @@ void Saver::start(std::function<void(bool)> done) {
         size_t skipped = 0;
 
         size_t n_accounts = 0;
-        each_pair(r.replies[ACCOUNTS_REPLY].items, [&](std::string_view name, std::string_view json) {
+        each_pair("account", r.replies[ACCOUNTS_REPLY].items, skipped, [&](std::string_view name, std::string_view json) {
             const Parsed p(json);
             std::array<uint8_t, 16> salt{};
             core::Digest hash{};
@@ -482,7 +494,7 @@ void Saver::start(std::function<void(bool)> done) {
             }
         });
 
-        each_pair(r.replies[COUNTERS_REPLY].items, [&](std::string_view name, std::string_view value) {
+        each_pair("counter", r.replies[COUNTERS_REPLY].items, skipped, [&](std::string_view name, std::string_view value) {
             int32_t next = 0;
             if (!parse_int(value, next) || next < 1) return;
             for (const Counter& c : COUNTERS)
@@ -499,7 +511,7 @@ void Saver::start(std::function<void(bool)> done) {
         });
 
         size_t n_friendships = 0;
-        each_pair(r.replies[FRIENDSHIPS_REPLY].items, [&](std::string_view pair, std::string_view relations) {
+        each_pair("friendship", r.replies[FRIENDSHIPS_REPLY].items, skipped, [&](std::string_view pair, std::string_view relations) {
             int32_t a = 0, b = 0, ra = 0, rb = 0;
             if (parse_pair(pair, a, b) && parse_pair(relations, ra, rb) && valid_relation(ra) && valid_relation(rb) &&
                 h_.friends.restore_friendship(a, b, Relation(ra), Relation(rb)))
@@ -509,7 +521,7 @@ void Saver::start(std::function<void(bool)> done) {
         });
 
         size_t n_requests = 0;
-        each_pair(r.replies[REQUESTS_REPLY].items, [&](std::string_view pair, std::string_view score) {
+        each_pair("friend request", r.replies[REQUESTS_REPLY].items, skipped, [&](std::string_view pair, std::string_view score) {
             int32_t from = 0, to = 0;
             int64_t order = 0;
             if (parse_pair(pair, from, to) && parse_int(score, order) && h_.friends.restore_request(from, to, order)) n_requests++;
@@ -600,10 +612,20 @@ std::vector<Command> Saver::transaction(const Dirty& d) const {
     c.push_back({"MULTI"});
     each_kept([&]<class T, size_t I>() {
         for (const int32_t id : d.kept[I]) {
-            if (const T* x = Saved<T>::find(h_, id))
-                c.push_back({"HSET", key(Saved<T>::KEY), std::to_string(id), to_json(h_, *x)});
-            else
+            const T* x = Saved<T>::find(h_, id);
+            if (!x) {
                 c.push_back({"HDEL", key(Saved<T>::KEY), std::to_string(id)});
+                continue;
+            }
+            std::string json = to_json(h_, *x);
+            // Longer than a load reads (core::RESP_MAX_BULK): written, it would fail every load after, and the hotel would not
+            // start again. The record saved before stays instead, and only this one's changes are lost.
+            if (json.size() > core::RESP_MAX_BULK) {
+                LOGE(TAG, "%s %ld: its record is %u bytes, past the %u a load reads: not saved", Saved<T>::KEY, long(id),
+                     unsigned(json.size()), unsigned(core::RESP_MAX_BULK));
+                continue;
+            }
+            c.push_back({"HSET", key(Saved<T>::KEY), std::to_string(id), std::move(json)});
         }
     });
     for (const auto& [a, b] : d.pairs) {

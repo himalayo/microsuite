@@ -126,6 +126,21 @@ void malformed_replies_fail() {
     CHECK(!parse("*1\r\n*1\r\n*1\r\n*1\r\n*1\r\n*1\r\n:1\r\n", r));  // nested deeper than MAX_DEPTH
 }
 
+// A string longer than MAX_BULK, up to Redis's own limit, is read past and stands as an error, and what follows it is read.
+void too_long_values_are_read_past() {
+    // 5 * 4096 - 1 bytes: with its \r\n, read 4096 at a time, the last read holds only the \n.
+    const size_t n = 5 * 4096 - 1;
+    static_assert(n > core::resp::MAX_BULK, "past what the host build reads");
+    const std::string value = "$" + std::to_string(n) + "\r\n" + std::string(n, 'x') + "\r\n";
+    Reply r;
+    CHECK(parse("*3\r\n$1\r\na\r\n" + value + "$1\r\nb\r\n", r) && r.type == Reply::Type::Array && r.items.size() == 3 &&
+          r.items[0].str == "a" && r.items[1].type == Reply::Type::Error && r.items[1].str == core::resp::TOO_LONG &&
+          r.items[2].str == "b");
+    CHECK(!parse("$" + std::to_string(n) + "\r\n" + std::string(n, 'x') + "\rX", r));  // not ended by \r\n
+    CHECK(!parse("$" + std::to_string(n) + "\r\n" + std::string(n, 'x'), r));          // cut off
+    CHECK(!parse("$" + std::to_string(core::resp::REDIS_MAX_BULK + 1) + "\r\n", r));    // longer than Redis sends
+}
+
 // ---- clothing definitions ----
 
 void clothing_query_command() {
@@ -255,6 +270,7 @@ int main() {
         {"parse_arrays", parse_arrays},
         {"pipelined_replies_read_one_at_a_time", pipelined_replies_read_one_at_a_time},
         {"malformed_replies_fail", malformed_replies_fail},
+        {"too_long_values_are_read_past", too_long_values_are_read_past},
         {"clothing_query_command", clothing_query_command},
         {"add_clothing_from_replies", add_clothing_from_replies},
         {"add_clothing_with_no_sets", add_clothing_with_no_sets},
