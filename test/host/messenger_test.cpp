@@ -465,6 +465,25 @@ void accept_and_decline_friend_requests() {
     CHECK(hotel::max_friends(*dave, now_s) == std::numeric_limits<int32_t>::max());
     dave->set_rank(*rank);
 
+    // Requests waiting count as friends to be: with friends and requests at the limit, another is refused, OwnListFull. (Frank:
+    // Erin's connection closed above.)
+    std::vector<hotel::UserRef> asked;
+    CHECK(hotel::max_friends(*frank, now_s) <= hotel::MAXIMUM_FRIENDS_HC);  // not staff, whose list has no end
+    while (hotel::max_friends(*frank, now_s) <= hotel::MAXIMUM_FRIENDS_HC &&
+           int64_t(g.friend_count(frank->id) + g.requests_from(frank->id)) < hotel::max_friends(*frank, now_s)) {
+        hotel::User* u = g_hotel.users.add("asked" + std::to_string(asked.size()));
+        asked.push_back(u->ref());
+        CHECK(g.request_friendship(frank->id, u->id));
+    }
+    hotel::User* one_more = g_hotel.users.add("onemore");
+    fake::now_us += 1'000'000;  // past the packet's limit (Router::limit)
+    fake::sent.clear();
+    CHECK(hotel::on_message(g_hotel, 46, packet_with(hotel::packets::in::REQUEST_FRIEND, str_body("onemore"))));
+    fake::run_posted();
+    CHECK(!g.has_request(frank->id, one_more->id) && headers_sent_to(46) == std::vector<uint16_t>{out::FRIEND_REQUEST_ERROR});
+    for (const hotel::UserRef ref : asked) hotel::remove_user(g_hotel, ref);
+    hotel::remove_user(g_hotel, one_more->ref());
+
     g.remove_user(erin->id);
     g.remove_user(alice->id);
     g.remove_user(dave->id);

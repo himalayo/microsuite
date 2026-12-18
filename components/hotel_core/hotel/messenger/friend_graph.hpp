@@ -78,6 +78,10 @@ public:
     bool has_request(int32_t from, int32_t to) const {
         return std::ranges::any_of(requests_, [from, to](const FriendRequest& r) { return r.from == from && r.to == to; });
     }
+    // How many requests the user sent that are waiting.
+    size_t requests_from(int32_t from) const {
+        return size_t(std::ranges::count(requests_, from, &FriendRequest::from));
+    }
     // Drops the requests between x and y, either way, as Arcturus's deleteFriendRequests. False when there were none.
     bool remove_requests_between(int32_t x, int32_t y);
     // Drops every request to the user, as Arcturus's deleteAllFriendRequests.

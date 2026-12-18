@@ -60,7 +60,9 @@ bool on_request_friend(Hotel& h, Connection& c, Reader& r) {
     if (!target) return send(c, FriendRequestErrorComposer{FriendRequestErrorComposer::Error::TargetNotFound});
     if (target == &me) return true;  // as Arcturus, which finds that "very pathetic"
     const int64_t now_s = core::now_us() / core::US_PER_S;
-    if (int64_t(h.friends.friend_count(me.id)) >= max_friends(me, now_s))
+    // Counting the requests the user has waiting too, unlike Arcturus: requests are saved and kept until answered, so without them one
+    // user could ask everyone in the hotel, a request every half second, and never stop.
+    if (int64_t(h.friends.friend_count(me.id) + h.friends.requests_from(me.id)) >= max_friends(me, now_s))
         return send(c, FriendRequestErrorComposer{FriendRequestErrorComposer::Error::OwnListFull});
     if (int64_t(h.friends.friend_count(target->id)) >= max_friends(*target, now_s))
         return send(c, FriendRequestErrorComposer{FriendRequestErrorComposer::Error::TargetListFull});
