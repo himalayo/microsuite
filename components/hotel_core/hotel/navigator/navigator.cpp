@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/clock.hpp"
@@ -15,6 +16,7 @@
 #include "hotel/rooms/furniture.hpp"
 #include "hotel/rooms/rooms.hpp"
 #include "hotel/users/achievements.hpp"
+#include "hotel/users/furniture.hpp"
 #include "hotel/users/users.hpp"
 #include "platform/platform.hpp"
 
@@ -427,13 +429,22 @@ bool on_delete_room(Hotel& h, Connection& c, Reader& r) {
     if (u.home_room() == id) return true;  // as Arcturus: a home room stays
     eject_all(h, *room);
     // Arcturus's ejectUserFurni: the owner's furniture back to them, all told new at once (even none), then each picked up.
-    // Others' furniture goes with the room.
-    std::vector<int32_t> owned;
-    for (const RoomItem& item : room->items)
-        if (item.owner_id == room->owner_id) owned.push_back(item.id);
+    std::vector<int32_t> owned, others;
+    for (const RoomItem& item : room->items) (item.owner_id == room->owner_id ? owned : others).push_back(item.id);
     if (User* owner = h.users.find_by_id(room->owner_id); owner && owner->online())
         send_to(*owner, AddHabboItemComposer{AddHabboItemComposer::CATEGORY_FURNI, owned});
-    for (const int32_t item_id : owned) pick_up(h, *room, item_id);
+    // Everything goes back to whose it is, past a full inventory: the room takes what is left with it. Arcturus leaves the others'
+    // furniture, and the jukebox's disks, in the deleted room, where nobody can reach them again: letting a user furnish your room,
+    // then deleting it, would take their furniture.
+    for (const int32_t item_id : owned) pick_up(h, *room, item_id, true);
+    for (const int32_t item_id : others) pick_up(h, *room, item_id, true);
+    for (const Room::TraxDisk& d : std::exchange(room->trax.disks, {})) {
+        User* owner = h.users.find_by_id(d.owner_id);
+        if (!owner) continue;  // gone: so is the disk
+        owner->inventory.items.receive({d.id, d.definition_id, d.extradata, d.limited_number, d.limited_stack}, true);
+        const int32_t ids[] = {d.id};
+        notify_new_items(*owner, ids);
+    }
     h.rooms.remove(id);
     return true;
 }

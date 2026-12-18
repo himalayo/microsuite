@@ -289,11 +289,11 @@ void place(Hotel& h, UserRef ref, int32_t item_id, const std::vector<std::string
 }  // namespace
 
 // Arcturus's pickUpItem: out of the room, into its owner's inventory (whose client, when online, is told).
-void pick_up(Hotel& h, Room& room, int32_t item_id) {
+void pick_up(Hotel& h, Room& room, int32_t item_id, bool over_limit) {
     const auto it = std::ranges::find(room.items, item_id, &RoomItem::id);
     if (it == room.items.end()) return;
     User* owner = h.users.find_by_id(it->owner_id);
-    if (owner && owner->inventory.items.full()) {
+    if (owner && owner->inventory.items.full() && !over_limit) {
         LOGW(TAG, "item %ld: user %ld's inventory is full, left in room %ld", long(it->id), long(owner->id), long(room.id));
         return;
     }
@@ -311,8 +311,7 @@ void pick_up(Hotel& h, Room& room, int32_t item_id) {
         send_room(room, WallItemRemovedComposer{item});
     }
     if (!owner) return;  // its owner is gone: so is the item
-    owner->inventory.items.restore({item.id, item.definition_id, item.extradata, item.limited_number, item.limited_stack});
-    owner->mark_saved();
+    owner->inventory.items.receive({item.id, item.definition_id, item.extradata, item.limited_number, item.limited_stack}, over_limit);
     const int32_t ids[] = {item.id};
     notify_new_items(*owner, ids);
 }

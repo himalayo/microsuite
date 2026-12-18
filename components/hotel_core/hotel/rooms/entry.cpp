@@ -320,7 +320,17 @@ void enter_room_past_checks(Hotel& h, User& u, Room& room) {
 }
 
 void eject_all(Hotel& h, Room& room) {
-    while (room.has_users()) leave_room(h, *room.users().begin()->user, true);
+    while (room.has_users()) {
+        User& u = *room.users().begin()->user;
+        // Never so: a user's unit is in the room they are in. Were it not, leaving would take them out of that other room, not this
+        // one, and this would go round for good on the game thread.
+        if (u.room != &room) {
+            LOGE("rooms", "user %ld has a unit in room %ld, but is not in it: the unit taken out", long(u.id), long(room.id));
+            std::erase_if(room.units, [&u](const RoomUnit& x) { return x.user == &u; });
+            continue;
+        }
+        leave_room(h, u, true);
+    }
     for (User& u : h.users)
         if (u.id > 0 && u.room_state.loading_room == room.id) to_hotel_view(h, u);
 }

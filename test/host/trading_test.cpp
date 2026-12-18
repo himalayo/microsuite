@@ -363,6 +363,35 @@ void credit_furniture() {
     tear_down(s);
 }
 
+// A room's owner lends rights, lets a user furnish the room, then deletes it: the user's furniture, and their disk in the jukebox, go
+// back to them, and the owner's back to the owner, even past a full inventory.
+void a_deleted_room_gives_everything_back() {
+    Scene s = set_up("pia", "quin", "rae");  // rae owns the room
+    if (!s.ok()) return tear_down(s);
+    s.room->rights.push_back(s.victim->id);
+    const int32_t chair = s.victim->inventory.items.add(CHAIR)->id;
+    const int32_t lamp = s.other->inventory.items.add(LAMP)->id;
+    const auto place = [](int fd, int32_t id, const char* where) {
+        std::vector<uint8_t> b;
+        put_str(b, std::to_string(id) + " " + where);
+        send_from(fd, in::PLACE_ITEM, b);
+    };
+    place(VICTIM, chair, "0 2 0");
+    place(OTHER, lamp, "2 2 0");
+    CHECK(!has(s.victim, chair) && !has(s.other, lamp) && s.room->items.size() == 2);
+    const int32_t disk = s.victim->inventory.items.add(CHAIR)->id;  // as if a disk: what matters is whose it is
+    s.victim->inventory.items.remove(disk);
+    s.room->trax.disks.push_back({.id = disk, .owner_id = s.victim->id, .definition_id = CHAIR, .extradata = "0"});
+    while (!s.other->inventory.items.full()) s.other->inventory.items.add(NOTE);
+
+    send_from(OTHER, in::DELETE_ROOM, i32_body(s.room->id));
+    CHECK(g_hotel.rooms.all().empty());
+    CHECK(has(s.victim, chair) && has(s.victim, disk));
+    CHECK(has(s.other, lamp) && s.other->inventory.items.size() == core::MAX_INVENTORY_ITEMS + 1);
+    s.room = nullptr;
+    tear_down(s);
+}
+
 int main() {
     g_hotel.events.listen<hotel::UserChanged>([](hotel::Hotel&, const hotel::UserChanged& e) {
         if (e.what & hotel::changed::SAVED) g_saved.push_back(e.user.id);
@@ -377,5 +406,6 @@ int main() {
         {"nothing_is_lost", nothing_is_lost},
         {"leaving_and_stopping", leaving_and_stopping},
         {"credit_furniture", credit_furniture},
+        {"a_deleted_room_gives_everything_back", a_deleted_room_gives_everything_back},
     });
 }

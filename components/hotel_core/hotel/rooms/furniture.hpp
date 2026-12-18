@@ -116,8 +116,9 @@ RoomItem& put_on_wall(Hotel& h, Room& room, RoomItem item, std::string_view owne
 RoomItem& put_on_floor(Hotel& h, Room& room, RoomItem item, std::string_view owner_name);
 // The item out of the room, for good, nobody told; it must be there.
 RoomItem take_item(Hotel& h, Room& room, int32_t id);
-// Arcturus's pickUpItem: out of the room, into its owner's inventory (whose client, when online, is told).
-void pick_up(Hotel& h, Room& room, int32_t item_id);
+// Arcturus's pickUpItem: out of the room, into its owner's inventory (whose client, when online, is told). When that is full, the item
+// stays, unless over_limit: then it goes in past the limit (for a room that is going, which would take the item with it).
+void pick_up(Hotel& h, Room& room, int32_t item_id, bool over_limit = false);
 // BubbleAlert furni_placement_error with the error.
 void bubble(User& u, std::string_view error);
 
