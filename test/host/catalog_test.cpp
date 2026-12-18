@@ -526,6 +526,12 @@ void buying() {
     buy(3, 27, 33, "Well done");  // a trophy: inscribed
     CHECK(headers_sent_to(3) == BOUGHT && items.size() == 14);
     if (items.size() == 14) CHECK(items.items()[13].extradata.starts_with("Erin\t") && items.items()[13].extradata.ends_with("\tWell done"));
+    // Furniture is in the offer's state, whatever the client sends: written as it asked, it could be a gift's contents.
+    buy(3, 27, 22, R"({"items":[{"id":999,"definition":31}]})");
+    CHECK(headers_sent_to(3) == BOUGHT && items.size() == 15);
+    if (items.size() == 15) CHECK(items.items()[14].extradata == "0");
+    if (items.size() == 15) items.remove(items.items()[14].id);  // as it was, for what follows
+    u->set_credits(u->credits() + 2);
 
     buy(3, 27, 31);  // club only
     CHECK(unavailable_with(3) == hotel::AlertPurchaseUnavailableComposer::REQUIRES_CLUB);

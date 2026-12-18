@@ -187,8 +187,11 @@ void complete(User& u, Connection& c, Pending& p, int32_t number) {
                     }
                     case Gives::Teleports:
                     case Gives::Furniture:
+                        // The offer's own state (a wallpaper's pattern, a poster's number), which an honest client sends back
+                        // anyway, never the client's: Arcturus keeps what it sends, so a modified one could buy furniture in any
+                        // state, a gift's contents or a mannequin's look among them.
                         for (int t = gives(pr) == Gives::Teleports ? 2 : 1; t > 0; t--)
-                            if (const auto* it = u.inventory.items.add(pr.definition_id, p.extradata, number, o.limited_stack))
+                            if (const auto* it = u.inventory.items.add(pr.definition_id, std::string(o.extradata), number, o.limited_stack))
                                 items.push_back(it->id);
                         break;
                     case Gives::Unsupported: break;  // refused before
@@ -338,8 +341,12 @@ void complete_gift(Hotel& h, User& u, Connection& c, Pending& p, const GiftOrder
                 gift.items.push_back({0, pr.definition_id, inscription(u, text), number, number ? o.limited_stack : 0});
                 break;
             }
-            case Gives::Teleports: gift.items.push_back({0, pr.definition_id, p.extradata, number, number ? o.limited_stack : 0}); [[fallthrough]];
-            case Gives::Furniture: gift.items.push_back({0, pr.definition_id, p.extradata, number, number ? o.limited_stack : 0}); break;
+            case Gives::Teleports:  // the offer's state, never the client's, as a purchase
+                gift.items.push_back({0, pr.definition_id, std::string(o.extradata), number, number ? o.limited_stack : 0});
+                [[fallthrough]];
+            case Gives::Furniture:
+                gift.items.push_back({0, pr.definition_id, std::string(o.extradata), number, number ? o.limited_stack : 0});
+                break;
             case Gives::Effect:
             case Gives::Unsupported: break;  // refused before
         }
