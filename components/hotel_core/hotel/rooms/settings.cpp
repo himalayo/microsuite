@@ -249,8 +249,9 @@ bool on_modify_room_filter(Hotel& h, Connection& c, Reader& r) {
     Room* room = c.user->room;
     if (!room || room->id != id || !is_room_owner(*room, *c.user)) return true;
     std::vector<std::string>& words = room->word_filter;
-    const auto it = std::ranges::find(words, word);
-    if (add && it == words.end() && !word.empty()) {
+    // Found ignoring case, as the filter matches: "Bad" and "bad" are one word. Arcturus keeps both, and has no limit.
+    const auto it = std::ranges::find_if(words, [&word](const std::string& w) { return text::iequals(w, word); });
+    if (add && it == words.end() && !word.empty() && words.size() < Room::MAX_FILTER_WORDS) {
         words.push_back(std::move(word));
         h.rooms.changed(*room);
     } else if (!add && it != words.end()) {
@@ -276,21 +277,26 @@ bool on_room_vote(Hotel& h, Connection& c, Reader& r) {
 
 void filter_room_chat(const Room& room, const User& speaker, std::string& message) {
     if (room.word_filter.empty() || speaker.rank().chat_no_filter == Access::Yes) return;
-    for (const std::string& word : room.word_filter) {
-        if (word.empty()) continue;
-        std::string out;
-        size_t at = 0;
-        // Left to right, each match once, as Java's replaceAll: what was replaced is not looked at again.
-        while (at < message.size()) {
-            if (message.size() - at >= word.size() && text::iequals(std::string_view(message).substr(at, word.size()), word)) {
-                out += FILTERED;
-                at += word.size();
-            } else {
-                out += message[at++];
-            }
+    // One pass over what was said, left to right: where words match, the longest becomes FILTERED, and what was put in is never looked
+    // at again. Arcturus runs a replaceAll per word over the line the words before made: a filter of one-letter words ("b", "B",
+    // "o", ...) made each pass up to five times longer, until a line was too big for memory, and the hotel went down with it. This
+    // way a line grows at most to len(FILTERED) times its length.
+    std::string out;
+    size_t at = 0;
+    while (at < message.size()) {
+        size_t matched = 0;
+        for (const std::string& word : room.word_filter)
+            if (word.size() > matched && message.size() - at >= word.size() &&
+                text::iequals(std::string_view(message).substr(at, word.size()), word))
+                matched = word.size();
+        if (matched) {
+            out += FILTERED;
+            at += matched;
+        } else {
+            out += message[at++];
         }
-        message = std::move(out);
     }
+    message = std::move(out);
 }
 
 void route_room_settings(Router& router) {

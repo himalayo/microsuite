@@ -141,7 +141,8 @@ void load_room(Hotel&, const RoomLoading& e) {
     r.word_filter.clear();
     if (const cJSON* words = item(o, "word_filter"); cJSON_IsArray(words)) {
         const cJSON* w = nullptr;
-        cJSON_ArrayForEach(w, words) if (cJSON_IsString(w) && std::ranges::find(r.word_filter, w->valuestring) == r.word_filter.end())
+        cJSON_ArrayForEach(w, words) if (cJSON_IsString(w) && r.word_filter.size() < Room::MAX_FILTER_WORDS &&
+                                         std::ranges::find(r.word_filter, w->valuestring) == r.word_filter.end())
             r.word_filter.emplace_back(w->valuestring);
     }
     r.mute_option = int32(o, "mute_option", r.mute_option);

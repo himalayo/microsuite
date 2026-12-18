@@ -4,6 +4,7 @@
 
 #include "helpers.hpp"
 #include "hotel/persist/persist.hpp"
+#include "hotel/rooms/settings.hpp"
 
 namespace {
 
@@ -1109,6 +1110,22 @@ void rights_and_bans() {
     end({100, 101, 102});
 }
 
+// The room's word filter: matches in any case become bobba, in one pass. A filter of one-letter words, each case its own word in
+// Arcturus, grew the line fivefold a word until the hotel ran out of memory; here a line grows at most fivefold in all.
+void word_filter() {
+    hotel::Room room;
+    hotel::User speaker;
+    room.word_filter = {"darn", "darned", "x"};
+    std::string line = "Darned! darn it, X";
+    hotel::filter_room_chat(room, speaker, line);
+    CHECK(line == "bobba! bobba it, bobba");  // the longest word where several match
+    room.word_filter.clear();
+    for (const char ch : std::string("bBoOaA")) room.word_filter.emplace_back(1, ch);
+    line = std::string(100, 'b');
+    hotel::filter_room_chat(room, speaker, line);
+    CHECK(line.size() == 500);
+}
+
 }  // namespace
 
 int main() {
@@ -1120,5 +1137,6 @@ int main() {
         {"ignoring", ignoring},
         {"removing_a_user", removing_a_user},
         {"rights_and_bans", rights_and_bans},
+        {"word_filter", word_filter},
     });
 }

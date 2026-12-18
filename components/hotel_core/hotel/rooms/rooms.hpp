@@ -175,6 +175,8 @@ struct Room {
     bool allow_bots_walk = true;    // bots placed from now on walk (Arcturus's allowBotsWalk, :freezebots): not saved
     // The room's own word filter (Arcturus's room_wordfilter): each said is "bobba" in the room's chat, in the order added.
     std::vector<std::string> word_filter;
+    // The most words in a room's filter. Each chat line in the room is checked against every one of them.
+    static constexpr size_t MAX_FILTER_WORDS = 100;
     int32_t mute_option = 0, kick_option = 0, ban_option = 0;  // who_can_mute, who_can_kick, who_can_ban
     int32_t chat_mode = 0, chat_weight = 1, chat_speed = 1, chat_distance = 50, chat_protection = 2;
     std::vector<int32_t> rights;  // user ids with rights in the room (Arcturus's room_rights), in the order given
