@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <cstdint>
 #include <system_error>
 #include <span>
 #include <string>
@@ -62,6 +63,7 @@ struct BotInRoom {
 BotInRoom bot_in_room(Hotel& h, Connection& c, int32_t id) {
     const auto [room, me] = in_room(c);
     if (!me) return {};
+    if (id == INT32_MIN) return {room, nullptr, nullptr};  // no bot's, and not negated: -INT32_MIN is past an int32
     id = id < 0 ? -id : id;
     RoomUnit* unit = bot_unit(*room, id);
     Bot* bot = unit ? h.bots.find(id) : nullptr;
