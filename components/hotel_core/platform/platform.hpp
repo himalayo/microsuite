@@ -65,6 +65,12 @@ struct MemoryStats {
 };
 MemoryStats memory_stats();
 
+// Heap probes, for finding where memory peaks: on a board built with HOTEL_HEAP_PROBES (main/esp/heap_probes.cpp), each probe keeps
+// what (its first 31 characters) and n, the free heap now and its lowest since the probe before, in a ring that GET /debug/heap
+// lists. heap_probing() is false, and heap_probe does nothing, everywhere else.
+bool heap_probing();
+void heap_probe(std::string_view what, int32_t n = 0);
+
 // The size of a block malloc gave (at least what was asked for; 0 for nullptr), for wiping it before it is freed when only its
 // address is known (core/wipe.hpp): malloc_usable_size on Linux, heap_caps_get_allocated_size on the ESP32.
 size_t allocated_size(void* block);

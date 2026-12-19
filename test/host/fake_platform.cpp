@@ -109,6 +109,9 @@ MemoryStats memory_stats() { return {1000, 900, 800}; }
 
 size_t allocated_size(void* block) { return block ? malloc_usable_size(block) : 0; }
 
+bool heap_probing() { return false; }
+void heap_probe(std::string_view, int32_t) {}
+
 void close_connection(int conn) { fake::closed.push_back(conn); }
 
 void activity_pulse() {}

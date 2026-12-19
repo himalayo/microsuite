@@ -29,6 +29,15 @@ struct Request {
     Result result;
 };
 
+// A heap probe named after the request's first command and key, with how many commands it has.
+void probe_request(const char* stage, const Request& req) {
+    std::string what = stage;
+    if (!req.commands.empty()) {
+        for (size_t i = 0; i < std::min<size_t>(2, req.commands[0].size()); i++) what.append(" ").append(req.commands[0][i]);
+    }
+    platform::heap_probe(what, int32_t(req.commands.size()));
+}
+
 // Bytes from the socket, for resp::read_reply.
 class SocketSource {
 public:
@@ -190,7 +199,13 @@ void Client::State::run() {
         }
         req->result.ok = ok;
         std::shared_ptr<Request> shared{std::move(req)};
-        if (!platform::post([shared] { shared->done(shared->result); })) LOGE(TAG, "result dropped: game thread queue full");
+        if (platform::heap_probing()) probe_request("redis read", *shared);
+        if (!platform::post([shared] {
+                if (platform::heap_probing()) probe_request("redis done", *shared);
+                shared->done(shared->result);
+                if (platform::heap_probing()) probe_request("redis done end", *shared);
+            }))
+            LOGE(TAG, "result dropped: game thread queue full");
     }
 }
 

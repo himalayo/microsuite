@@ -248,6 +248,9 @@ void close_connection(int conn) {
 
 size_t allocated_size(void* block) { return block ? malloc_usable_size(block) : 0; }
 
+bool heap_probing() { return false; }
+void heap_probe(std::string_view, int32_t) {}
+
 MemoryStats memory_stats() {
     static std::atomic<size_t> lowest{SIZE_MAX};
     struct sysinfo info {};

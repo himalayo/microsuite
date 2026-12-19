@@ -172,6 +172,7 @@ void start_endpoints() {
     httpd_register_err_handler(g_server, HTTPD_404_NOT_FOUND, not_found_handler);
     register_uri("/ws", HTTP_GET, json_ws_handler, true);
     register_uri("/hotel", HTTP_GET, hotel_handler, true);
+    start_heap_probes();
 }
 
 }  // namespace esp
