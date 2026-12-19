@@ -4,8 +4,10 @@
 // scripts/load_furniture.py writes items_base.
 #pragma once
 
+#include <algorithm>
 #include <deque>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <span>
 #include <string>
@@ -65,6 +67,27 @@ inline Reply integer(int64_t v) {
     return r;
 }
 
+// HSCAN key cursor COUNT n over the hash's fields in order: the cursor is where the next batch starts, "0" after the last. With
+// hscan_repeats, each batch after the first begins with the last field of the batch before, as Redis may give a field twice.
+inline bool hscan_repeats = false;
+inline Reply hscan(const std::string& key, size_t cursor, size_t count) {
+    Reply r;
+    r.type = Reply::Type::Array;
+    Reply fields;
+    fields.type = Reply::Type::Array;
+    const auto it = hashes.find(key);
+    const size_t size = it == hashes.end() ? 0 : it->second.size();
+    const size_t from = cursor > 0 && hscan_repeats ? cursor - 1 : cursor;
+    const size_t to = std::min(size, cursor + std::max<size_t>(count, 1));
+    if (it != hashes.end()) {
+        auto f = std::next(it->second.begin(), long(std::min(from, size)));
+        for (size_t i = from; i < to; i++, ++f) fields.items.push_back(bulk(f->first)), fields.items.push_back(bulk(f->second));
+    }
+    r.items.push_back(bulk(to >= size ? "0" : std::to_string(to)));
+    r.items.push_back(std::move(fields));
+    return r;
+}
+
 // What hashes, lists and strings answer to one command: HMGET, HGET, HGETALL, LRANGE (the whole list) and GET; other's answer, or
 // nil, for anything else.
 inline Reply reply_to(const Command& c) {
@@ -79,6 +102,7 @@ inline Reply reply_to(const Command& c) {
         const auto v = strings.find(c[1]);
         return v == strings.end() ? Reply{} : bulk(v->second);
     }
+    if (c[0] == "HSCAN" && c.size() == 5 && c[3] == "COUNT") return hscan(c[1], std::stoul(c[2]), std::stoul(c[4]));
     if (c[0] != "HMGET" && c[0] != "HGET" && c[0] != "HGETALL") return other ? other(c) : Reply{};
     const auto it = c.size() >= 2 ? hashes.find(c[1]) : hashes.end();
     const Hash none;

@@ -21,8 +21,10 @@
 // should: build-fuzz/hotel_fuzz test/fuzz/seeds/hotel_fuzz/catalog.
 //
 // fuzz: own redis
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <iterator>
 #include <map>
 #include <memory>
 
@@ -98,6 +100,20 @@ Reply field(const std::map<std::string, std::string>& m, const std::string& name
     return it == m.end() ? Reply{} : bulk(it->second);
 }
 
+// HSCAN over m: two fields a batch whatever the COUNT, each batch after the first beginning with the last field of the one before (as
+// Redis may give a field twice); the cursor is where the next batch starts, "0" after the last.
+Reply scan(const std::map<std::string, std::string>& m, const std::string& cursor) {
+    const size_t at = std::min<size_t>(std::strtoul(cursor.c_str(), nullptr, 10), m.size());
+    const size_t to = std::min(m.size(), at + 2);
+    std::vector<Reply> fields;
+    auto it = std::next(m.begin(), long(at > 0 ? at - 1 : 0));
+    for (size_t i = at > 0 ? at - 1 : 0; i < to; i++, ++it) fields.push_back(bulk(it->first)), fields.push_back(bulk(it->second));
+    std::vector<Reply> r;
+    r.push_back(bulk(to >= m.size() ? "0" : std::to_string(to)));
+    r.push_back(array(std::move(fields)));
+    return array(std::move(r));
+}
+
 // What the catalog's Redis answers to one command; nil for anything else.
 Reply catalog_reply(const Command& c) {
     if (auto r = fuzz::world::catalog_reply(c)) return std::move(*r);
@@ -118,6 +134,7 @@ Reply catalog_reply(const Command& c) {
     if (c.size() == 2 && c[0] == "HGETALL" && c[1] == "navigator:flatcats") return hash(CATEGORIES);
     if (c.size() == 3 && c[0] == "HGET" && c[1] == "achievements") return field(ACHIEVEMENTS, c[2]);
     if (c.size() == 2 && c[0] == "HGETALL" && c[1] == "achievements") return hash(ACHIEVEMENTS);
+    if (c.size() == 5 && c[0] == "HSCAN" && c[1] == "achievements") return scan(ACHIEVEMENTS, c[2]);
     if (c.size() >= 2 && c[0] == "HMGET" && c[1].starts_with("furni:")) return fuzz::furni_reply(c);
     if (c.size() >= 2 && (c[1].starts_with("catalog:") || c[0] == "EVAL")) return fuzz::shop_reply(c);
     if (c.size() >= 2 && c[0] == "HMGET") {

@@ -127,6 +127,14 @@ public:
         }
         return *this;
     }
+    // Bytes as they are: part of a body written earlier, by a Writer of the same revision.
+    Writer& raw(std::span<const uint8_t> b) {
+        if (need(b.size())) {
+            if (!measuring_ && !b.empty()) std::memcpy(&buf_[pos_], b.data(), b.size());
+            pos_ += b.size();
+        }
+        return *this;
+    }
     Writer& end() {
         if (ok_) put32_at(start_, uint32_t(pos_ - start_ - 4));  // header + body
         return *this;

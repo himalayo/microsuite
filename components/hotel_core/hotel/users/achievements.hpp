@@ -1,9 +1,11 @@
 // Achievement definitions live in Redis, loaded from the database's achievements table by scripts/load_achievements.py:
 //   achievements   hash name -> "id|category|level:progress:reward_amount:reward_type:points,..."
 // id is the achievement's (Arcturus's: its first row's), category is lower case, and the levels are in ascending order; progress is
-// progress_needed. InventoryAchievements (every login) and AchievementList (when the client asks) are both built from it.
+// progress_needed. InventoryAchievements (every login) and AchievementList (when the client asks) are both built from it, a few
+// achievements at a time (AchievementStore::ListReading).
 #pragma once
 
+#include <array>
 #include <charconv>
 #include <cstdint>
 #include <deque>
@@ -17,6 +19,7 @@
 
 #include "core/redis.hpp"
 #include "core/resp.hpp"
+#include "hotel/protocol/revision.hpp"
 
 namespace hotel {
 
@@ -85,8 +88,8 @@ inline bool parse_achievement(std::string_view name, std::string_view value, Ach
     return true;
 }
 
-// The achievements in HGETALL achievements' reply. Entries that are not well-formed are left out. False when the reply is not an
-// array of name, value pairs.
+// The achievements in HGETALL achievements' reply, or in a batch of HSCAN's. Entries that are not well-formed are left out. False
+// when the reply is not an array of name, value pairs.
 inline bool read_achievements(const core::resp::Reply& reply, std::vector<Achievement>& out) {
     if (reply.type != core::resp::Reply::Type::Array || reply.items.size() % 2 != 0) return false;
     for (size_t i = 0; i < reply.items.size(); i += 2) {
@@ -103,8 +106,8 @@ using AchievementAmount = std::function<std::optional<int32_t>(const Achievement
 
 // The achievements the hotel progresses, kept in memory as Arcturus keeps all of them, so progress is made at once, in Arcturus's order
 // among the packets around it. Only those asked for are kept (keep, or progressed once): the rest are many, and only the lists
-// (InventoryAchievements, AchievementList) need them, from Redis. What is kept is refreshed from every login's InventoryAchievements
-// reply; an achievement the hotel has no row for is remembered as missing.
+// (InventoryAchievements, AchievementList) need them, from Redis. What is kept is refreshed from every reply the lists are built
+// from; an achievement the hotel has no row for is remembered as missing.
 class AchievementStore {
 public:
     // The achievement while kept and there: views into the store, valid until it is next refreshed.
@@ -114,9 +117,10 @@ public:
 
     // Keeps these (until then unknown), filled in by the next remember or fetch.
     void keep(std::span<const std::string_view> names);
-    // Refreshes what is kept from every achievement there is (HGETALL achievements' reply, read); those kept and not among them are
-    // missing.
-    void remember(std::span<const Achievement> all);
+    // Refreshes what is kept from a reading of every achievement (numbered scan), a batch at a time: remember_some refreshes those kept
+    // among the batch, and once the reading has ended forget_unseen marks those kept that none of its batches had as missing.
+    void remember_some(std::span<const Achievement> batch, uint32_t scan);
+    void forget_unseen(uint32_t scan);
     // Looks the name up in Redis and keeps it, then done(ok) on the game thread: ok is false when Redis could not be reached (then the
     // name stays unknown). False, without calling done, when the Redis queue is full.
     bool fetch(std::string name, std::function<void(bool ok)> done);
@@ -135,10 +139,40 @@ public:
     };
     std::map<int32_t, WaitingFor> waiting;
 
+    // The lists (InventoryAchievements, AchievementList) are built from a reading of every achievement, ACHIEVEMENTS_BATCH at a time
+    // (HSCAN), each batch written into them as it comes and dropped: on the board every achievement at once is some 60 KB, a reply
+    // and the parse of it, and a login's list is 13. Lists asked for before a reading's first batch share it, so logins at once read
+    // the achievements once; those asked for later wait for the next reading.
+    enum class ListKind : uint8_t { Inventory, Window };
+    // A list's entries as they are written, in chunks of ENTRY_CHUNK bytes: growing one never copies, as a vector doubling would,
+    // holding the old and the new at once.
+    static constexpr size_t ENTRY_CHUNK = 1024;
+    using Entries = std::vector<std::vector<uint8_t>>;
+    struct ListWaiting {
+        int32_t user_id = 0;
+        ListKind kind = ListKind::Inventory;
+        Revision revision = Revision::Nitro;  // its connection's, when asked for
+        Entries entries;                      // a window's, with the user's progress: an inventory list's are the reading's
+        std::function<void(Hotel&, User&)> done;
+    };
+    struct ListReading {
+        bool on = false;     // under way
+        bool begun = false;  // its first batch has come
+        uint32_t number = 0;
+        std::string cursor;
+        std::vector<int32_t> ids;  // the achievements written so far: HSCAN may give one twice
+        int32_t count = 0;
+        std::array<Entries, REVISIONS> inventory;  // InventoryAchievements' entries, by revision, while one waits for it
+        std::vector<ListWaiting> waiting;          // built from this reading
+        std::vector<ListWaiting> next;             // asked for once it had begun
+    };
+    ListReading lists;
+
 private:
     struct Entry {
         enum class State : uint8_t { Unknown, There, Missing } state = State::Unknown;
         int32_t id = 0;
+        uint32_t seen_in = 0;  // the last reading of every achievement that had it
         std::string category, levels;
     };
     void set(const std::string& name, const Achievement* a);

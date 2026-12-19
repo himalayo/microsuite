@@ -451,8 +451,14 @@ private:
     int32_t minutes_since_modified_ = 0;
 };
 
-// Achievement levels for the badge inventory: [int32 n] per achievement [str name][int32 m] per level [int32 level][int32 progress].
-// From Redis: see hotel/users/achievements.hpp.
+// One achievement in InventoryAchievements: [str name][int32 m] per level [int32 level][int32 progress].
+inline void write_inventory_achievement(Writer& w, const Achievement& a) {
+    w.str(badge_name(a.name)).i32(for_each_level(a.levels, [](const AchievementLevel&) {}));
+    for_each_level(a.levels, [&w](const AchievementLevel& l) { w.i32(l.level).i32(l.progress); });
+}
+
+// Achievement levels for the badge inventory: [int32 n] then n of write_inventory_achievement. From Redis: see
+// hotel/users/achievements.hpp.
 class InventoryAchievementsComposer : public Composer {
 public:
     explicit InventoryAchievementsComposer(std::span<const Achievement> achievements)
@@ -461,10 +467,7 @@ public:
 protected:
     void body(Writer& w) const override {
         w.i32(int32_t(achievements_.size()));
-        for (const Achievement& a : achievements_) {
-            w.str(badge_name(a.name)).i32(for_each_level(a.levels, [](const AchievementLevel&) {}));
-            for_each_level(a.levels, [&w](const AchievementLevel& l) { w.i32(l.level).i32(l.progress); });
-        }
+        for (const Achievement& a : achievements_) write_inventory_achievement(w, a);
     }
 
 private:
@@ -474,6 +477,21 @@ private:
 // WIN63's achievement data ends with the achievement's state, a short: enabled (Habbo's and turbo-cloud's 1), as every achievement the
 // hotel lists is.
 constexpr int16_t ACHIEVEMENT_ENABLED = 1;
+
+// One achievement in AchievementList (below), with the user's progress in it.
+inline void write_listed_achievement(Writer& w, const User& user, const Achievement& a) {
+    const int32_t progress = user.achievement_progress(a.id);
+    const AchievementState s = achievement_state(a, progress);
+    const int32_t level = s.next ? s.next->level : s.current ? s.current->level : 0;
+    std::string badge = "ACH_";
+    badge.append(a.name).append(std::to_string(level));
+    w.i32(a.id).i32(level).str(badge);
+    w.i32(s.current ? s.current->progress : 0).i32(s.next ? s.next->progress : -1);
+    w.i32(s.next ? s.next->reward_amount : -1).i32(s.next ? s.next->reward_type : -1);
+    w.i32(std::max<int32_t>(progress, 0)).boolean(s.achieved);
+    w.str(a.category).str("").i32(s.level_count).i32(s.achieved ? 1 : 0);
+    if (w.revision() == Revision::Win63) w.i16(ACHIEVEMENT_ENABLED);
+}
 
 // The achievements window: every achievement with the user's progress in it, as Arcturus's AchievementListComposer. Per achievement
 // [int32 id][int32 level][str badge][int32 progress at the start of the level][int32 progress needed][int32 reward amount]
@@ -488,25 +506,35 @@ public:
 protected:
     void body(Writer& w) const override {
         w.i32(int32_t(achievements_.size()));
-        for (const Achievement& a : achievements_) {
-            const int32_t progress = user_.achievement_progress(a.id);
-            const AchievementState s = achievement_state(a, progress);
-            const int32_t level = s.next ? s.next->level : s.current ? s.current->level : 0;
-            std::string badge = "ACH_";
-            badge.append(a.name).append(std::to_string(level));
-            w.i32(a.id).i32(level).str(badge);
-            w.i32(s.current ? s.current->progress : 0).i32(s.next ? s.next->progress : -1);
-            w.i32(s.next ? s.next->reward_amount : -1).i32(s.next ? s.next->reward_type : -1);
-            w.i32(std::max<int32_t>(progress, 0)).boolean(s.achieved);
-            w.str(a.category).str("").i32(s.level_count).i32(s.achieved ? 1 : 0);
-            if (w.revision() == Revision::Win63) w.i16(ACHIEVEMENT_ENABLED);
-        }
+        for (const Achievement& a : achievements_) write_listed_achievement(w, user_, a);
         w.str("");
     }
 
 private:
     const User& user_;
     std::span<const Achievement> achievements_;
+};
+
+// InventoryAchievements or AchievementList from entries written earlier (write_inventory_achievement, write_listed_achievement), in
+// the revision it is composed in: [int32 count][entries], and AchievementList's empty default category after them. The lists are
+// built this way a few achievements at a time (hotel/users/achievements.cpp), so all of them are never in memory at once.
+class WrittenAchievementsComposer : public Composer {
+public:
+    // entries: their bytes in order, in as many pieces as they were written in.
+    WrittenAchievementsComposer(uint16_t header, int32_t count, std::span<const std::vector<uint8_t>> entries)
+        : Composer(header), header_(header), count_(count), entries_(entries) {}
+
+protected:
+    void body(Writer& w) const override {
+        w.i32(count_);
+        for (const std::vector<uint8_t>& piece : entries_) w.raw(piece);
+        if (header_ == packets::out::ACHIEVEMENT_LIST) w.str("");
+    }
+
+private:
+    uint16_t header_;
+    int32_t count_;
+    std::span<const std::vector<uint8_t>> entries_;
 };
 
 // One achievement after the user's progress in it changed, as Arcturus's AchievementProgressComposer: AchievementList's fields for
