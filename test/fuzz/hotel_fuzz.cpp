@@ -13,7 +13,7 @@
 //   op % 8 == 4  the oldest Redis query is answered: [mode], mode % 4 is 0 Redis down, 1 the catalog's answer, 2 a reply per command
 //                read from the input, 3 every query waiting, and those their answers ask, the catalog's answer (fuzz::answer)
 //   op % 8 == 5  raw bytes, framing and all, from that connection: [uint8 n][n bytes]
-//   op % 8 == 6  a room tick, 500 ms later
+//   op % 8 == 6  a room tick, 500 ms later, then a wired tick
 //   op % 8 == 7  housekeeping, a second later
 // A connection the hotel would close (on_message false) is closed, and later operations from it go nowhere.
 //
@@ -216,6 +216,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
             case 6:
                 fake::now_us += hotel::ROOM_TICK_US;
                 hotel::cycle_rooms(*h);
+                hotel::tick_wired(*h);  // and the wired's, which hears what the room's turn and the packets before it set off
                 break;
             case 7:
                 fake::now_us += 1000000;

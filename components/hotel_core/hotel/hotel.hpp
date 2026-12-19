@@ -44,6 +44,7 @@
 #include "hotel/users/achievements.hpp"
 #include "hotel/users/talents.hpp"
 #include "hotel/users/users.hpp"
+#include "hotel/wired/engine.hpp"
 
 namespace hotel {
 
@@ -77,6 +78,7 @@ struct Hotel {
     Trades trades;          // the trades open (hotel/trading/trading.hpp)
     Guides guides;          // the guide tool: who is on duty, and the requests for help (hotel/guides/guides.hpp)
     MarketStore marketplace;  // the marketplace's offers (hotel/marketplace/market.hpp)
+    Wired wired;              // the rooms' wired runs, and the rooms with some due (hotel/wired/engine.hpp)
     items::DefinitionStore item_definitions;  // furniture definitions, from Redis (hotel/items/definitions.hpp)
     AchievementStore achievements;            // the achievements the hotel progresses (hotel/users/achievement_rules.hpp)
     TalentStore talents;                      // the talent tracks, once read (hotel/users/talents.hpp)

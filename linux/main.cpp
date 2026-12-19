@@ -295,6 +295,8 @@ int main() {
         1000, 1000);
     us_timer_t* room_timer = us_create_timer(reinterpret_cast<us_loop_t*>(uWS::Loop::get()), 0, 0);
     us_timer_set(room_timer, [](us_timer_t*) { app::room_tick(); }, 500, 500);
+    us_timer_t* wired_timer = us_create_timer(reinterpret_cast<us_loop_t*>(uWS::Loop::get()), 0, 0);
+    us_timer_set(wired_timer, [](us_timer_t*) { app::wired_tick(); }, 50, 50);
 
     server::run_game_loop();
 }

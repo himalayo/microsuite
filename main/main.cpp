@@ -33,6 +33,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "hotel/rooms/cycle.hpp"
+#include "hotel/wired/engine.hpp"
 #include "nvs_flash.h"
 #include "secrets.h"  // WIFI_SSID, WIFI_PASSWORD, API_USERNAME, API_PASSWORD, REDIS_* (scripts/setup_secrets.py)
 
@@ -60,6 +61,10 @@ void housekeeping_timer(void*) { httpd_queue_work(esp::g_server, housekeeping, n
 // Every half second, on the HTTP server's task like everything else in the game.
 void room_tick(void*) { app::room_tick(); }
 void room_tick_timer(void*) { httpd_queue_work(esp::g_server, room_tick, nullptr); }
+
+// Every 50 ms: the rooms' wired. A tick with nothing due costs a look at an empty list.
+void wired_tick(void*) { app::wired_tick(); }
+void wired_tick_timer(void*) { httpd_queue_work(esp::g_server, wired_tick, nullptr); }
 
 void start_server() {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
@@ -90,6 +95,13 @@ void start_server() {
     esp_timer_handle_t room_timer;
     ESP_ERROR_CHECK(esp_timer_create(&room_timer_args, &room_timer));
     ESP_ERROR_CHECK(esp_timer_start_periodic(room_timer, hotel::ROOM_TICK_US));
+
+    esp_timer_create_args_t wired_timer_args{};
+    wired_timer_args.callback = wired_tick_timer;
+    wired_timer_args.name = "wired_tick";
+    esp_timer_handle_t wired_timer;
+    ESP_ERROR_CHECK(esp_timer_create(&wired_timer_args, &wired_timer));
+    ESP_ERROR_CHECK(esp_timer_start_periodic(wired_timer, hotel::WIRED_TICK_US));
 }
 
 // The board boots in 1970: its wall clock is set from NTP before the server (the game thread) starts, since the hotel judges what

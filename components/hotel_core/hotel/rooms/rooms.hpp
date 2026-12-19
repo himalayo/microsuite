@@ -157,7 +157,8 @@ private:
 //
 // It also keeps, for hotel/rooms/furniture.hpp's tile queries, the floor items over each tile of the room's map (TileIndex): found
 // again, all at once, on the first query after the list or an item's tiles change. Whatever changes an item's x, y, rotation or
-// definition must call moved().
+// definition must call moved(). version() counts those changes, for whoever keeps something of its own found from the furniture
+// (the wired's stacks, hotel/wired/).
 class RoomItems {
 public:
     struct TileIndex {
@@ -195,8 +196,10 @@ public:
     bool contains(int32_t id) const { return by_id_.contains(id); }
 
     // An item's x, y, rotation or definition changed: its tiles are found again before the next tile query.
-    void moved() { tiles_.stale = true; }
+    void moved() { changed(); }
     TileIndex& tile_index() const { return tiles_; }  // for hotel/rooms/furniture.cpp
+    // Goes up whenever an item is added, removed or moved (moved()): equal, nothing of the list or its tiles changed meanwhile.
+    uint64_t version() const { return version_; }
 
     // Last: the item as added, or nullptr when one with its id is here already.
     RoomItem* push_back(RoomItem item);
@@ -205,13 +208,19 @@ public:
     void clear() {
         items_.clear();
         by_id_.clear();
-        tiles_.stale = true;
+        changed();
     }
 
 private:
+    void changed() {
+        tiles_.stale = true;
+        version_++;
+    }
+
     std::vector<RoomItem> items_;
     std::unordered_map<int32_t, uint32_t> by_id_;  // where each is in items_
     mutable TileIndex tiles_;
+    uint64_t version_ = 0;
 };
 
 struct Room {

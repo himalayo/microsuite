@@ -63,6 +63,8 @@ void housekeeping() {
 
 void room_tick() { hotel::cycle_rooms(g_hotel); }
 
+void wired_tick() { hotel::tick_wired(g_hotel); }
+
 void on_closed(int conn) {
     ws::on_closed(conn);
     hotel::on_closed(g_hotel, conn);

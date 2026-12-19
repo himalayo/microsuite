@@ -51,6 +51,12 @@ constexpr int SESSION_TTL_MIN_S = 5;  // shortest lifetime a client may request
 #ifndef HOTEL_MAX_ROOM_ITEMS
 #define HOTEL_MAX_ROOM_ITEMS 50  // furniture placed in one room (hotel/rooms/furniture.hpp); Arcturus's hotel.room.furni.max is 2500
 #endif
+#ifndef HOTEL_WIRED_MAX_QUEUED
+#define HOTEL_WIRED_MAX_QUEUED 32  // events a room's wired keeps for its next ticks (hotel/wired/engine.hpp); Turbo's MaxQueuedEvents is 1024
+#endif
+#ifndef HOTEL_WIRED_MAX_DELAYED
+#define HOTEL_WIRED_MAX_DELAYED 64  // delayed effects a room holds at once; Turbo's MaxDelayedEvents is 5000
+#endif
 #ifndef HOTEL_MAX_OUT_PACKET
 #define HOTEL_MAX_OUT_PACKET (48 * 1024)  // the longest packet sent (hotel::send): the catalog's index for staff, with every page, is
                                           // about 38 KB of the base database's
@@ -96,6 +102,10 @@ constexpr size_t PACKET_CHUNK = HOTEL_PACKET_CHUNK;
 constexpr size_t PACKET_CHUNKS_KEPT = HOTEL_PACKET_CHUNKS_KEPT;
 constexpr size_t MAX_INVENTORY_ITEMS = HOTEL_MAX_INVENTORY_ITEMS;
 constexpr size_t MAX_ROOM_ITEMS = HOTEL_MAX_ROOM_ITEMS;
+constexpr size_t WIRED_MAX_QUEUED = HOTEL_WIRED_MAX_QUEUED;
+constexpr size_t WIRED_MAX_DELAYED = HOTEL_WIRED_MAX_DELAYED;
+constexpr size_t WIRED_EVENTS_PER_TICK = 64;  // a room's queued events heard on one wired tick, the rest on the next (Turbo's)
+constexpr size_t WIRED_DUE_PER_TICK = 64;     // its delayed effects run on one tick, when due (Turbo's MaxScheduledPerTick)
 constexpr size_t MAX_OUT_PACKET = HOTEL_MAX_OUT_PACKET;
 constexpr size_t CHATLOG_LINES = HOTEL_CHATLOG_LINES;
 constexpr size_t MAX_TICKETS = HOTEL_MAX_TICKETS;

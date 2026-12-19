@@ -1,6 +1,6 @@
 // The whole hotel_core server: every module, started together. A platform calls start() once, housekeeping() once a second,
-// room_tick() every half second and on_closed() for every closed WebSocket, all on the game thread, and routes each endpoint to its
-// module:
+// room_tick() every half second, wired_tick() every 50 ms and on_closed() for every closed WebSocket, all on the game thread, and
+// routes each endpoint to its module:
 //   HTTP     api::handle                       (api/http.hpp)
 //   /ws      ws::on_*                          (api/json_ws.hpp)
 //   /hotel   app::hotel_open / hotel_message   (hotel/hotel.hpp)
@@ -42,6 +42,7 @@ struct Config {
 void start(Config config, std::function<void()> ready = {});
 void housekeeping();
 void room_tick();  // every hotel::ROOM_TICK_US: rooms' walking
+void wired_tick();  // every hotel::WIRED_TICK_US: what rooms' wired heard, and their delayed effects
 void on_closed(int conn);  // any WebSocket, whichever endpoint it was on
 
 // The /hotel endpoint: hotel::on_open and on_message, on the app's hotel.
