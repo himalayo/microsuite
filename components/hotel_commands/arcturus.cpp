@@ -22,7 +22,7 @@ namespace {
 
 using CallPtr = std::shared_ptr<Call>;
 
-constexpr std::string_view NAME = "esp32-hotel";  // what :about calls the hotel (Arcturus's Emulator.version)
+constexpr std::string_view NAME = "microsuite";  // what :about calls the hotel (Arcturus's Emulator.version)
 constexpr int32_t EFFECT_HABNAM = 140;
 constexpr int64_t HABNAM_S = 30;
 constexpr int32_t MANY_USERS = 10;  // :empty's warning is an alert in a room with more than this many users, a whisper otherwise

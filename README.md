@@ -1,6 +1,7 @@
-# ESP32 WebSocket and session-token proof of concept
+# Microsuite
 
-A C++ ESP-IDF app: a small REST API issues session tokens, and a WebSocket endpoint accepts only clients holding a valid one.
+An experimental high-performance game server in C++, on Linux and on an ESP32 board. It began as a WebSocket and session-token proof of concept:
+a C++ ESP-IDF app where a small REST API issues session tokens, and a WebSocket endpoint accepts only clients holding a valid one.
 
 **The board is not for use outside a trusted network.** Its traffic is plain HTTP / `ws://`, so passwords and tokens can be read by
 anyone on the same network; real use would need TLS (`esp_https_server`, which its memory allows for only a few clients). The
