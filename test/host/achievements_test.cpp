@@ -79,6 +79,31 @@ std::vector<uint8_t> whole(MakeComposer make) {
     return {bytes.begin() + 6, bytes.end()};
 }
 
+// The talent tracks (hotel/users/talents.hpp) are read once and kept; asked for while a reading is under way, they wait for it.
+void talent_tracks_are_read_once() {
+    begin();
+    fake_redis::lists = {{"talents:citizenship", {}}};
+    const char* names[] = {"judy", "ken", "lou"};
+    for (int i = 0; i < 3; i++) CHECK(login(10 + i, token_for(names[i])));
+    fake_redis::answer_all();
+    const std::string track = "citizenship";
+    std::vector<uint8_t> body = {0, uint8_t(track.size())};
+    body.insert(body.end(), track.begin(), track.end());
+    const auto readings = [] {
+        int n = 0;
+        for (const fake_redis::Query& q : fake_redis::queries)
+            n += q.commands.size() == 1 && q.commands[0] == core::redis::Command{"LRANGE", "talents:citizenship", "0", "-1"};
+        return n;
+    };
+    for (int c = 10; c < 13; c++) CHECK(hotel::on_message(g_hotel, c, packet_with(hotel::packets::in::GET_TALENT_TRACK, body)));
+    CHECK(readings() == 1);
+    fake_redis::answer_all();
+    CHECK(hotel::on_message(g_hotel, 10, packet_with(hotel::packets::in::GET_TALENT_TRACK, body)));
+    CHECK(readings() == 0);  // kept
+    fake_redis::answer_all();
+    end({10, 11, 12});
+}
+
 void logins_share_one_reading() {
     begin();
     fake_redis::hashes = {{"achievements", achievements_hash()}};
@@ -236,7 +261,8 @@ void redis_down_sends_them_empty() {
 }  // namespace
 
 int main() {
-    return run_tests({{"logins_share_one_reading", logins_share_one_reading},
+    return run_tests({{"talent_tracks_are_read_once", talent_tracks_are_read_once},
+                      {"logins_share_one_reading", logins_share_one_reading},
                       {"lists_go_out_one_a_turn", lists_go_out_one_a_turn},
                       {"repeated_ones_are_left_out", repeated_ones_are_left_out},
                       {"later_lists_wait_for_the_next_reading", later_lists_wait_for_the_next_reading},

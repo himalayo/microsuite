@@ -56,11 +56,13 @@ class TalentStore {
 public:
     using Levels = std::vector<TalentLevel>;
     // The track's levels, in ascending order, once read; done(nullptr) when Redis cannot be reached. Runs on the game thread, at
-    // once when they have been read before.
+    // once when they have been read before. Asked for while a reading of the track is under way, it waits for that reading: logins
+    // at once after a start read each track once, not once each.
     void fetch(TalentTrack t, std::function<void(const Levels*)> done);
 
 private:
     std::optional<Levels> tracks_[2];
+    std::vector<std::function<void(const Levels*)>> waiting_[2];  // for the reading under way
 };
 
 // The level the user is at on the track, as the header says; -1 when not even the first is done.

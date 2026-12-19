@@ -222,10 +222,12 @@ std::optional<TalentLevel> TalentLevel::parse(std::string_view line) {
 
 void TalentStore::fetch(TalentTrack t, std::function<void(const Levels*)> done) {
     if (tracks_[size_t(t)]) return done(&*tracks_[size_t(t)]);
-    const bool queued = core::redis::query({{"LRANGE", talents_key(t), "0", "-1"}}, [this, t, done](core::redis::Result& r) {
-        if (!r.ok || r.replies.empty()) return done(nullptr);
+    std::vector<std::function<void(const Levels*)>>& waiting = waiting_[size_t(t)];
+    waiting.push_back(std::move(done));
+    if (waiting.size() > 1) return;  // the reading under way answers it
+    const bool queued = core::redis::query({{"LRANGE", talents_key(t), "0", "-1"}}, [this, t](core::redis::Result& r) {
         std::optional<Levels>& track = tracks_[size_t(t)];
-        if (!track) {
+        if (r.ok && !r.replies.empty() && !track) {
             Levels levels;
             for (const core::resp::Reply& line : r.replies[0].items)
                 if (auto l = line.is_bulk() ? TalentLevel::parse(line.str) : std::nullopt) {
@@ -235,9 +237,12 @@ void TalentStore::fetch(TalentTrack t, std::function<void(const Levels*)> done) 
                 }
             track = std::move(levels);
         }
-        done(&*track);
+        // Taken out first: a done that asks again finds the track read, or begins a reading of its own.
+        for (auto& d : std::exchange(waiting_[size_t(t)], {})) d(r.ok && track ? &*track : nullptr);
     });
-    if (!queued) done(nullptr);
+    if (!queued) {
+        for (auto& d : std::exchange(waiting, {})) d(nullptr);
+    }
 }
 
 int32_t talent_level_reached(const User& u, const TalentStore::Levels& levels) {
