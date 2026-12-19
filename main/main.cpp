@@ -40,6 +40,9 @@
 #ifndef NTP_SERVER
 #define NTP_SERVER "pool.ntp.org"  // secrets.h may name another, such as the LAN's router
 #endif
+#ifndef HOTEL_REGISTRATIONS_PER_HOUR
+#define HOTEL_REGISTRATIONS_PER_HOUR 3  // accounts one client may register an hour, as on Linux; secrets.h may set it, 0 for no limit
+#endif
 
 namespace {
 
@@ -167,7 +170,7 @@ extern "C" void app_main(void) {
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     app::Config config;
-    config.api = {API_USERNAME, API_PASSWORD};
+    config.api = {API_USERNAME, API_PASSWORD, HOTEL_REGISTRATIONS_PER_HOUR};
 #ifdef REDIS_HOST
     config.redis = {REDIS_HOST, REDIS_PORT, REDIS_PASSWORD};
 #endif
