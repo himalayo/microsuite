@@ -7,6 +7,18 @@ a C++ ESP-IDF app where a small REST API issues session tokens, and a WebSocket 
 anyone on the same network; real use would need TLS (`esp_https_server`, which its memory allows for only a few clients). The
 Linux server can serve TLS itself (see below).
 
+## Quickstart (Linux server)
+
+Needs CMake 3.24 or newer, Ninja, g++ with C++20 and `libssl-dev`; `scripts/linux.sh` shares the board's Redis ("The Linux server" below).
+
+    python3 scripts/setup_secrets.py         # Wi-Fi details, and a generated API password, in main/secrets.h
+    scripts/linux.sh 8080                    # builds into build-linux/ and runs
+    curl http://localhost:8080/api/health    # {"status":"ok","uptime_s":n}
+    python3 scripts/test_poc.py localhost:8080 unix:build-linux/rcon.sock
+
+The board is built and flashed with `scripts/build.sh` and `scripts/flash.sh` ("Build, flash, test" below); the whole test suite
+runs in containers with `scripts/docker_check.sh`.
+
 ## REST API
 
 | Method and path | Auth | Body | Result |
@@ -67,6 +79,15 @@ To log in with Nitro, point its `socket.url` at `ws://BOARD_IP/hotel` (Nitro ser
 local network by itself: the address that worked last time (kept in `~/.cache/esp32-hotel/board_ip`), else a scan of the /24 for
 a host whose `/api/health` answers like the hotel's. The password only goes to such a host. `scripts/sso.py localhost:8080` asks a
 given server instead, such as the Linux one; `--ttl SECONDS` asks for a shorter session than the 15 minute maximum.
+
+## Secure WebSocket: `wss://HOST/hotel`
+
+Only the Linux server speaks `wss://` (and `https://`): set both `HOTEL_TLS_CERT` and `HOTEL_TLS_KEY`, or neither, and the same port
+serves `/ws`, `/hotel` and the REST API over TLS ("The Linux server" below). The board's build is `ws://` only,
+since it does not use `esp_https_server`. For `wss://` on a Linux hotel behind Caddy or nginx instead, see `DEPLOY.md`.
+
+    HOTEL_TLS_CERT=cert.pem HOTEL_TLS_KEY=key.pem build-linux/hotel_server
+    # Nitro: "socket.url": "wss://hotel.example/hotel"
 
 ## RCON on the USB serial port
 
